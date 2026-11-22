@@ -286,6 +286,9 @@ def test_tokenizers_never_download(tmp_path: Path) -> None:
         """
         import os, socket
         os.environ["TIKTOKEN_CACHE_DIR"] = os.environ["EMPTY_CACHE"]   # force a cache miss
+        import importlib.util
+        # Simulate the Windows wheel: LiteLLM's own bundled copies are not available.
+        importlib.util.find_spec = lambda name, *a: None
         def blocked(*a, **k):
             raise OSError("network blocked in test")
         socket.getaddrinfo = blocked
