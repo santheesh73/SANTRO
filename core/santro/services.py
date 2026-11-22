@@ -6,6 +6,7 @@ import time
 from dataclasses import dataclass, field
 
 from santro.api.schemas import Settings
+from santro.brain.llm import LLMClient
 from santro.bus import EventBus
 from santro.config import SantroPaths, SettingsStore
 from santro.memory.facts import FactStore
@@ -38,6 +39,7 @@ class Services:
     voice: VoiceBridge
     brief_brain: Brain
     brain_ready: bool
+    llm: LLMClient | None = None
     models_loaded: list[str] = field(default_factory=list)
     started: float = field(default_factory=time.monotonic)
 

@@ -1,0 +1,434 @@
+"""LLM layer: one async, streaming interface over LiteLLM (Ollama, Gemini) and a ``fake`` provider.
+
+* Model routing per role: ``main`` / ``router`` → ``settings.models``; ``cloud`` → Gemini.
+* Streaming yields :class:`TextDelta` items, then exactly one :class:`Completion`.
+* Every call is traced (model, tokens, latency) and errors map to contract error codes.
+* qwen3 "thinking" is switched off (``reasoning_effort="none"`` → Ollama ``think: false``).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import time
+from collections.abc import AsyncIterator, Mapping, Sequence
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any, Literal, Protocol
+
+import httpx
+import structlog
+
+from santro.api.errors import SantroError
+from santro.api.schemas import Settings
+from santro.config.profiles import ROUTER_RULES_ONLY
+from santro.observability import TraceRecorder, TraceSpan
+
+if TYPE_CHECKING:
+    from santro.brain.fake_llm import FakeLLM
+
+log = structlog.get_logger(__name__)
+
+# Privacy (kickoff §1): LiteLLM must never fetch catalogs or send telemetry on its own.
+os.environ.setdefault("LITELLM_OFFLINE_MODE", "true")
+os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
+
+ModelRole = Literal["main", "router", "cloud"]
+Provider = Literal["ollama", "fake"]
+
+KEYRING_SERVICE = "santro"
+GEMINI_KEY_NAME = "gemini_api_key"
+DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+DEFAULT_TIMEOUT_S: dict[ModelRole, float] = {"main": 120.0, "router": 1.5, "cloud": 120.0}
+PROBE_TTL_S = 10.0
+
+ChatMessage = dict[str, Any]
+"""OpenAI-style chat message (``role``, ``content``, ``tool_calls``, ``tool_call_id``)."""
+
+
+@dataclass(frozen=True, slots=True)
+class ToolCall:
+    id: str
+    name: str
+    arguments: str
+    """Raw JSON text, exactly as the model produced it (validated later)."""
+
+    def to_message_part(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "type": "function",
+            "function": {"name": self.name, "arguments": self.arguments},
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class TextDelta:
+    text: str
+
+
+@dataclass(frozen=True, slots=True)
+class Completion:
+    content: str
+    tool_calls: list[ToolCall]
+    model: str
+    prompt_tokens: int | None = None
+    completion_tokens: int | None = None
+    finish_reason: str | None = None
+
+
+LLMEvent = TextDelta | Completion
+
+
+@dataclass(frozen=True, slots=True)
+class ModelTarget:
+    model: str
+    """Model name as the user configured it (``qwen3:8b``)."""
+    litellm_model: str
+    """LiteLLM model string (``ollama_chat/qwen3:8b``)."""
+    api_base: str | None = None
+    api_key: str | None = None
+
+
+class SecretSource(Protocol):
+    def get(self, name: str) -> str | None: ...
+
+
+class KeyringSecrets:
+    """Secrets from the OS keyring (service ``santro``)."""
+
+    def get(self, name: str) -> str | None:
+        try:
+            import keyring
+
+            value: str | None = keyring.get_password(KEYRING_SERVICE, name)
+        except Exception:  # no backend, locked keychain …
+            log.warning("keyring.unavailable", name=name)
+            return None
+        return value
+
+
+@dataclass
+class LLMStatus:
+    reachable: bool
+    models_loaded: list[str] = field(default_factory=list)
+    checked_at: float = 0.0
+
+
+class LLMClient:
+    def __init__(
+        self,
+        *,
+        settings: Any,
+        traces: TraceRecorder | None = None,
+        provider: Provider = "ollama",
+        ollama_url: str = "http://127.0.0.1:11434",
+        fake: FakeLLM | None = None,
+        secrets: SecretSource | None = None,
+    ) -> None:
+        self._settings_provider = settings
+        self._traces = traces
+        self.provider: Provider = provider
+        self.ollama_url = ollama_url.rstrip("/")
+        self.fake = fake
+        self._secrets = secrets or KeyringSecrets()
+        self._status = LLMStatus(reachable=False)
+        self._litellm_task: asyncio.Future[Any] | None = None
+        if provider == "fake" and fake is None:
+            from santro.brain.fake_llm import FakeLLM
+
+            self.fake = FakeLLM()
+
+    @property
+    def settings(self) -> Settings:
+        value = self._settings_provider()
+        assert isinstance(value, Settings)
+        return value
+
+    # ------------------------------------------------------------------ routing
+
+    def has_router_model(self) -> bool:
+        return self.provider == "fake" or self.settings.models.router != ROUTER_RULES_ONLY
+
+    def target(self, role: ModelRole) -> ModelTarget:
+        settings = self.settings
+        if role == "cloud":
+            if not settings.cloud.enabled or settings.cloud.provider != "gemini":
+                raise SantroError("unavailable", "Cloud models are disabled in settings")
+            key = self._secrets.get(GEMINI_KEY_NAME)
+            if not key:
+                raise SantroError(
+                    "unavailable",
+                    "No Gemini API key in the keyring (service 'santro', name 'gemini_api_key')",
+                )
+            model = settings.cloud.model or DEFAULT_GEMINI_MODEL
+            return ModelTarget(model=model, litellm_model=f"gemini/{model}", api_key=key)
+        model = settings.models.main if role == "main" else settings.models.router
+        if role == "router" and model == ROUTER_RULES_ONLY:
+            raise SantroError("unavailable", "This profile has no router model")
+        return ModelTarget(
+            model=model, litellm_model=f"ollama_chat/{model}", api_base=self.ollama_url
+        )
+
+    # ------------------------------------------------------------------ calls
+
+    async def stream(
+        self,
+        messages: Sequence[ChatMessage],
+        *,
+        role: ModelRole = "main",
+        tools: Sequence[Mapping[str, Any]] | None = None,
+        json_mode: bool = False,
+        timeout_s: float | None = None,
+        run_id: str | None = None,
+        session_id: str | None = None,
+        temperature: float | None = None,
+        max_tokens: int | None = None,
+    ) -> AsyncIterator[LLMEvent]:
+        """Stream a chat completion. The last item is always a :class:`Completion`."""
+        timeout = timeout_s if timeout_s is not None else DEFAULT_TIMEOUT_S[role]
+        target = self._fake_target(role) if self.provider == "fake" else self.target(role)
+        async with self._span(role, target, run_id, session_id) as span:
+            try:
+                async with asyncio.timeout(timeout):
+                    if self.provider == "fake":
+                        assert self.fake is not None
+                        source = self.fake.stream(
+                            messages,
+                            role=role,
+                            tools=tools,
+                            json_mode=json_mode,
+                            model=target.model,
+                        )
+                    else:
+                        source = self._litellm_stream(
+                            target, messages, tools, json_mode, temperature, max_tokens
+                        )
+                    async for event in source:
+                        if isinstance(event, Completion):
+                            span.prompt_tokens = event.prompt_tokens
+                            span.completion_tokens = event.completion_tokens
+                        yield event
+            except TimeoutError as exc:
+                span.error_code = "timeout"
+                raise SantroError(
+                    "timeout", f"The model {target.model} did not answer within {timeout:g} s"
+                ) from exc
+            except SantroError as exc:
+                span.error_code = exc.code
+                raise
+
+    def _span(
+        self, role: ModelRole, target: ModelTarget, run_id: str | None, session_id: str | None
+    ) -> AbstractAsyncContextManager[TraceSpan]:
+        if self._traces is None:
+            return _null_span(role)
+        return self._traces.span(
+            "llm", role, run_id=run_id, session_id=session_id, model=target.model
+        )
+
+    async def complete(self, messages: Sequence[ChatMessage], **kwargs: Any) -> Completion:
+        """Non-streaming convenience wrapper around :meth:`stream`."""
+        final: Completion | None = None
+        async for event in self.stream(messages, **kwargs):
+            if isinstance(event, Completion):
+                final = event
+        assert final is not None
+        return final
+
+    def _fake_target(self, role: ModelRole) -> ModelTarget:
+        name = "fake-router" if role == "router" else "fake"
+        return ModelTarget(model=name, litellm_model=name)
+
+    async def _litellm_stream(
+        self,
+        target: ModelTarget,
+        messages: Sequence[ChatMessage],
+        tools: Sequence[Mapping[str, Any]] | None,
+        json_mode: bool,
+        temperature: float | None,
+        max_tokens: int | None,
+    ) -> AsyncIterator[LLMEvent]:
+        litellm = await self._litellm()
+        kwargs: dict[str, Any] = {
+            "model": target.litellm_model,
+            "messages": list(messages),
+            "stream": True,
+            "stream_options": {"include_usage": True},
+        }
+        if target.api_base:
+            kwargs["api_base"] = target.api_base
+            kwargs["reasoning_effort"] = "none"  # qwen3: no <think> phase (latency)
+        if target.api_key:
+            kwargs["api_key"] = target.api_key
+        if tools:
+            kwargs["tools"] = list(tools)
+        if json_mode:
+            kwargs["response_format"] = {"type": "json_object"}
+        if temperature is not None:
+            kwargs["temperature"] = temperature
+        if max_tokens is not None:
+            kwargs["max_tokens"] = max_tokens
+        accumulator = _ToolCallAccumulator()
+        content: list[str] = []
+        usage: tuple[int | None, int | None] = (None, None)
+        finish_reason: str | None = None
+        try:
+            response = await litellm.acompletion(**kwargs)
+            async for chunk in response:
+                usage = _usage(chunk) or usage
+                for choice in getattr(chunk, "choices", None) or []:
+                    delta = getattr(choice, "delta", None)
+                    if getattr(choice, "finish_reason", None):
+                        finish_reason = choice.finish_reason
+                    if delta is None:
+                        continue
+                    text = getattr(delta, "content", None)
+                    if text:
+                        content.append(text)
+                        yield TextDelta(text)
+                    for call in getattr(delta, "tool_calls", None) or []:
+                        accumulator.add(call)
+        except SantroError:
+            raise
+        except (asyncio.CancelledError, TimeoutError):
+            raise
+        except Exception as exc:
+            raise _map_litellm_error(exc, target) from exc
+        yield Completion(
+            content="".join(content),
+            tool_calls=accumulator.calls(),
+            model=target.model,
+            prompt_tokens=usage[0],
+            completion_tokens=usage[1],
+            finish_reason=finish_reason,
+        )
+
+    # ------------------------------------------------------------------ warm-up
+
+    def start_warm_up(self) -> None:
+        """Import LiteLLM (~4 s) in a worker thread so the first message doesn't pay for it and
+        the event loop never blocks on the import."""
+        if self.provider != "fake" and self._litellm_task is None:
+            self._litellm_task = asyncio.ensure_future(asyncio.to_thread(_import_litellm))
+
+    async def _litellm(self) -> Any:
+        self.start_warm_up()
+        assert self._litellm_task is not None
+        return await asyncio.shield(self._litellm_task)
+
+    # ------------------------------------------------------------------ health
+
+    async def probe(self, *, force: bool = False) -> LLMStatus:
+        """Is Ollama reachable, and which models are loaded? Cached for 10 s."""
+        now = time.monotonic()
+        if not force and now - self._status.checked_at < PROBE_TTL_S:
+            return self._status
+        if self.provider == "fake":
+            self._status = LLMStatus(reachable=True, models_loaded=["fake"], checked_at=now)
+            return self._status
+        try:
+            async with httpx.AsyncClient(timeout=0.5) as http:
+                response = await http.get(f"{self.ollama_url}/api/ps")
+                response.raise_for_status()
+                loaded = [str(m.get("name")) for m in response.json().get("models", [])]
+            self._status = LLMStatus(reachable=True, models_loaded=loaded, checked_at=now)
+        except (httpx.HTTPError, ValueError):
+            self._status = LLMStatus(reachable=False, checked_at=now)
+        return self._status
+
+
+def _import_litellm() -> Any:
+    import litellm
+
+    litellm.turn_off_message_logging = True
+    litellm.suppress_debug_info = True
+    return litellm
+
+
+@asynccontextmanager
+async def _null_span(role: str) -> AsyncIterator[TraceSpan]:
+    yield TraceSpan(kind="llm", name=role)
+
+
+class _ToolCallAccumulator:
+    """Merges streamed tool-call fragments (OpenAI style) or whole calls (Ollama style)."""
+
+    def __init__(self) -> None:
+        self._calls: dict[int, dict[str, Any]] = {}
+
+    def add(self, call: Any) -> None:
+        data = call if isinstance(call, dict) else _as_dict(call)
+        index = data.get("index")
+        if index is None:
+            index = len(self._calls)
+        slot = self._calls.setdefault(int(index), {"id": None, "name": "", "arguments": ""})
+        if data.get("id"):
+            slot["id"] = data["id"]
+        function = data.get("function") or {}
+        if not isinstance(function, dict):
+            function = _as_dict(function)
+        if function.get("name"):
+            slot["name"] = function["name"]
+        arguments = function.get("arguments")
+        if isinstance(arguments, dict | list):
+            slot["arguments"] = json.dumps(arguments)
+        elif isinstance(arguments, str):
+            slot["arguments"] += arguments
+
+    def calls(self) -> list[ToolCall]:
+        result: list[ToolCall] = []
+        for index in sorted(self._calls):
+            slot = self._calls[index]
+            if not slot["name"]:
+                continue
+            result.append(
+                ToolCall(
+                    id=str(slot["id"] or f"call_{index}"),
+                    name=str(slot["name"]),
+                    arguments=str(slot["arguments"] or "{}"),
+                )
+            )
+        return result
+
+
+def _as_dict(obj: Any) -> dict[str, Any]:
+    if hasattr(obj, "model_dump"):
+        dumped: dict[str, Any] = obj.model_dump()
+        return dumped
+    if hasattr(obj, "__dict__"):
+        return dict(vars(obj))
+    return {}
+
+
+def _usage(chunk: Any) -> tuple[int | None, int | None] | None:
+    usage = getattr(chunk, "usage", None)
+    if not usage:
+        return None
+    prompt = getattr(usage, "prompt_tokens", None)
+    completion = getattr(usage, "completion_tokens", None)
+    if prompt is None and completion is None:
+        return None
+    return prompt, completion
+
+
+def _map_litellm_error(exc: Exception, target: ModelTarget) -> SantroError:
+    name = type(exc).__name__
+    text = str(exc)
+    lowered = text.lower()
+    if "timeout" in name.lower():
+        return SantroError("timeout", f"The model {target.model} timed out")
+    if "notfound" in name.lower() or ("not found" in lowered and "model" in lowered):
+        return SantroError(
+            "unavailable",
+            f"The model {target.model} is not installed. Run: ollama pull {target.model}",
+        )
+    if "connection" in name.lower() or "connect" in lowered or "refused" in lowered:
+        where = target.api_base or "the cloud provider"
+        return SantroError("unavailable", f"Can't reach the model server at {where}")
+    if "authentication" in name.lower() or "api key" in lowered:
+        return SantroError("unavailable", "The cloud API key was rejected")
+    if "ratelimit" in name.lower():
+        return SantroError("unavailable", "The cloud model is rate-limited; try again shortly")
+    log.warning("llm.error", error_type=name)
+    return SantroError("internal", f"The model call failed ({name})")

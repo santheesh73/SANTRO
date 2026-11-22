@@ -1,6 +1,6 @@
 # Santro architecture
 
-> Status: **P1 — core API, bus, sessions**. Sections marked *(planned)* are designed in
+> Status: **P2 — brain**. Sections marked *(planned)* are designed in
 > `docs/KICKOFF.md` and are built in later phases.
 
 ## Big picture
@@ -24,7 +24,34 @@
 └──────────────────────────────────┘
 ```
 
-## What exists after P1
+## What P2 added: the brain
+
+```
+POST message ─► RunManager task
+   └─ SantroBrain.route(ctx)            (before run.started, so the event has the real route)
+        Router: forced mode? → FastPath.match (26 intents, regex, < 1 ms)
+                → router model JSON {"route"} (1.5 s timeout, fallback agent) | rules on lite
+   └─ SantroBrain.handle(ctx)
+        fast     → run_tool(intent) or template reply — no LLM at all
+        chitchat → recall → one streamed LLM reply, no tools
+        agent    → recall → LangGraph: agent ─► prepare ─► approve(interrupt) ─► execute ─► reflect ─┐
+        cloud    → same graph on Gemini; falls back to the local model if unavailable  ◄────────┘
+   └─ on_finished: Titler (router model; heuristic for fast-path runs)
+```
+
+| Module | Responsibility |
+|---|---|
+| `brain.llm` | `LLMClient`: LiteLLM streaming for Ollama (`ollama_chat/…`, `think: false`) and Gemini (key from the keyring), per-role model routing, timeouts, error mapping (`unavailable` with an `ollama pull` hint, `timeout`), trace rows, a cached Ollama probe for `/health`. LiteLLM runs in offline mode. |
+| `brain.fake_llm` | Scripted, deterministic model (`FakeTurn` queues per role, records every call). `SANTRO_LLM_PROVIDER=fake` runs the whole core on it. |
+| `brain.fastpath` | 26 intents (apps, URLs, volume, mute, media, time/date/day, todos, notes, lock, desktop, greetings, stop/mute Santro, cancel). Canonical app names, plus the fast-path tool-name table (`FAST_PATH_TOOLS`). |
+| `brain.router` | Fast path → router model → `Decision(route, mode)`. A rules heuristic for the lite profile. |
+| `brain.context` | Persona (`prompts/persona.md`) + tool rules + voice note + profile facts + memories + history, inside a per-profile token budget (oldest history dropped first). |
+| `brain.graph` | The LangGraph agent and its driver: validation retries (≤ 2), taint escalation, approvals via `interrupt`, untrusted-output delimiting, one replan on failure, ≤ 8 tool executions, SQLite checkpoints (deleted when the run ends). |
+| `brain.tools` | `ToolExecutor` protocol (P4's gateway implements it), `LocalTools`, the temporary `echo.say` dev tool, and `run_tool` (audited action, approval, timeout, error mapping). |
+| `brain.titles` | Auto-titles after the first successful exchange. |
+| `brain.brain` | `SantroBrain`, which ties it all together. |
+
+## What P1 added
 
 The real core (`santro serve`, default command) serves every contract §4 endpoint and the §5
 WebSocket from SQLite-backed services. The brain, tools, voice and briefs plug in through
@@ -146,3 +173,14 @@ writer in the background → `run.finished` exactly once (`try/finally`).
 | D26 | On startup the core cancels runs/actions left `running` and expires every pending approval (an approval can't outlive the run waiting on it). | A crash never leaves the app showing work that can't finish. |
 | D27 | `/kill` runs voice stop, approval expiry and run cancellation concurrently, waits ≤ 350 ms for the cancelled runs to emit `run.finished`, and reports counts. Measured under 50 ms in tests (limit 500 ms). | Kickoff §3 kill-switch budget. |
 | D28 | `scripts/check_contract.py` generates `openapi.yaml` from the **real core**. It also fails if the mock's normalized OpenAPI differs from the core's. | P1: the core is the source of truth, and the mock must never drift from it. |
+| D29 | **Supersedes D23.** The route is decided inside the run task, by an optional `Brain.route()`, and `run.started` is published right after it. `POST …/messages` still returns 202 immediately. If a run is cancelled while routing, `run.started` is published before `run.finished`. | `run.started.route` must be the real route. The router model can take up to 1.5 s, which must not block the HTTP response. |
+| D30 | LiteLLM is forced offline (`LITELLM_OFFLINE_MODE=true`, local cost map) with message logging off. A test asserts that only loopback hosts are contacted. | Kickoff §1: no telemetry, and nothing leaves the PC by default. |
+| D31 | Tools are exposed to the model as `server__tool` (dots are not valid function names for every provider), mapped back before validation. | Portable function calling. |
+| D32 | `chitchat` has no contract `Route`, so it's reported as `agent`; it just gets no tools. A forced `fast` with no matching intent gives a plain reply on route `fast`. | The contract enum is `fast | agent | cloud`. |
+| D33 | Graph shape: `prepare` (side effects: audited action + approval rows, exactly once) → `approve` (`interrupt`) → `execute`. Checkpoints live in `SANTRO_HOME/checkpoints.db` (separate from `santro.db`) and each run's thread is deleted when it ends. | LangGraph re-runs only the interrupted node on resume, so approvals are never duplicated. A separate file avoids lock contention. |
+| D34 | Interim taint rule until P4's trust layer: once any tool with `untrusted_output` has returned in a run, every later tool call in that run is `untrusted_origin=true` (so at least `write`, so approval). Untrusted output reaches the model wrapped in `<untrusted source="…">`. | Conservative. P4 narrows it to calls whose arguments actually derive from tainted content. |
+| D35 | The fast-path tool names (`FAST_PATH_TOOLS`, also in `AGENTS.md`) are what Codex's `apps`, `media` and `notes` servers must expose. A missing tool gives an honest reply ("… the media tools aren't installed yet"), never a fake success. | The fast path stays LLM-free and truthful before C5 lands. |
+| D36 | The context budget is 8192 / 6144 / 3072 prompt tokens (turbo / balanced / lite), estimated at about 4 characters per token. Oldest history goes first, then memories (max 6); the persona and the current message always stay. | Small local models degrade with long prompts; no tokenizer dependency. |
+| D37 | `/health` is `ok` only when the brain is wired **and** Ollama answers `/api/ps` (cached 10 s, 0.5 s timeout); `models_loaded` comes from the same call. Environment: `SANTRO_LLM_PROVIDER=ollama|fake`, `SANTRO_OLLAMA_URL` (default `http://127.0.0.1:11434`). | The app can show a "start Ollama" hint, and `/health` stays fast. |
+| D38 | Titles are generated by the router model (or main on lite) with a 6 s timeout. Fast-path runs use a heuristic title, so the fast path never touches an LLM. The title is applied only if the session is still "New chat". | Cheap, and never overrides a user rename. |
+| D39 | The temporary `echo.say` dev tool (read tier) is registered so the agent loop has a tool before P4/P5. It is removed in P5. | Kickoff P2. |

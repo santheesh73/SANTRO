@@ -15,12 +15,18 @@ router = APIRouter()
 
 @router.get("/health", response_model=Health, tags=["health"])
 async def health(services: ServicesDep) -> Health:
+    ready = services.brain_ready
+    models_loaded = list(services.models_loaded)
+    if ready and services.llm is not None:
+        probe = await services.llm.probe()
+        ready = probe.reachable
+        models_loaded = probe.models_loaded
     return Health(
-        status="ok" if services.brain_ready else "degraded",
+        status="ok" if ready else "degraded",
         version=__version__,
         contract_version=CONTRACT_VERSION,
         profile=services.settings.profile,
-        models_loaded=list(services.models_loaded),
+        models_loaded=models_loaded,
         voice=services.voice.status,
         uptime_s=round(time.monotonic() - services.started, 3),
     )

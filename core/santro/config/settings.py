@@ -54,6 +54,9 @@ class CoreEnv(BaseSettings):
     log_level: Literal["debug", "info", "warning", "error"] = "info"
     log_console: bool = True
     """Also log human-readable lines to stderr (JSON always goes to ``logs/``)."""
+    llm_provider: Literal["ollama", "fake"] = "ollama"
+    """``fake`` runs the scripted offline model (tests, ``--fake`` evals, demos)."""
+    ollama_url: str = "http://127.0.0.1:11434"
 
 
 # ----------------------------------------------------------------------------- dict helpers

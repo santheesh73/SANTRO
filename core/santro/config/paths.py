@@ -35,6 +35,11 @@ class SantroPaths:
         return self.home / "santro.db"
 
     @property
+    def checkpoints(self) -> Path:
+        """LangGraph agent checkpoints (separate file: no lock contention with ``santro.db``)."""
+        return self.home / "checkpoints.db"
+
+    @property
     def lancedb(self) -> Path:
         return self.home / "lancedb"
 
