@@ -1,0 +1,6 @@
+# LF everywhere so checksums (contracts/CONTRACT.md) and generated files match on every OS.
+* text=auto eol=lf
+*.ps1 text eol=crlf
+*.png binary
+*.onnx binary
+*.wav binary

@@ -1,0 +1,12 @@
+# Virtual uv workspace root. The Python package lives in core/.
+# `uv sync` here installs santro-core (editable) with its dev extra, so
+# `uv run python scripts/mock_server.py` works from the repo root.
+
+[tool.uv.workspace]
+members = ["core"]
+
+[tool.uv.sources]
+santro-core = { workspace = true }
+
+[dependency-groups]
+dev = ["santro-core[dev]"]

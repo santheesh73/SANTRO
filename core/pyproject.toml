@@ -1,0 +1,80 @@
+[project]
+name = "santro-core"
+version = "0.1.0"
+description = "Santro Core: the local-first brain, memory, tools, voice and proactive engine of the Santro assistant."
+license = "MIT"
+requires-python = ">=3.12"
+authors = [{ name = "Santheesh S" }]
+dependencies = [
+    "fastapi==0.165.0",
+    "uvicorn[standard]==0.54.0",
+    "pydantic==2.14.4",
+    "pydantic-settings==2.16.3",
+    "python-ulid==4.2.0",
+    "sqlmodel==0.0.50",
+    "alembic==1.20.1",
+    "sqlalchemy[asyncio]==2.1.9",
+    "aiosqlite==0.22.1",
+    "structlog==26.1.0",
+    "keyring==25.7.0",
+    "httpx==0.28.1",
+    "tomli-w==1.2.0",
+    "tzdata==2026.6",
+    "uvloop==0.23.0; sys_platform != 'win32'",
+]
+
+[project.optional-dependencies]
+# Filled in P7 (sounddevice, silero-vad, openwakeword, faster-whisper, kokoro, piper-tts, pyzmq).
+voice = []
+dev = [
+    "pytest==9.2.0",
+    "pytest-asyncio==1.5.0",
+    "pytest-cov==7.1.0",
+    "respx==0.23.1",
+    "ruff==0.17.6",
+    "mypy==2.4.1",
+    "websockets==17.4",
+    "pyyaml==6.0.4",
+    "types-pyyaml==6.0.12.20250915",
+    "pre-commit==4.7.0",
+]
+
+[project.scripts]
+santro = "santro.__main__:main"
+
+[build-system]
+requires = ["hatchling==1.33.0"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["santro"]
+
+# ---------------------------------------------------------------- quality
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+plugins = ["pydantic.mypy"]
+warn_unreachable = true
+files = ["santro"]
+# Alembic revision files are generated code.
+exclude = ["santro/storage/migrations/versions/"]
+
+[[tool.mypy.overrides]]
+module = ["ulid.*"]
+ignore_missing_imports = true
+
+[tool.pydantic-mypy]
+init_forbid_extra = true
+init_typed = true
+warn_required_dynamic_aliases = true
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.coverage.run]
+source = ["santro"]
+branch = true

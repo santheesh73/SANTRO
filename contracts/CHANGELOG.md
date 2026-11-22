@@ -1,0 +1,13 @@
+# Contract changelog
+
+All changes to the Santro contract (`CONTRACT.md`, `openapi.yaml`, `events.schema.json`).
+Versioning is semver: **patch** = docs only, **minor** = additive, **major** = breaking.
+Every entry names the accepted `REQ-…` (if any) and the files touched.
+
+## 1.0.0 — 2026-11-22
+
+- Initial contract: transport & auth (§1), conventions (§2), data models (§3), REST endpoints (§4),
+  WebSocket events (§5), tool server SDK (§6), proactive plug-ins (§7), eval case format (§8),
+  benchmark output (§9), profiles (§10), mock server (§11), ownership (§12), change process (§13).
+- `openapi.yaml` and `events.schema.json` generated from `santro.api.schemas`
+  (`uv run python scripts/check_contract.py --write`).
