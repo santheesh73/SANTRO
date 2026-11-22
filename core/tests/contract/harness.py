@@ -51,15 +51,25 @@ class LiveServer:
         self._server = uvicorn.Server(
             uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning", lifespan="on")
         )
-        self._thread = threading.Thread(target=self._server.run, daemon=True)
+        self._error: BaseException | None = None
+        self._thread = threading.Thread(target=self._run, daemon=True)
         self.port = 0
+
+    def _run(self) -> None:
+        try:
+            self._server.run()
+        except BaseException as exc:  # surfaced by __enter__
+            self._error = exc
+            raise
 
     def __enter__(self) -> LiveServer:
         self._thread.start()
-        deadline = time.monotonic() + 10
+        deadline = time.monotonic() + 30
         while not self._server.started:
-            if time.monotonic() > deadline or not self._thread.is_alive():
-                raise RuntimeError("server failed to start")
+            if not self._thread.is_alive():
+                raise RuntimeError(f"server failed to start: {self._error!r}")
+            if time.monotonic() > deadline:
+                raise RuntimeError("server did not start within 30 s")
             time.sleep(0.01)
         self.port = self._server.servers[0].sockets[0].getsockname()[1]
         return self

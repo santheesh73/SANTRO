@@ -6,7 +6,7 @@ the current message are always kept.
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from importlib import resources
@@ -22,9 +22,6 @@ CONTEXT_BUDGET: dict[Profile, int] = {"turbo": 8192, "balanced": 6144, "lite": 3
 """Prompt tokens per profile (the rest of the model's window is left for the answer)."""
 HISTORY_TURNS = 20
 MAX_MEMORIES = 6
-
-MemoryRecall = Callable[[str, Settings], Awaitable[list[str]]]
-"""``(query, settings) → memory snippets``; provided by the memory manager from P3."""
 
 
 def load_prompt(name: str) -> str:
@@ -80,6 +77,7 @@ def build_messages(
     profile_facts: Sequence[Fact],
     memories: Sequence[str],
     voice: bool,
+    summary: str | None = None,
     budget_tokens: int | None = None,
     now: datetime | None = None,
 ) -> BuiltContext:
@@ -94,6 +92,8 @@ def build_messages(
             parts.append(load_prompt("agent").strip())
         if voice:
             parts.append("This reply will be spoken aloud: plain sentences, no markdown, no lists.")
+        if summary:
+            parts.append(f"Earlier in this conversation (summary): {summary}")
         return "\n\n".join(parts)
 
     fixed = estimate_tokens(user_text)

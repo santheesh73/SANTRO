@@ -37,6 +37,17 @@ def _apply_pragmas(dbapi_connection: Any, _record: Any) -> None:
         cursor.close()
 
 
+FTS_PREFIX = "episodes_fts"
+"""FTS5 virtual table (and its shadow tables): created by raw SQL, invisible to autogenerate."""
+
+
+def include_object(
+    obj: Any, name: str | None, type_: str, reflected: bool, compare_to: Any
+) -> bool:
+    """Alembic filter: ignore the FTS5 tables, which SQLAlchemy can't model."""
+    return not (type_ == "table" and name is not None and name.startswith(FTS_PREFIX))
+
+
 def alembic_config(db_path: Path) -> Config:
     """An Alembic config that works both from source and from a frozen (PyInstaller) build."""
     cfg = Config()

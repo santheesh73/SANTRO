@@ -10,6 +10,7 @@ from santro.brain.llm import LLMClient
 from santro.bus import EventBus
 from santro.config import SantroPaths, SettingsStore
 from santro.memory.facts import FactStore
+from santro.memory.manager import MemoryManager
 from santro.observability import TraceRecorder
 from santro.proactive.notifications import NotificationStore
 from santro.sessions.manager import SessionManager
@@ -40,6 +41,7 @@ class Services:
     brief_brain: Brain
     brain_ready: bool
     llm: LLMClient | None = None
+    memory: MemoryManager | None = None
     models_loaded: list[str] = field(default_factory=list)
     started: float = field(default_factory=time.monotonic)
 

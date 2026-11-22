@@ -188,6 +188,9 @@ class LLMClient:
         """Stream a chat completion. The last item is always a :class:`Completion`."""
         timeout = timeout_s if timeout_s is not None else DEFAULT_TIMEOUT_S[role]
         target = self._fake_target(role) if self.provider == "fake" else self.target(role)
+        if target.api_base and not (await self.probe()).reachable:
+            # Fail fast: a refused connection can take seconds per attempt (Windows).
+            raise SantroError("unavailable", f"Can't reach the model server at {target.api_base}")
         async with self._span(role, target, run_id, session_id) as span:
             try:
                 async with asyncio.timeout(timeout):
@@ -328,7 +331,7 @@ class LLMClient:
             self._status = LLMStatus(reachable=True, models_loaded=["fake"], checked_at=now)
             return self._status
         try:
-            async with httpx.AsyncClient(timeout=0.5) as http:
+            async with httpx.AsyncClient(timeout=0.5, trust_env=False) as http:
                 response = await http.get(f"{self.ollama_url}/api/ps")
                 response.raise_for_status()
                 loaded = [str(m.get("name")) for m in response.json().get("models", [])]
@@ -343,6 +346,8 @@ def _import_litellm() -> Any:
 
     litellm.turn_off_message_logging = True
     litellm.suppress_debug_info = True
+    # httpx instead of aiohttp: aiohttp's transport fails on Windows' Proactor event loop.
+    litellm.disable_aiohttp_transport = True
     return litellm
 
 

@@ -26,7 +26,9 @@ from santro.brain.tools import ToolExecutor, dev_tools
 from santro.bus import EventBus
 from santro.config import CoreEnv, SantroPaths, SettingsStore, get_paths
 from santro.config.token import ensure_token
+from santro.memory.embeddings import CachedEmbedder, Embedder, HashingEmbedder, OllamaEmbedder
 from santro.memory.facts import FactStore
+from santro.memory.manager import MemoryManager
 from santro.observability import TraceRecorder, configure_logging
 from santro.proactive.notifications import NotificationStore
 from santro.services import Services
@@ -55,6 +57,10 @@ class CoreOptions:
     """Keep the real brain but run it on this scripted model (tests, demos)."""
     tools: ToolExecutor | None = None
     brief_brain: Brain | None = None
+    embedder: Embedder | None = None
+    """Override the embedding model (tests use the offline hashing embedder)."""
+    ingest: bool = True
+    """Watch ``settings.ingest.folders`` (tests switch it off unless they test ingest)."""
     approval_ttl_s: float = DEFAULT_TTL_S
     ws_idle_timeout_s: float = IDLE_TIMEOUT_S
     configure_logs: bool = True
@@ -96,6 +102,7 @@ def create_app(options: CoreOptions | None = None) -> FastAPI:
             voice = VoiceBridge(bus)
 
             llm: LLMClient | None = None
+            memory: MemoryManager | None = None
             brain: Brain
             if opts.brain is not None:
                 brain = opts.brain
@@ -108,6 +115,26 @@ def create_app(options: CoreOptions | None = None) -> FastAPI:
                     fake=opts.fake_llm,
                 )
                 llm.start_warm_up()
+                base_embedder: Embedder = opts.embedder or (
+                    HashingEmbedder()
+                    if llm.provider == "fake"
+                    else OllamaEmbedder(
+                        lambda: settings_store.settings.models.embed, env.ollama_url
+                    )
+                )
+                memory = MemoryManager(
+                    db=db,
+                    bus=bus,
+                    facts=facts,
+                    sessions=sessions,
+                    actions=actions,
+                    llm=llm,
+                    embedder=CachedEmbedder(base_embedder),
+                    lancedb_path=paths.lancedb,
+                    settings=lambda: settings_store.settings,
+                )
+                await memory.start(ingest=opts.ingest)
+                stack.push_async_callback(memory.stop)
                 tools = opts.tools or dev_tools()
                 for spec in tools.specs():
                     await catalog.register(spec.to_contract())
@@ -119,6 +146,7 @@ def create_app(options: CoreOptions | None = None) -> FastAPI:
                     facts=facts,
                     voice=voice,
                     checkpointer=await _open_checkpointer(stack, paths),
+                    memory=memory,
                 )
             runs = RunManager(
                 db=db,
@@ -131,6 +159,8 @@ def create_app(options: CoreOptions | None = None) -> FastAPI:
             )
             if llm is not None:
                 runs.on_finished(Titler(sessions, llm))
+            if memory is not None:
+                runs.on_finished(memory.on_run_finished)
             services = Services(
                 paths=paths,
                 token=token,
@@ -149,6 +179,7 @@ def create_app(options: CoreOptions | None = None) -> FastAPI:
                 brief_brain=opts.brief_brain or UnavailableBrain(BRIEFS_PENDING),
                 brain_ready=not isinstance(brain, UnavailableBrain),
                 llm=llm,
+                memory=memory,
             )
             await runs.recover()
             await approvals.expire_all()  # approvals can't survive a restart: their runs are gone

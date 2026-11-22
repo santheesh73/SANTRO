@@ -13,13 +13,14 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 
 from santro.api.errors import SantroError
 from santro.api.schemas import Route
-from santro.brain.context import MemoryRecall, build_messages
+from santro.brain.context import build_messages
 from santro.brain.fastpath import FastPath, Intent, format_todos
 from santro.brain.graph import run_agent
 from santro.brain.llm import LLMClient, ModelRole, TextDelta
 from santro.brain.router import Decision, Router
 from santro.brain.tools import ToolExecutor, run_tool
 from santro.memory.facts import FactStore
+from santro.memory.manager import MemoryManager
 from santro.sessions.manager import SessionManager
 from santro.sessions.runs import RunContext
 from santro.tools.catalog import ToolCatalog
@@ -43,7 +44,7 @@ class SantroBrain:
         router: Router | None = None,
         fastpath: FastPath | None = None,
         checkpointer: BaseCheckpointSaver[Any] | None = None,
-        recall: MemoryRecall | None = None,
+        memory: MemoryManager | None = None,
     ) -> None:
         self.llm = llm
         self.tools = tools
@@ -54,7 +55,7 @@ class SantroBrain:
         self.fastpath = fastpath or FastPath()
         self.router = router or Router(llm, self.fastpath)
         self.checkpointer = checkpointer
-        self.recall = recall
+        self.memory = memory
 
     # ------------------------------------------------------------------ route
 
@@ -115,15 +116,21 @@ class SantroBrain:
     # ------------------------------------------------------------------ modes
 
     async def _context(self, ctx: RunContext, mode: str) -> list[dict[str, Any]]:
-        history = await self.sessions.recent_messages(ctx.session_id, 21)
-        history = [m for m in history if m.id != ctx.message_id]
-        profile = await self.facts.profile_facts()
+        summary: str | None = None
         memories: list[str] = []
-        if self.recall is not None:
+        if self.memory is not None:
+            working = await self.memory.context(ctx.session_id, ctx.message_id)
+            history, summary = working.history, working.summary
             try:
-                memories = await self.recall(ctx.content, ctx.settings)
+                memories = await self.memory.recall(
+                    ctx.content, ctx.settings, session_id=ctx.session_id
+                )
             except Exception:
                 log.exception("brain.recall_failed")
+        else:
+            history = await self.sessions.recent_messages(ctx.session_id, 21)
+            history = [m for m in history if m.id != ctx.message_id]
+        profile = await self.facts.profile_facts()
         ctx.step(
             "recall",
             f"Recalled {len(profile)} profile facts and {len(memories)} memories.",
@@ -136,6 +143,7 @@ class SantroBrain:
             profile_facts=profile,
             memories=memories,
             voice=ctx.channel == "voice",
+            summary=summary,
         )
         return built.messages
 
