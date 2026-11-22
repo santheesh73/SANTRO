@@ -15,6 +15,7 @@ import time
 from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 import httpx
@@ -379,7 +380,42 @@ class LLMClient:
         return self._status
 
 
+def install_offline_tokenizers() -> None:
+    """Serve tiktoken's encodings from LiteLLM's bundled copies; refuse any other download.
+
+    LiteLLM loads ``cl100k_base`` on every call. tiktoken downloads it from
+    ``openaipublic.blob.core.windows.net`` whenever its cache lookup misses (seen on Windows CI),
+    which would be an unannounced network call from the user's PC.
+    """
+    import hashlib
+    import importlib.util
+
+    import tiktoken.load as tiktoken_load
+
+    if getattr(tiktoken_load.read_file, "_santro_offline", False):
+        return
+    spec = importlib.util.find_spec("litellm")
+    locations = list(spec.submodule_search_locations or []) if spec else []
+    bundled = [Path(loc) / "litellm_core_utils" / "tokenizers" for loc in locations]
+    original = tiktoken_load.read_file
+
+    def read_file(blobpath: str) -> bytes:
+        if blobpath.startswith(("http://", "https://")):
+            key = hashlib.sha1(blobpath.encode(), usedforsecurity=False).hexdigest()
+            for directory in bundled:
+                candidate = directory / key
+                if candidate.is_file():
+                    return candidate.read_bytes()
+            raise RuntimeError(f"Santro is offline-only: refusing to download {blobpath}")
+        data: bytes = original(blobpath)
+        return data
+
+    read_file._santro_offline = True  # type: ignore[attr-defined]
+    tiktoken_load.read_file = read_file
+
+
 def _import_litellm() -> Any:
+    install_offline_tokenizers()
     import litellm
 
     litellm.turn_off_message_logging = True

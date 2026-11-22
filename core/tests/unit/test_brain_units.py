@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 
@@ -273,3 +274,43 @@ def test_loopback_bypasses_proxy(monkeypatch: pytest.MonkeyPatch) -> None:
         client._transport_for_url(httpx.URL("https://generativelanguage.googleapis.com"))
         is not client._transport
     ), "cloud still uses the proxy"
+
+
+def test_tokenizers_never_download(tmp_path: Path) -> None:
+    """Reproduces the Windows CI condition (tiktoken cache miss) with the network blocked."""
+    import subprocess
+    import sys
+    import textwrap
+
+    script = textwrap.dedent(
+        """
+        import os, socket
+        os.environ["TIKTOKEN_CACHE_DIR"] = os.environ["EMPTY_CACHE"]   # force a cache miss
+        def blocked(*a, **k):
+            raise OSError("network blocked in test")
+        socket.getaddrinfo = blocked
+        from santro.brain.llm import install_offline_tokenizers
+        install_offline_tokenizers()
+        import tiktoken
+        enc = tiktoken.get_encoding("cl100k_base")
+        assert enc.encode("hello world") == [15339, 1917], enc.encode("hello world")
+        import tiktoken.load as tl
+        try:
+            tl.read_file("https://example.invalid/not-bundled.tiktoken")
+        except RuntimeError as exc:
+            assert "offline-only" in str(exc)
+        else:
+            raise AssertionError("non-bundled download was not refused")
+        print("ok")
+        """
+    )
+    env = {**__import__("os").environ, "EMPTY_CACHE": str(tmp_path)}
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=120,
+        check=False,
+    )
+    assert result.stdout.strip().endswith("ok"), result.stderr[-2000:]
