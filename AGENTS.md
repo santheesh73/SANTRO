@@ -81,5 +81,17 @@ cd core && uv run pytest tests/tools -k <server>   # your tool servers
 - **Dependencies on Claude Code:** the tool server SDK (`santro.tools.sdk`) lands in **P4** and
   the proactive SDK (`santro.proactive.sdk`) in **P9**. Don't start C5 (tool servers) or C9
   (watchers and brief sections) until they're on `main`.
+- **Fast-path tool names.** Santro's fast path (no LLM, under 300 ms) calls these exact tools. Your
+  servers must expose them with these names and arguments (`santro.brain.fastpath.FAST_PATH_TOOLS`).
+  All are `safe` tier except `notes.list_todos` (`read`):
+
+  | Tool | Args | Tool | Args |
+  |---|---|---|---|
+  | `apps.launch` | `{name}` (canonical id, e.g. `vscode`, `chrome`, `spotify`, `terminal`) | `media.mute` | `{muted: bool}` |
+  | `apps.close` | `{name}` | `media.play` · `media.pause` | `{}` |
+  | `apps.open_url` | `{url}` | `media.next` · `media.previous` | `{}` |
+  | `apps.lock_screen` · `apps.show_desktop` | `{}` | `notes.add_todo` | `{text}` |
+  | `media.set_volume` | `{level: 0..100}` | `notes.list_todos` | `{}` → JSON list of strings or `{text, done}` |
+  | `media.change_volume` | `{delta: -100..100}` | `notes.create` | `{title, body}` |
 - Follow the tool SDK rules in contract §6: honest tiers, `untrusted_output=True` for external
   content, `ToolError` codes, OS code only in `_os/` adapters.

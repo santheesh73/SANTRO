@@ -5,7 +5,7 @@ works offline by default, and has no telemetry.
 
 | Part | What it is | Status |
 |---|---|---|
-| **Santro Core** (`core/`) | Python daemon on `127.0.0.1:7777`: brain, memory, tools, voice, proactive engine | P1 — API, bus, sessions |
+| **Santro Core** (`core/`) | Python daemon on `127.0.0.1:7777`: brain, memory, tools, voice, proactive engine | P2 — brain |
 | **Santro App** (`app/`) | Tauri desktop app | built in parallel |
 | **Contract** (`contracts/`) | The single interface between the two | v1.0.0 |
 
@@ -33,8 +33,16 @@ uv run santro                            # = santro serve, on http://127.0.0.1:7
 curl -H "Authorization: Bearer $(cat ~/.santro/auth_token)" http://127.0.0.1:7777/api/v1/sessions
 ```
 
-Until the brain lands (P2), messages start a run that finishes with `unavailable`, and `/health`
-reports `degraded`.
+The brain needs [Ollama](https://ollama.com) running locally with your profile's models
+(`lite`: `qwen3:4b`; `balanced`: `qwen3:8b` + `qwen3:1.7b`; `turbo`: `qwen3:14b` + `qwen3:1.7b`):
+
+```bash
+ollama pull qwen3:4b
+```
+
+Without Ollama, fast-path commands ("open vs code", "what's the time") still work, other messages
+fail with `unavailable`, and `/health` reports `degraded`. To try everything offline with a
+scripted model, run `SANTRO_LLM_PROVIDER=fake uv run santro`.
 
 ## Configuration
 

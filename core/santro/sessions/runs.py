@@ -70,7 +70,11 @@ KILL_GRACE_S = 0.35
 
 
 class Brain(Protocol):
-    """Anything that can handle a run: the agent (P2), the brief runner (P9), test scripts."""
+    """Anything that can handle a run: the agent (P2), the brief runner (P9), test scripts.
+
+    A brain may also define ``async def route(self, ctx) -> Route``; it is awaited before
+    ``run.started`` is published so the event carries the real route.
+    """
 
     async def handle(self, ctx: RunContext) -> None: ...
 
@@ -97,6 +101,10 @@ class RunContext:
     route: Route
     settings: Settings
     _manager: RunManager
+    route_override: Route | None = None
+    """The client's forced ``mode`` (``None`` = automatic)."""
+    scratch: dict[str, object] = field(default_factory=dict)
+    """Per-run state a brain can keep between ``route()`` and ``handle()``."""
     _reply_id: str | None = None
     _reply: list[str] = field(default_factory=list)
     _done: Message | None = None
@@ -192,13 +200,14 @@ class RunContext:
 
     async def finish_action(
         self,
-        action: Action,
+        action: Action | str,
         status: ActionStatus,
         *,
         summary: str | None = None,
         error: ApiError | None = None,
     ) -> Action:
-        return await self._manager.actions.finish(action.id, status, summary=summary, error=error)
+        action_id = action if isinstance(action, str) else action.id
+        return await self._manager.actions.finish(action_id, status, summary=summary, error=error)
 
     async def request_approval(
         self,
@@ -210,13 +219,32 @@ class RunContext:
         untrusted_origin: bool = False,
     ) -> Approval:
         """Create an approval and wait for its resolution (approved / denied / expired)."""
-        approval = await self._manager.approvals.request(
+        approval = await self.create_approval(
+            action, tier=tier, reason=reason, preview=preview, untrusted_origin=untrusted_origin
+        )
+        return await self.wait_approval(approval)
+
+    async def create_approval(
+        self,
+        action: Action,
+        *,
+        tier: ApprovalTier,
+        reason: str,
+        preview: str | None = None,
+        untrusted_origin: bool = False,
+    ) -> Approval:
+        """Create a pending approval without waiting (for graph interrupts)."""
+        return await self._manager.approvals.request(
             action=action,
             tier=tier,
             reason=reason,
             preview=preview,
             untrusted_origin=untrusted_origin,
         )
+
+    async def wait_approval(self, approval: Approval | str) -> Approval:
+        if isinstance(approval, str):
+            approval = await self._manager.approvals.get(approval)
         return await self._manager.approvals.wait(approval)
 
 
@@ -282,14 +310,14 @@ class RunManager:
             run_id=run_id,
             meta=MessageMeta(channel=channel),
         )
-        resolved_route: Route = route or "agent"
+        provisional: Route = route or "agent"
         async with self.db.session() as s:
             s.add(
                 RunRow(
                     id=run_id,
                     session_id=session_id,
                     message_id=message.id,
-                    route=resolved_route,
+                    route=provisional,
                     channel=channel,
                     status="running",
                 )
@@ -300,18 +328,10 @@ class RunManager:
             message_id=message.id,
             content=content,
             channel=channel,
-            route=resolved_route,
+            route=provisional,
             settings=self._settings(),
             _manager=self,
-        )
-        # Publish run.started before the task runs so nothing can precede it.
-        self.bus.publish(
-            RunStartedEvent(
-                session_id=session_id,
-                data=RunStartedData(
-                    run_id=run_id, message_id=message.id, route=resolved_route, channel=channel
-                ),
-            )
+            route_override=route,
         )
         task = asyncio.create_task(self._play(ctx, brain or self.brain), name=f"run:{run_id}")
         self._active[run_id] = ActiveRun(run_id, session_id, task, time.monotonic())
@@ -324,6 +344,7 @@ class RunManager:
         status: RunStatus = "succeeded"
         error: ApiError | None = None
         try:
+            await self._route(ctx, brain)
             await brain.handle(ctx)
             if ctx._reply and not ctx.replied:
                 await ctx.finish_reply()
@@ -338,9 +359,44 @@ class RunManager:
             await self._finalize(ctx, status, error, t0)
             unbind_run()
 
+    async def _route(self, ctx: RunContext, brain: Brain) -> None:
+        """Let the brain pick the route (fast path / router), then publish ``run.started``.
+
+        Nothing else can be emitted for a run before this: every run event comes from the
+        run's own task.
+        """
+        route_fn = getattr(brain, "route", None)
+        if route_fn is not None:
+            try:
+                ctx.route = await route_fn(ctx)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                log.exception("run.route_failed")
+                ctx.route = ctx.route_override or "agent"
+        self._publish_started(ctx)
+
+    def _publish_started(self, ctx: RunContext) -> None:
+        if ctx.scratch.get("_started"):
+            return
+        ctx.scratch["_started"] = True
+        self.bus.publish(
+            RunStartedEvent(
+                session_id=ctx.session_id,
+                data=RunStartedData(
+                    run_id=ctx.run_id,
+                    message_id=ctx.message_id,
+                    route=ctx.route,
+                    channel=ctx.channel,
+                ),
+            )
+        )
+
     async def _finalize(
         self, ctx: RunContext, status: RunStatus, error: ApiError | None, t0: float
     ) -> None:
+        self._publish_started(ctx)  # e.g. cancelled while routing
+
         # Shielded so a second cancel (e.g. kill during cancel) can't skip run.finished.
         async def cleanup() -> None:
             await self.settle(ctx.run_id, reason=f"Run {status}")
@@ -359,7 +415,9 @@ class RunManager:
 
         duration_ms = round((time.monotonic() - t0) * 1000)
         try:
-            await asyncio.shield(self._persist_finish(ctx.run_id, status, error, duration_ms))
+            await asyncio.shield(
+                self._persist_finish(ctx.run_id, ctx.route, status, error, duration_ms)
+            )
         except Exception:
             log.exception("run.persist_failed")
         self._active.pop(ctx.run_id, None)
@@ -382,13 +440,19 @@ class RunManager:
             log.exception("run.hook_failed", hook=getattr(hook, "__name__", repr(hook)))
 
     async def _persist_finish(
-        self, run_id: str, status: RunStatus, error: ApiError | None, duration_ms: int
+        self,
+        run_id: str,
+        route: Route,
+        status: RunStatus,
+        error: ApiError | None,
+        duration_ms: int,
     ) -> None:
         async with self.db.session() as s:
             row = await s.get(RunRow, run_id)
             if row is None:
                 return
             row.status = status
+            row.route = route
             row.finished_at = utcnow()
             row.duration_ms = duration_ms
             row.error = error.model_dump(mode="json") if error else None

@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import structlog
 from fastapi import FastAPI
@@ -17,8 +18,13 @@ from santro.api.rest import build_router
 from santro.api.schemas import CONTRACT_HEADER, CONTRACT_VERSION
 from santro.api.ws import IDLE_TIMEOUT_S
 from santro.api.ws import router as ws_router
+from santro.brain.brain import SantroBrain
+from santro.brain.fake_llm import FakeLLM
+from santro.brain.llm import LLMClient
+from santro.brain.titles import Titler
+from santro.brain.tools import ToolExecutor, dev_tools
 from santro.bus import EventBus
-from santro.config import CoreEnv, SettingsStore, get_paths
+from santro.config import CoreEnv, SantroPaths, SettingsStore, get_paths
 from santro.config.token import ensure_token
 from santro.memory.facts import FactStore
 from santro.observability import TraceRecorder, configure_logging
@@ -33,7 +39,6 @@ from santro.tools.catalog import ToolCatalog
 from santro.voice_bridge.client import VoiceBridge
 
 CORS_ORIGINS = ["tauri://localhost", "http://tauri.localhost", "http://localhost:1420"]
-BRAIN_PENDING = "Santro's brain is not installed yet (arrives in phase P2)."
 BRIEFS_PENDING = "Briefs are not available yet (arrive in phase P9)."
 
 log = structlog.get_logger(__name__)
@@ -45,10 +50,25 @@ class CoreOptions:
 
     home: Path | None = None
     brain: Brain | None = None
+    """Replace the whole brain (contract tests use a scripted one)."""
+    fake_llm: FakeLLM | None = None
+    """Keep the real brain but run it on this scripted model (tests, demos)."""
+    tools: ToolExecutor | None = None
     brief_brain: Brain | None = None
     approval_ttl_s: float = DEFAULT_TTL_S
     ws_idle_timeout_s: float = IDLE_TIMEOUT_S
     configure_logs: bool = True
+
+
+async def _open_checkpointer(stack: AsyncExitStack, paths: SantroPaths) -> Any:
+    import aiosqlite
+    from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+
+    conn = await aiosqlite.connect(paths.checkpoints)
+    stack.push_async_callback(conn.close)
+    saver = AsyncSqliteSaver(conn)
+    await saver.setup()
+    return saver
 
 
 def create_app(options: CoreOptions | None = None) -> FastAPI:
@@ -56,63 +76,95 @@ def create_app(options: CoreOptions | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        env = CoreEnv()
-        paths = get_paths(opts.home or env.home).ensure()
-        if opts.configure_logs:
-            configure_logging(paths.logs, level=env.log_level, console=env.log_console)
-        token = ensure_token(paths.auth_token)
-        settings_store = SettingsStore(paths)
-        settings_store.load()
-        db = await open_database(paths.db)
-        bus = EventBus()
-        sessions = SessionManager(db, bus)
-        actions = ActionLog(db, bus)
-        approvals = ApprovalService(db, bus, ttl_s=opts.approval_ttl_s)
-        brain = opts.brain or UnavailableBrain(BRAIN_PENDING)
-        runs = RunManager(
-            db=db,
-            bus=bus,
-            sessions=sessions,
-            actions=actions,
-            approvals=approvals,
-            settings=lambda: settings_store.settings,
-            brain=brain,
-        )
-        services = Services(
-            paths=paths,
-            token=token,
-            settings_store=settings_store,
-            db=db,
-            bus=bus,
-            traces=TraceRecorder(db),
-            sessions=sessions,
-            actions=actions,
-            approvals=approvals,
-            runs=runs,
-            facts=FactStore(db, bus),
-            notifications=NotificationStore(db, bus),
-            tools=ToolCatalog(db),
-            voice=VoiceBridge(bus),
-            brief_brain=opts.brief_brain or UnavailableBrain(BRIEFS_PENDING),
-            brain_ready=not isinstance(brain, UnavailableBrain),
-        )
-        await runs.recover()
-        await approvals.expire_all()  # approvals can't survive a restart: their runs are gone
-        app.state.services = services
-        app.state.ws_idle_timeout_s = opts.ws_idle_timeout_s
-        log.info(
-            "core.started",
-            version=__version__,
-            contract=CONTRACT_VERSION,
-            home=str(paths.home),
-            profile=services.settings.profile,
-        )
-        try:
+        async with AsyncExitStack() as stack:
+            env = CoreEnv()
+            paths = get_paths(opts.home or env.home).ensure()
+            if opts.configure_logs:
+                configure_logging(paths.logs, level=env.log_level, console=env.log_console)
+            token = ensure_token(paths.auth_token)
+            settings_store = SettingsStore(paths)
+            settings_store.load()
+            db = await open_database(paths.db)
+            stack.push_async_callback(db.close)
+            bus = EventBus()
+            traces = TraceRecorder(db)
+            sessions = SessionManager(db, bus)
+            actions = ActionLog(db, bus)
+            approvals = ApprovalService(db, bus, ttl_s=opts.approval_ttl_s)
+            facts = FactStore(db, bus)
+            catalog = ToolCatalog(db)
+            voice = VoiceBridge(bus)
+
+            llm: LLMClient | None = None
+            brain: Brain
+            if opts.brain is not None:
+                brain = opts.brain
+            else:
+                llm = LLMClient(
+                    settings=lambda: settings_store.settings,
+                    traces=traces,
+                    provider="fake" if opts.fake_llm is not None else env.llm_provider,
+                    ollama_url=env.ollama_url,
+                    fake=opts.fake_llm,
+                )
+                llm.start_warm_up()
+                tools = opts.tools or dev_tools()
+                for spec in tools.specs():
+                    await catalog.register(spec.to_contract())
+                brain = SantroBrain(
+                    llm=llm,
+                    tools=tools,
+                    catalog=catalog,
+                    sessions=sessions,
+                    facts=facts,
+                    voice=voice,
+                    checkpointer=await _open_checkpointer(stack, paths),
+                )
+            runs = RunManager(
+                db=db,
+                bus=bus,
+                sessions=sessions,
+                actions=actions,
+                approvals=approvals,
+                settings=lambda: settings_store.settings,
+                brain=brain,
+            )
+            if llm is not None:
+                runs.on_finished(Titler(sessions, llm))
+            services = Services(
+                paths=paths,
+                token=token,
+                settings_store=settings_store,
+                db=db,
+                bus=bus,
+                traces=traces,
+                sessions=sessions,
+                actions=actions,
+                approvals=approvals,
+                runs=runs,
+                facts=facts,
+                notifications=NotificationStore(db, bus),
+                tools=catalog,
+                voice=voice,
+                brief_brain=opts.brief_brain or UnavailableBrain(BRIEFS_PENDING),
+                brain_ready=not isinstance(brain, UnavailableBrain),
+                llm=llm,
+            )
+            await runs.recover()
+            await approvals.expire_all()  # approvals can't survive a restart: their runs are gone
+            stack.push_async_callback(runs.shutdown)
+            app.state.services = services
+            app.state.ws_idle_timeout_s = opts.ws_idle_timeout_s
+            log.info(
+                "core.started",
+                version=__version__,
+                contract=CONTRACT_VERSION,
+                home=str(paths.home),
+                profile=services.settings.profile,
+                llm_provider=llm.provider if llm else "custom",
+            )
             yield
-        finally:
-            await runs.shutdown()
-            await db.close()
-            log.info("core.stopped")
+        log.info("core.stopped")
 
     app = FastAPI(
         title="Santro Core API",

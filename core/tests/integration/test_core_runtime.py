@@ -13,7 +13,7 @@ import pytest
 
 from santro.api.errors import SantroError
 from santro.app import CoreOptions, create_app
-from santro.sessions.runs import RunContext
+from santro.sessions.runs import RunContext, UnavailableBrain
 from santro.tools.approvals import can_approve
 from tests.contract.harness import ContractClient, assert_run_ordering, serve
 
@@ -91,20 +91,39 @@ def core(tmp_path: Path) -> Callable[..., Any]:
 # ----------------------------------------------------------------------------- defaults
 
 
-async def test_without_brain_runs_fail_unavailable(core: Callable[..., Any]) -> None:
+async def test_without_ollama(core: Callable[..., Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    """No model server: fast path still works, LLM runs fail with ``unavailable``."""
+    monkeypatch.setenv("SANTRO_OLLAMA_URL", "http://127.0.0.1:9")  # nothing listens here
     async with core() as api:
         health = (await api.get("/health")).json()
-        assert health["status"] == "degraded"
+        assert health["status"] == "degraded" and health["models_loaded"] == []
         assert health["voice"]["available"] is False and health["voice"]["reason"]
+        session = await api.new_session()
+        async with api.events() as stream:
+            fast = await api.send(session["id"], "what's the time")
+            done = await stream.run_finished(fast["run_id"])
+            assert done.data.model_dump()["status"] == "succeeded"
+            started = await stream.wait_type("run.started", run_id=fast["run_id"])
+            assert started.data.model_dump()["route"] == "fast"
+
+            slow = await api.send(session["id"], "summarise what I worked on this week")
+            finished = await stream.run_finished(slow["run_id"])
+            assert_run_ordering(stream.for_run(slow["run_id"]))
+        error = finished.data.model_dump()["error"]
+        assert error["code"] == "unavailable" and "127.0.0.1:9" in error["message"]
+        brief = await api.post("/briefs/evening/run")
+        assert brief.status_code == 202
+        assert (await api.post("/voice/start")).json()["error"]["code"] == "unavailable"
+
+
+async def test_custom_unavailable_brain(core: Callable[..., Any]) -> None:
+    async with core(brain=UnavailableBrain("not yet")) as api:
+        assert (await api.get("/health")).json()["status"] == "degraded"
         session = await api.new_session()
         async with api.events() as stream:
             accepted = await api.send(session["id"], "hi")
             finished = await stream.run_finished(accepted["run_id"])
-            assert_run_ordering(stream.for_run(accepted["run_id"]))
-        assert finished.data.model_dump()["error"]["code"] == "unavailable"
-        brief = await api.post("/briefs/evening/run")
-        assert brief.status_code == 202
-        assert (await api.post("/voice/start")).json()["error"]["code"] == "unavailable"
+        assert finished.data.model_dump()["error"] == {"code": "unavailable", "message": "not yet"}
 
 
 async def test_token_is_strong_and_required(core: Callable[..., Any], tmp_path: Path) -> None:
@@ -348,7 +367,8 @@ async def test_tool_toggle_survives_reregistration(core: Callable[..., Any]) -> 
         off = await api.patch("/tools/notes.list", json={"enabled": False})
         assert off.json()["enabled"] is False
         assert (await catalog.register(tool)).enabled is False
-        assert [t["name"] for t in (await api.get("/tools")).json()] == ["notes.list"]
+        listed = {t["name"]: t["enabled"] for t in (await api.get("/tools")).json()}
+        assert listed["notes.list"] is False and listed["echo.say"] is True
 
 
 async def test_unhandled_error_is_a_json_500(core: Callable[..., Any]) -> None:
