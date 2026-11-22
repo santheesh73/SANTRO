@@ -13,11 +13,13 @@ from typing import Any
 import httpx
 import pytest
 
+from santro.app import CoreOptions, create_app
+from tests.contract.brains import ScriptedBrain
 from tests.contract.harness import ContractClient, LiveServer, load_script, serve
 
 mock_server = load_script("mock_server")
 
-TARGETS = ["mock"]
+TARGETS = ["mock", "core"]
 
 
 def make_mock_app(home: Path, **overrides: Any) -> Any:
@@ -34,17 +36,21 @@ def target(request: pytest.FixtureRequest) -> str:
 
 @pytest.fixture
 def live(target: str, tmp_path: Path) -> Iterator[LiveServer]:
-    if target == "mock":
-        app = make_mock_app(tmp_path)
-    else:  # pragma: no cover - added in P1
-        raise AssertionError(target)
+    app = make_mock_app(tmp_path) if target == "mock" else make_core_app(tmp_path)
     with serve(app) as server:
         yield server
 
 
+def make_core_app(home: Path, **overrides: Any) -> Any:
+    options = CoreOptions(home=home, brain=ScriptedBrain(), configure_logs=False, **overrides)
+    return create_app(options)
+
+
 @pytest.fixture
-def token(target: str) -> str:
-    return str(mock_server.DEV_TOKEN)
+def token(target: str, live: LiveServer, tmp_path: Path) -> str:
+    if target == "mock":
+        return str(mock_server.DEV_TOKEN)
+    return (tmp_path / "auth_token").read_text().strip()
 
 
 @pytest.fixture

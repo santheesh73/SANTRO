@@ -7,9 +7,10 @@ with ``contracts/openapi.yaml`` and ``contracts/events.schema.json``.
     uv run python scripts/check_contract.py          # exit 1 if anything drifted (CI)
     uv run python scripts/check_contract.py --write  # regenerate the files (contract owner only)
 
-The comparison ignores presentation-only fields (operation ids, summaries, descriptions, tags) so a
-different implementation of the same contract passes. Sources: the REST surface comes from the
-mock server in P0; from P1 the real core must produce the same normalized document.
+The OpenAPI document is generated from the **real core** (``santro.app.create_app``). The mock
+server must produce the same document; both are checked. The comparison ignores presentation-only
+fields (operation ids, summaries, descriptions, tags), so the two implementations may differ in
+naming while agreeing on the wire format.
 """
 
 from __future__ import annotations
@@ -44,8 +45,14 @@ def _load_mock_app() -> Any:
     return module.create_mock_app(module.MockConfig(write_token_file=False))
 
 
+def _load_core_app() -> Any:
+    from santro.app import CoreOptions, create_app
+
+    return create_app(CoreOptions(configure_logs=False))
+
+
 def generate_openapi(app: Any | None = None) -> dict[str, Any]:
-    spec: dict[str, Any] = (app or _load_mock_app()).openapi()
+    spec: dict[str, Any] = (app or _load_core_app()).openapi()
     spec["info"]["description"] = "Santro contract v1 — see contracts/CONTRACT.md."
     spec["info"]["x-contract-version"] = CONTRACT_VERSION
     return spec
@@ -95,26 +102,28 @@ def dump_json(data: dict[str, Any]) -> str:
     return json.dumps(data, indent=2, ensure_ascii=False) + "\n"
 
 
-def _diff(name: str, expected: Any, actual: Any) -> list[str]:
+def _diff(name: str, expected: Any, actual: Any, label: str = "generated") -> list[str]:
     left = json.dumps(expected, indent=2, sort_keys=True).splitlines()
     right = json.dumps(actual, indent=2, sort_keys=True).splitlines()
-    return list(difflib.unified_diff(left, right, f"contracts/{name}", "generated", lineterm=""))
+    return list(difflib.unified_diff(left, right, name, label, lineterm=""))
 
 
 def check() -> list[str]:
     problems: list[str] = []
     openapi = generate_openapi()
+    mock_openapi = generate_openapi(_load_mock_app())
+    problems += _diff("core openapi", normalize(openapi), normalize(mock_openapi), "mock openapi")
     events = generate_events_schema()
     if not OPENAPI_PATH.exists():
         problems.append(f"missing {OPENAPI_PATH.relative_to(REPO_ROOT)}")
     else:
         stored = yaml.safe_load(OPENAPI_PATH.read_text(encoding="utf-8"))
-        problems += _diff("openapi.yaml", normalize(stored), normalize(openapi))
+        problems += _diff("contracts/openapi.yaml", normalize(stored), normalize(openapi))
     if not EVENTS_PATH.exists():
         problems.append(f"missing {EVENTS_PATH.relative_to(REPO_ROOT)}")
     else:
         stored_events = json.loads(EVENTS_PATH.read_text(encoding="utf-8"))
-        problems += _diff("events.schema.json", stored_events, events)
+        problems += _diff("contracts/events.schema.json", stored_events, events)
     return problems
 
 

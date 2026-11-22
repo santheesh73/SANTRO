@@ -26,10 +26,10 @@ from santro.storage.types import UTCDateTime
 
 
 def _ts(*, nullable: bool = False, index: bool = False) -> Any:
-    return Field(
-        default_factory=utcnow if not nullable else None,
-        sa_column=Column(UTCDateTime(), nullable=nullable, index=index),
-    )
+    column: Column[datetime] = Column(UTCDateTime(), nullable=nullable, index=index)
+    if nullable:
+        return Field(default=None, sa_column=column)
+    return Field(default_factory=utcnow, sa_column=column)
 
 
 def _json(*, nullable: bool = False) -> Any:
