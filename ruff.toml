@@ -1,0 +1,21 @@
+# Ruff config for the whole repo (core/ and scripts/). app/ (Codex, TypeScript) is not Python.
+line-length = 100
+target-version = "py312"
+extend-exclude = ["app", "*.md"]
+
+[lint]
+select = ["E", "F", "W", "I", "B", "UP", "N", "S", "ASYNC", "RUF", "SIM", "PTH", "C4", "T20"]
+ignore = [
+    "S101",                        # assert is fine for invariants and tests
+    "B008",                        # FastAPI Depends() in argument defaults
+    "RUF001", "RUF002", "RUF003",  # typographic unicode in strings/docstrings is intentional
+]
+
+[lint.per-file-ignores]
+"core/tests/**" = ["S", "PTH", "ASYNC"]
+"scripts/**" = ["T20", "S311"]
+"core/santro/__main__.py" = ["T20"]
+"core/santro/storage/migrations/**" = ["N999", "E501"]
+
+[lint.isort]
+known-first-party = ["santro"]
