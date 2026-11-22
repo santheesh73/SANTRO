@@ -380,35 +380,56 @@ class LLMClient:
         return self._status
 
 
-def install_offline_tokenizers() -> None:
-    """Serve tiktoken's encodings from LiteLLM's bundled copies; refuse any other download.
+BUNDLED_TOKENIZERS: dict[str, tuple[str, str]] = {
+    "https://openaipublic.blob.core.windows.net/encodings/cl100k_base.tiktoken": (
+        "cl100k_base.tiktoken",
+        "223921b76ee99bde995b7ff738513eef100fb51d18c93597a113bcffe865b2a7",
+    ),
+}
+"""Tokenizer files Santro ships (``santro/brain/tokenizers``), with tiktoken's expected SHA-256."""
 
-    LiteLLM loads ``cl100k_base`` on every call. tiktoken downloads it from
-    ``openaipublic.blob.core.windows.net`` whenever its cache lookup misses (seen on Windows CI),
-    which would be an unannounced network call from the user's PC.
+
+def install_offline_tokenizers() -> None:
+    """Serve tiktoken encodings from bundled files; refuse every other download.
+
+    LiteLLM loads ``cl100k_base`` on every call, and tiktoken downloads it from
+    ``openaipublic.blob.core.windows.net`` when its cache misses — which always happens on
+    Windows, whose LiteLLM wheel doesn't bundle the file. That would be an unannounced network
+    call from the user's PC, so the file ships with Santro and downloads are refused.
     """
     import hashlib
     import importlib.util
+    from importlib import resources
 
     import tiktoken.load as tiktoken_load
 
     if getattr(tiktoken_load.read_file, "_santro_offline", False):
         return
+    ours = resources.files("santro.brain").joinpath("tokenizers")
     spec = importlib.util.find_spec("litellm")
-    locations = list(spec.submodule_search_locations or []) if spec else []
-    bundled = [Path(loc) / "litellm_core_utils" / "tokenizers" for loc in locations]
+    litellm_dirs = [
+        Path(loc) / "litellm_core_utils" / "tokenizers"
+        for loc in (spec.submodule_search_locations or [] if spec else [])
+    ]
     original = tiktoken_load.read_file
 
     def read_file(blobpath: str) -> bytes:
-        if blobpath.startswith(("http://", "https://")):
-            key = hashlib.sha1(blobpath.encode(), usedforsecurity=False).hexdigest()
-            for directory in bundled:
-                candidate = directory / key
-                if candidate.is_file():
-                    return candidate.read_bytes()
-            raise RuntimeError(f"Santro is offline-only: refusing to download {blobpath}")
-        data: bytes = original(blobpath)
-        return data
+        if not blobpath.startswith(("http://", "https://")):
+            data: bytes = original(blobpath)
+            return data
+        bundled = BUNDLED_TOKENIZERS.get(blobpath)
+        if bundled is not None:
+            name, sha256 = bundled
+            content = ours.joinpath(name).read_bytes()
+            if hashlib.sha256(content).hexdigest() != sha256:
+                raise RuntimeError(f"Bundled tokenizer {name} is corrupted")
+            return content
+        key = hashlib.sha1(blobpath.encode(), usedforsecurity=False).hexdigest()
+        for directory in litellm_dirs:
+            candidate = directory / key
+            if candidate.is_file():
+                return candidate.read_bytes()
+        raise RuntimeError(f"Santro is offline-only: refusing to download {blobpath}")
 
     read_file._santro_offline = True  # type: ignore[attr-defined]
     tiktoken_load.read_file = read_file
