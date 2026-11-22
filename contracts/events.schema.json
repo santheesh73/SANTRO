@@ -1,0 +1,2604 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://santro.local/contracts/events.schema.json",
+  "title": "Santro WebSocket events",
+  "description": "Server → client events (contract §5). Every message is one of oneOf, discriminated by `type`. The only client → server message is $defs/ClientPing.",
+  "x-contract-version": "1.0.0",
+  "$defs": {
+    "Action": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Run Id"
+        },
+        "session_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Session Id"
+        },
+        "tool": {
+          "title": "Tool",
+          "type": "string"
+        },
+        "args": {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "title": "Args",
+          "type": "object"
+        },
+        "tier": {
+          "enum": [
+            "read",
+            "safe",
+            "write",
+            "dangerous"
+          ],
+          "title": "Tier",
+          "type": "string"
+        },
+        "untrusted_origin": {
+          "title": "Untrusted Origin",
+          "type": "boolean"
+        },
+        "status": {
+          "enum": [
+            "running",
+            "succeeded",
+            "failed",
+            "denied",
+            "cancelled"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "started_at": {
+          "format": "date-time",
+          "title": "Started At",
+          "type": "string"
+        },
+        "finished_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Finished At"
+        },
+        "duration_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Duration Ms"
+        },
+        "result_summary": {
+          "anyOf": [
+            {
+              "maxLength": 280,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Result Summary"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ApiError"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "run_id",
+        "session_id",
+        "tool",
+        "args",
+        "tier",
+        "untrusted_origin",
+        "status",
+        "started_at",
+        "finished_at",
+        "duration_ms",
+        "result_summary",
+        "error"
+      ],
+      "title": "Action",
+      "type": "object"
+    },
+    "AgentStepData": {
+      "additionalProperties": false,
+      "properties": {
+        "run_id": {
+          "title": "Run Id",
+          "type": "string"
+        },
+        "step_id": {
+          "title": "Step Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "recall",
+            "plan",
+            "tool",
+            "reflect"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id",
+        "step_id",
+        "kind",
+        "text"
+      ],
+      "title": "AgentStepData",
+      "type": "object"
+    },
+    "AgentStepEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "const": 1,
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "ts": {
+          "format": "date-time",
+          "title": "Ts",
+          "type": "string"
+        },
+        "session_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Session Id"
+        },
+        "type": {
+          "const": "agent.step",
+          "default": "agent.step",
+          "title": "Type",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/AgentStepData"
+        }
+      },
+      "required": [
+        "data"
+      ],
+      "title": "AgentStepEvent",
+      "type": "object"
+    },
+    "ApiError": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "enum": [
+            "unauthorized",
+            "not_found",
+            "validation_error",
+            "conflict",
+            "unavailable",
+            "timeout",
+            "cancelled",
+            "permission",
+            "internal"
+          ],
+          "title": "Code",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        },
+        "details": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/JsonValue"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "title": "ApiError",
+      "type": "object"
+    },
+    "Approval": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "run_id": {
+          "title": "Run Id",
+          "type": "string"
+        },
+        "session_id": {
+          "title": "Session Id",
+          "type": "string"
+        },
+        "action_id": {
+          "title": "Action Id",
+          "type": "string"
+        },
+        "tool": {
+          "title": "Tool",
+          "type": "string"
+        },
+        "args": {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "title": "Args",
+          "type": "object"
+        },
+        "tier": {
+          "enum": [
+            "write",
+            "dangerous"
+          ],
+          "title": "Tier",
+          "type": "string"
+        },
+        "untrusted_origin": {
+          "title": "Untrusted Origin",
+          "type": "boolean"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        },
+        "preview": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Preview"
+        },
+        "voice_allowed": {
+          "title": "Voice Allowed",
+          "type": "boolean"
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "approved",
+            "denied",
+            "expired"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "created_at": {
+          "format": "date-time",
+          "title": "Created At",
+          "type": "string"
+        },
+        "expires_at": {
+          "format": "date-time",
+          "title": "Expires At",
+          "type": "string"
+        },
+        "resolved_by": {
+          "anyOf": [
+            {
+              "enum": [
+                "app",
+                "voice",
+                "telegram",
+                "cli",
+                "system"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Resolved By"
+        }
+      },
+      "required": [
+        "id",
+        "run_id",
+        "session_id",
+        "action_id",
+        "tool",
+        "args",
+        "tier",
+        "untrusted_origin",
+        "reason",
+        "preview",
+        "voice_allowed",
+        "status",
+        "created_at",
+        "expires_at",
+        "resolved_by"
+      ],
+      "title": "Approval",
+      "type": "object"
+    },
+    "ApprovalEventData": {
+      "additionalProperties": false,
+      "properties": {
+        "approval": {
+          "$ref": "#/$defs/Approval"
+        }
+      },
+      "required": [
+        "approval"
+      ],
+      "title": "ApprovalEventData",
+      "type": "object"
+    },
+    "ApprovalRequestedEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "const": 1,
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "ts": {
+          "format": "date-time",
+          "title": "Ts",
+          "type": "string"
+        },
+        "session_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Session Id"
+        },
+        "type": {
+          "const": "approval.requested",
+          "default": "approval.requested",
+          "title": "Type",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/ApprovalEventData"
+        }
+      },
+      "required": [
+        "data"
+      ],
+      "title": "ApprovalRequestedEvent",
+      "type": "object"
+    },
+    "ApprovalResolvedEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "const": 1,
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "ts": {
+          "format": "date-time",
+          "title": "Ts",
+          "type": "string"
+        },
+        "session_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Session Id"
+        },
+        "type": {
+          "const": "approval.resolved",
+          "default": "approval.resolved",
+          "title": "Type",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/ApprovalEventData"
+        }
+      },
+      "required": [
+        "data"
+      ],
+      "title": "ApprovalResolvedEvent",
+      "type": "object"
+    },
+    "AssistantDoneData": {
+      "additionalProperties": false,
+      "properties": {
+        "run_id": {
+          "title": "Run Id",
+          "type": "string"
+        },
+        "message": {
+          "$ref": "#/$defs/Message"
+        }
+      },
+      "required": [
+        "run_id",
+        "message"
+      ],
+      "title": "AssistantDoneData",
+      "type": "object"
+    },
+    "AssistantDoneEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "const": 1,
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "ts": {
+          "format": "date-time",
+          "title": "Ts",
+          "type": "string"
+        },
+        "session_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Session Id"
+        },
+        "type": {
+          "const": "assistant.done",
+          "default": "assistant.done",
+          "title": "Type",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/AssistantDoneData"
+        }
+      },
+      "required": [
+        "data"
+      ],
+      "title": "AssistantDoneEvent",
+      "type": "object"
+    },
+    "AssistantTokenData": {
+      "additionalProperties": false,
+      "properties": {
+        "run_id": {
+          "title": "Run Id",
+          "type": "string"
+        },
+        "message_id": {
+          "title": "Message Id",
+          "type": "string"
+        },
+        "delta": {
+          "title": "Delta",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id",
+        "message_id",
+        "delta"
+      ],
+      "title": "AssistantTokenData",
+      "type": "object"
+    },
+    "AssistantTokenEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "const": 1,
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "ts": {
+          "format": "date-time",
+          "title": "Ts",
+          "type": "string"
+        },
+        "session_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Session Id"
+        },
+        "type": {
+          "const": "assistant.token",
+          "default": "assistant.token",
+          "title": "Type",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/AssistantTokenData"
+        }
+      },
+      "required": [
+        "data"
+      ],
+      "title": "AssistantTokenEvent",
+      "type": "object"
+    },
+    "BriefSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "morning_enabled": {
+          "default": true,
+          "title": "Morning Enabled",
+          "type": "boolean"
+        },
+        "morning_time": {
+          "default": "08:00",
+          "examples": [
+            "23:00"
+          ],
+          "title": "Morning Time",
+          "type": "string"
+        },
+        "evening_enabled": {
+          "default": false,
+          "title": "Evening Enabled",
+          "type": "boolean"
+        },
+        "evening_time": {
+          "default": "21:00",
+          "examples": [
+            "23:00"
+          ],
+          "title": "Evening Time",
+          "type": "string"
+        },
+        "sections": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Sections",
+          "type": "array"
+        }
+      },
+      "title": "BriefSettings",
+      "type": "object"
+    },
+    "CalendarWatcherSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "lead_minutes": {
+          "default": 10,
+          "maximum": 1440,
+          "minimum": 0,
+          "title": "Lead Minutes",
+          "type": "integer"
+        }
+      },
+      "title": "CalendarWatcherSettings",
+      "type": "object"
+    },
+    "CloudSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "provider": {
+          "anyOf": [
+            {
+              "const": "gemini",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Provider"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Model"
+        },
+        "use_for": {
+          "items": {
+            "enum": [
+              "planning",
+              "long_context"
+            ],
+            "type": "string"
+          },
+          "title": "Use For",
+          "type": "array"
+        }
+      },
+      "title": "CloudSettings",
+      "type": "object"
+    },
+    "EmailVipWatcherSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "senders": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Senders",
+          "type": "array"
+        },
+        "interval_s": {
+          "default": 300,
+          "minimum": 30,
+          "title": "Interval S",
+          "type": "integer"
+        }
+      },
+      "title": "EmailVipWatcherSettings",
+      "type": "object"
+    },
+    "ErrorData": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "enum": [
+            "unauthorized",
+            "not_found",
+            "validation_error",
+            "conflict",
+            "unavailable",
+            "timeout",
+            "cancelled",
+            "permission",
+            "internal"
+          ],
+          "title": "Code",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Run Id"
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "run_id"
+      ],
+      "title": "ErrorData",
+      "type": "object"
+    },
+    "ErrorEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "const": 1,
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "ts": {
+          "format": "date-time",
+          "title": "Ts",
+          "type": "string"
+        },
+        "session_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Session Id"
+        },
+        "type": {
+          "const": "error",
+          "default": "error",
+          "title": "Type",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/ErrorData"
+        }
+      },
+      "required": [
+        "data"
+      ],
+      "title": "ErrorEvent",
+      "type": "object"
+    },
+    "Fact": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "profile",
+            "semantic"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Key"
+        },
+        "content": {
+          "title": "Content",
+          "type": "string"
+        },
+        "source": {
+          "enum": [
+            "user",
+            "memory_writer",
+            "ingest"
+          ],
+          "title": "Source",
+          "type": "string"
+        },
+        "source_ref": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Source Ref"
+        },
+        "created_at": {
+          "format": "date-time",
+          "title": "Created At",
+          "type": "string"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "title": "Updated At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "key",
+        "content",
+        "source",
+        "source_ref",
+        "created_at",
+        "updated_at"
+      ],
+      "title": "Fact",
+      "type": "object"
+    },
+    "FsSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "allowed_roots": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Allowed Roots",
+          "type": "array"
+        }
+      },
+      "title": "FsSettings",
+      "type": "object"
+    },
+    "GithubCiWatcherSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "repos": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Repos",
+          "type": "array"
+        },
+        "interval_s": {
+          "default": 300,
+          "minimum": 30,
+          "title": "Interval S",
+          "type": "integer"
+        }
+      },
+      "title": "GithubCiWatcherSettings",
+      "type": "object"
+    },
+    "HelloData": {
+      "additionalProperties": false,
+      "properties": {
+        "contract_version": {
+          "title": "Contract Version",
+          "type": "string"
+        },
+        "server_version": {
+          "title": "Server Version",
+          "type": "string"
+        },
+        "voice": {
+          "$ref": "#/$defs/VoiceStatus"
+        },
+        "pending_approvals": {
+          "title": "Pending Approvals",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "contract_version",
+        "server_version",
+        "voice",
+        "pending_approvals"
+      ],
+      "title": "HelloData",
+      "type": "object"
+    },
+    "HelloEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "const": 1,
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "ts": {
+          "format": "date-time",
+          "title": "Ts",
+          "type": "string"
+        },
+        "session_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Session Id"
+        },
+        "type": {
+          "const": "hello",
+          "default": "hello",
+          "title": "Type",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/HelloData"
+        }
+      },
+      "required": [
+        "data"
+      ],
+      "title": "HelloEvent",
+      "type": "object"
+    },
+    "IngestSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "folders": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Folders",
+          "type": "array"
+        }
+      },
+      "title": "IngestSettings",
+      "type": "object"
+    },
+    "JobsWatcherSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "feeds": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Feeds",
+          "type": "array"
+        },
+        "keywords": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Keywords",
+          "type": "array"
+        },
+        "locations": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Locations",
+          "type": "array"
+        },
+        "interval_s": {
+          "default": 3600,
+          "minimum": 60,
+          "title": "Interval S",
+          "type": "integer"
+        }
+      },
+      "title": "JobsWatcherSettings",
+      "type": "object"
+    },
+    "JsonValue": {},
+    "MemoryUpdatedData": {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "enum": [
+            "created",
+            "updated",
+            "deleted"
+          ],
+          "title": "Op",
+          "type": "string"
+        },
+        "fact": {
+          "$ref": "#/$defs/Fact"
+        }
+      },
+      "required": [
+        "op",
+        "fact"
+      ],
+      "title": "MemoryUpdatedData",
+      "type": "object"
+    },
+    "MemoryUpdatedEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "const": 1,
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "ts": {
+          "format": "date-time",
+          "title": "Ts",
+          "type": "string"
+        },
+        "session_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Session Id"
+        },
+        "type": {
+          "const": "memory.updated",
+          "default": "memory.updated",
+          "title": "Type",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/MemoryUpdatedData"
+        }
+      },
+      "required": [
+        "data"
+      ],
+      "title": "MemoryUpdatedEvent",
+      "type": "object"
+    },
+    "Message": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "session_id": {
+          "title": "Session Id",
+          "type": "string"
+        },
+        "role": {
+          "enum": [
+            "user",
+            "assistant",
+            "system",
+            "tool"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "content": {
+          "title": "Content",
+          "type": "string"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Run Id"
+        },
+        "created_at": {
+          "format": "date-time",
+          "title": "Created At",
+          "type": "string"
+        },
+        "meta": {
+          "$ref": "#/$defs/MessageMeta"
+        }
+      },
+      "required": [
+        "id",
+        "session_id",
+        "role",
+        "content",
+        "run_id",
+        "created_at"
+      ],
+      "title": "Message",
+      "type": "object"
+    },
+    "MessageMeta": {
+      "additionalProperties": true,
+      "description": "Open-ended metadata; the three named keys are typed, extras are allowed.\n\nAbsent keys are omitted from JSON (contract: ``route?``, ``model?``, ``channel?``).",
+      "properties": {
+        "route": {
+          "anyOf": [
+            {
+              "enum": [
+                "fast",
+                "agent",
+                "cloud"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Route"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Model"
+        },
+        "channel": {
+          "anyOf": [
+            {
+              "enum": [
+                "app",
+                "voice",
+                "telegram",
+                "cli",
+                "system"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Channel"
+        }
+      },
+      "title": "MessageMeta",
+      "type": "object"
+    },
+    "ModelSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "main": {
+          "title": "Main",
+          "type": "string"
+        },
+        "router": {
+          "title": "Router",
+          "type": "string"
+        },
+        "embed": {
+          "title": "Embed",
+          "type": "string"
+        },
+        "stt": {
+          "title": "Stt",
+          "type": "string"
+        },
+        "tts": {
+          "title": "Tts",
+          "type": "string"
+        },
+        "tts_voice": {
+          "title": "Tts Voice",
+          "type": "string"
+        }
+      },
+      "required": [
+        "main",
+        "router",
+        "embed",
+        "stt",
+        "tts",
+        "tts_voice"
+      ],
+      "title": "ModelSettings",
+      "type": "object"
+    },
+    "Notification": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "brief",
+            "ci",
+            "email",
+            "calendar",
+            "job",
+            "reminder",
+            "system"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "body": {
+          "title": "Body",
+          "type": "string"
+        },
+        "priority": {
+          "enum": [
+            "low",
+            "normal",
+            "high"
+          ],
+          "title": "Priority",
+          "type": "string"
+        },
+        "link": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Link"
+        },
+        "created_at": {
+          "format": "date-time",
+          "title": "Created At",
+          "type": "string"
+        },
+        "read": {
+          "title": "Read",
+          "type": "boolean"
+        },
+        "delivered_via": {
+          "items": {
+            "enum": [
+              "app",
+              "voice",
+              "telegram",
+              "cli",
+              "system"
+            ],
+            "type": "string"
+          },
+          "title": "Delivered Via",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "title",
+        "body",
+        "priority",
+        "link",
+        "created_at",
+        "read",
+        "delivered_via"
+      ],
+      "title": "Notification",
+      "type": "object"
+    },
+    "NotificationData": {
+      "additionalProperties": false,
+      "properties": {
+        "notification": {
+          "$ref": "#/$defs/Notification"
+        }
+      },
+      "required": [
+        "notification"
+      ],
+      "title": "NotificationData",
+      "type": "object"
+    },
+    "NotificationEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "const": 1,
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "ts": {
+          "format": "date-time",
+          "title": "Ts",
+          "type": "string"
+        },
+        "session_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Session Id"
+        },
+        "type": {
+          "const": "notification",
+          "default": "notification",
+          "title": "Type",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/NotificationData"
+        }
+      },
+      "required": [
+        "data"
+      ],
+      "title": "NotificationEvent",
+      "type": "object"
+    },
+    "PongData": {
+      "additionalProperties": false,
+      "properties": {},
+      "title": "PongData",
+      "type": "object"
+    },
+    "PongEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "const": 1,
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "ts": {
+          "format": "date-time",
+          "title": "Ts",
+          "type": "string"
+        },
+        "session_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Session Id"
+        },
+        "type": {
+          "const": "pong",
+          "default": "pong",
+          "title": "Type",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/PongData"
+        }
+      },
+      "title": "PongEvent",
+      "type": "object"
+    },
+    "QuietHoursSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "default": true,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "start": {
+          "default": "23:00",
+          "examples": [
+            "23:00"
+          ],
+          "title": "Start",
+          "type": "string"
+        },
+        "end": {
+          "default": "07:00",
+          "examples": [
+            "23:00"
+          ],
+          "title": "End",
+          "type": "string"
+        }
+      },
+      "title": "QuietHoursSettings",
+      "type": "object"
+    },
+    "RunFinishedData": {
+      "additionalProperties": false,
+      "properties": {
+        "run_id": {
+          "title": "Run Id",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "succeeded",
+            "failed",
+            "cancelled"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "duration_ms": {
+          "title": "Duration Ms",
+          "type": "integer"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ApiError"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "run_id",
+        "status",
+        "duration_ms",
+        "error"
+      ],
+      "title": "RunFinishedData",
+      "type": "object"
+    },
+    "RunFinishedEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "const": 1,
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "ts": {
+          "format": "date-time",
+          "title": "Ts",
+          "type": "string"
+        },
+        "session_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Session Id"
+        },
+        "type": {
+          "const": "run.finished",
+          "default": "run.finished",
+          "title": "Type",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/RunFinishedData"
+        }
+      },
+      "required": [
+        "data"
+      ],
+      "title": "RunFinishedEvent",
+      "type": "object"
+    },
+    "RunStartedData": {
+      "additionalProperties": false,
+      "properties": {
+        "run_id": {
+          "title": "Run Id",
+          "type": "string"
+        },
+        "message_id": {
+          "title": "Message Id",
+          "type": "string"
+        },
+        "route": {
+          "enum": [
+            "fast",
+            "agent",
+            "cloud"
+          ],
+          "title": "Route",
+          "type": "string"
+        },
+        "channel": {
+          "enum": [
+            "app",
+            "voice",
+            "telegram",
+            "cli",
+            "system"
+          ],
+          "title": "Channel",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id",
+        "message_id",
+        "route",
+        "channel"
+      ],
+      "title": "RunStartedData",
+      "type": "object"
+    },
+    "RunStartedEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "const": 1,
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "ts": {
+          "format": "date-time",
+          "title": "Ts",
+          "type": "string"
+        },
+        "session_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Session Id"
+        },
+        "type": {
+          "const": "run.started",
+          "default": "run.started",
+          "title": "Type",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/RunStartedData"
+        }
+      },
+      "required": [
+        "data"
+      ],
+      "title": "RunStartedEvent",
+      "type": "object"
+    },
+    "Session": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "channel": {
+          "enum": [
+            "app",
+            "voice",
+            "telegram",
+            "cli",
+            "system"
+          ],
+          "title": "Channel",
+          "type": "string"
+        },
+        "created_at": {
+          "format": "date-time",
+          "title": "Created At",
+          "type": "string"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "title": "Updated At",
+          "type": "string"
+        },
+        "message_count": {
+          "minimum": 0,
+          "title": "Message Count",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "channel",
+        "created_at",
+        "updated_at",
+        "message_count"
+      ],
+      "title": "Session",
+      "type": "object"
+    },
+    "SessionUpdatedData": {
+      "additionalProperties": false,
+      "properties": {
+        "session": {
+          "$ref": "#/$defs/Session"
+        }
+      },
+      "required": [
+        "session"
+      ],
+      "title": "SessionUpdatedData",
+      "type": "object"
+    },
+    "SessionUpdatedEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "const": 1,
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "ts": {
+          "format": "date-time",
+          "title": "Ts",
+          "type": "string"
+        },
+        "session_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Session Id"
+        },
+        "type": {
+          "const": "session.updated",
+          "default": "session.updated",
+          "title": "Type",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/SessionUpdatedData"
+        }
+      },
+      "required": [
+        "data"
+      ],
+      "title": "SessionUpdatedEvent",
+      "type": "object"
+    },
+    "Settings": {
+      "additionalProperties": false,
+      "description": "Effective user settings (contract §3).\n\n``profile`` and ``models`` have no static defaults: they are resolved from\n``benchmark.json`` and the §10 profile table by :mod:`santro.config.settings`.",
+      "properties": {
+        "user": {
+          "$ref": "#/$defs/UserSettings"
+        },
+        "profile": {
+          "enum": [
+            "turbo",
+            "balanced",
+            "lite"
+          ],
+          "title": "Profile",
+          "type": "string"
+        },
+        "models": {
+          "$ref": "#/$defs/ModelSettings"
+        },
+        "cloud": {
+          "$ref": "#/$defs/CloudSettings"
+        },
+        "voice": {
+          "$ref": "#/$defs/VoiceSettings"
+        },
+        "quiet_hours": {
+          "$ref": "#/$defs/QuietHoursSettings"
+        },
+        "briefs": {
+          "$ref": "#/$defs/BriefSettings"
+        },
+        "telegram": {
+          "$ref": "#/$defs/TelegramSettings"
+        },
+        "watchers": {
+          "$ref": "#/$defs/WatcherSettings"
+        },
+        "ingest": {
+          "$ref": "#/$defs/IngestSettings"
+        },
+        "fs": {
+          "$ref": "#/$defs/FsSettings"
+        },
+        "shell": {
+          "$ref": "#/$defs/ShellSettings"
+        }
+      },
+      "required": [
+        "profile",
+        "models"
+      ],
+      "title": "Settings",
+      "type": "object"
+    },
+    "SettingsUpdatedData": {
+      "additionalProperties": false,
+      "properties": {
+        "settings": {
+          "$ref": "#/$defs/Settings"
+        }
+      },
+      "required": [
+        "settings"
+      ],
+      "title": "SettingsUpdatedData",
+      "type": "object"
+    },
+    "SettingsUpdatedEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "const": 1,
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "ts": {
+          "format": "date-time",
+          "title": "Ts",
+          "type": "string"
+        },
+        "session_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Session Id"
+        },
+        "type": {
+          "const": "settings.updated",
+          "default": "settings.updated",
+          "title": "Type",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/SettingsUpdatedData"
+        }
+      },
+      "required": [
+        "data"
+      ],
+      "title": "SettingsUpdatedEvent",
+      "type": "object"
+    },
+    "ShellSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "allowlist": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Allowlist",
+          "type": "array"
+        }
+      },
+      "title": "ShellSettings",
+      "type": "object"
+    },
+    "SttFinalData": {
+      "additionalProperties": false,
+      "properties": {
+        "utterance_id": {
+          "title": "Utterance Id",
+          "type": "string"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        },
+        "message_id": {
+          "title": "Message Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "utterance_id",
+        "text",
+        "message_id"
+      ],
+      "title": "SttFinalData",
+      "type": "object"
+    },
+    "SttFinalEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "const": 1,
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "ts": {
+          "format": "date-time",
+          "title": "Ts",
+          "type": "string"
+        },
+        "session_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Session Id"
+        },
+        "type": {
+          "const": "stt.final",
+          "default": "stt.final",
+          "title": "Type",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/SttFinalData"
+        }
+      },
+      "required": [
+        "data"
+      ],
+      "title": "SttFinalEvent",
+      "type": "object"
+    },
+    "SttPartialData": {
+      "additionalProperties": false,
+      "properties": {
+        "utterance_id": {
+          "title": "Utterance Id",
+          "type": "string"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "utterance_id",
+        "text"
+      ],
+      "title": "SttPartialData",
+      "type": "object"
+    },
+    "SttPartialEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "const": 1,
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "ts": {
+          "format": "date-time",
+          "title": "Ts",
+          "type": "string"
+        },
+        "session_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Session Id"
+        },
+        "type": {
+          "const": "stt.partial",
+          "default": "stt.partial",
+          "title": "Type",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/SttPartialData"
+        }
+      },
+      "required": [
+        "data"
+      ],
+      "title": "SttPartialEvent",
+      "type": "object"
+    },
+    "TelegramSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "allowed_chat_id": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Allowed Chat Id"
+        }
+      },
+      "title": "TelegramSettings",
+      "type": "object"
+    },
+    "ToolEventData": {
+      "additionalProperties": false,
+      "properties": {
+        "run_id": {
+          "title": "Run Id",
+          "type": "string"
+        },
+        "action": {
+          "$ref": "#/$defs/Action"
+        }
+      },
+      "required": [
+        "run_id",
+        "action"
+      ],
+      "title": "ToolEventData",
+      "type": "object"
+    },
+    "ToolFinishedEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "const": 1,
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "ts": {
+          "format": "date-time",
+          "title": "Ts",
+          "type": "string"
+        },
+        "session_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Session Id"
+        },
+        "type": {
+          "const": "tool.finished",
+          "default": "tool.finished",
+          "title": "Type",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/ToolEventData"
+        }
+      },
+      "required": [
+        "data"
+      ],
+      "title": "ToolFinishedEvent",
+      "type": "object"
+    },
+    "ToolStartedEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "const": 1,
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "ts": {
+          "format": "date-time",
+          "title": "Ts",
+          "type": "string"
+        },
+        "session_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Session Id"
+        },
+        "type": {
+          "const": "tool.started",
+          "default": "tool.started",
+          "title": "Type",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/ToolEventData"
+        }
+      },
+      "required": [
+        "data"
+      ],
+      "title": "ToolStartedEvent",
+      "type": "object"
+    },
+    "UserSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "default": "Santheesh",
+          "title": "Name",
+          "type": "string"
+        },
+        "city": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "City"
+        },
+        "latitude": {
+          "anyOf": [
+            {
+              "maximum": 90,
+              "minimum": -90,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Latitude"
+        },
+        "longitude": {
+          "anyOf": [
+            {
+              "maximum": 180,
+              "minimum": -180,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Longitude"
+        },
+        "timezone": {
+          "default": "UTC",
+          "examples": [
+            "Asia/Kolkata"
+          ],
+          "title": "Timezone",
+          "type": "string"
+        }
+      },
+      "title": "UserSettings",
+      "type": "object"
+    },
+    "VoiceLevelData": {
+      "additionalProperties": false,
+      "properties": {
+        "rms": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Rms",
+          "type": "number"
+        },
+        "source": {
+          "enum": [
+            "mic",
+            "tts"
+          ],
+          "title": "Source",
+          "type": "string"
+        }
+      },
+      "required": [
+        "rms",
+        "source"
+      ],
+      "title": "VoiceLevelData",
+      "type": "object"
+    },
+    "VoiceLevelEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "const": 1,
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "ts": {
+          "format": "date-time",
+          "title": "Ts",
+          "type": "string"
+        },
+        "session_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Session Id"
+        },
+        "type": {
+          "const": "voice.level",
+          "default": "voice.level",
+          "title": "Type",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/VoiceLevelData"
+        }
+      },
+      "required": [
+        "data"
+      ],
+      "title": "VoiceLevelEvent",
+      "type": "object"
+    },
+    "VoiceSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "default": true,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "wakeword": {
+          "const": "hey_santro",
+          "default": "hey_santro",
+          "title": "Wakeword",
+          "type": "string"
+        },
+        "sensitivity": {
+          "default": 0.5,
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Sensitivity",
+          "type": "number"
+        },
+        "barge_in": {
+          "default": true,
+          "title": "Barge In",
+          "type": "boolean"
+        },
+        "ptt_only": {
+          "default": false,
+          "title": "Ptt Only",
+          "type": "boolean"
+        }
+      },
+      "title": "VoiceSettings",
+      "type": "object"
+    },
+    "VoiceStateData": {
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "enum": [
+            "idle",
+            "listening",
+            "thinking",
+            "speaking",
+            "muted",
+            "disabled"
+          ],
+          "title": "State",
+          "type": "string"
+        }
+      },
+      "required": [
+        "state"
+      ],
+      "title": "VoiceStateData",
+      "type": "object"
+    },
+    "VoiceStateEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "const": 1,
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "ts": {
+          "format": "date-time",
+          "title": "Ts",
+          "type": "string"
+        },
+        "session_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Session Id"
+        },
+        "type": {
+          "const": "voice.state",
+          "default": "voice.state",
+          "title": "Type",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/VoiceStateData"
+        }
+      },
+      "required": [
+        "data"
+      ],
+      "title": "VoiceStateEvent",
+      "type": "object"
+    },
+    "VoiceStatus": {
+      "additionalProperties": false,
+      "properties": {
+        "running": {
+          "title": "Running",
+          "type": "boolean"
+        },
+        "state": {
+          "enum": [
+            "idle",
+            "listening",
+            "thinking",
+            "speaking",
+            "muted",
+            "disabled"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "available": {
+          "title": "Available",
+          "type": "boolean"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        }
+      },
+      "required": [
+        "running",
+        "state",
+        "available",
+        "reason"
+      ],
+      "title": "VoiceStatus",
+      "type": "object"
+    },
+    "WatcherSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "github_ci": {
+          "$ref": "#/$defs/GithubCiWatcherSettings"
+        },
+        "email_vip": {
+          "$ref": "#/$defs/EmailVipWatcherSettings"
+        },
+        "calendar": {
+          "$ref": "#/$defs/CalendarWatcherSettings"
+        },
+        "jobs": {
+          "$ref": "#/$defs/JobsWatcherSettings"
+        }
+      },
+      "title": "WatcherSettings",
+      "type": "object"
+    },
+    "ClientPing": {
+      "additionalProperties": false,
+      "description": "The only client → server message.",
+      "properties": {
+        "type": {
+          "const": "ping",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "ClientPing",
+      "type": "object"
+    }
+  },
+  "discriminator": {
+    "mapping": {
+      "agent.step": "#/$defs/AgentStepEvent",
+      "approval.requested": "#/$defs/ApprovalRequestedEvent",
+      "approval.resolved": "#/$defs/ApprovalResolvedEvent",
+      "assistant.done": "#/$defs/AssistantDoneEvent",
+      "assistant.token": "#/$defs/AssistantTokenEvent",
+      "error": "#/$defs/ErrorEvent",
+      "hello": "#/$defs/HelloEvent",
+      "memory.updated": "#/$defs/MemoryUpdatedEvent",
+      "notification": "#/$defs/NotificationEvent",
+      "pong": "#/$defs/PongEvent",
+      "run.finished": "#/$defs/RunFinishedEvent",
+      "run.started": "#/$defs/RunStartedEvent",
+      "session.updated": "#/$defs/SessionUpdatedEvent",
+      "settings.updated": "#/$defs/SettingsUpdatedEvent",
+      "stt.final": "#/$defs/SttFinalEvent",
+      "stt.partial": "#/$defs/SttPartialEvent",
+      "tool.finished": "#/$defs/ToolFinishedEvent",
+      "tool.started": "#/$defs/ToolStartedEvent",
+      "voice.level": "#/$defs/VoiceLevelEvent",
+      "voice.state": "#/$defs/VoiceStateEvent"
+    },
+    "propertyName": "type"
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/HelloEvent"
+    },
+    {
+      "$ref": "#/$defs/VoiceStateEvent"
+    },
+    {
+      "$ref": "#/$defs/VoiceLevelEvent"
+    },
+    {
+      "$ref": "#/$defs/SttPartialEvent"
+    },
+    {
+      "$ref": "#/$defs/SttFinalEvent"
+    },
+    {
+      "$ref": "#/$defs/RunStartedEvent"
+    },
+    {
+      "$ref": "#/$defs/AgentStepEvent"
+    },
+    {
+      "$ref": "#/$defs/ToolStartedEvent"
+    },
+    {
+      "$ref": "#/$defs/ToolFinishedEvent"
+    },
+    {
+      "$ref": "#/$defs/ApprovalRequestedEvent"
+    },
+    {
+      "$ref": "#/$defs/ApprovalResolvedEvent"
+    },
+    {
+      "$ref": "#/$defs/AssistantTokenEvent"
+    },
+    {
+      "$ref": "#/$defs/AssistantDoneEvent"
+    },
+    {
+      "$ref": "#/$defs/RunFinishedEvent"
+    },
+    {
+      "$ref": "#/$defs/NotificationEvent"
+    },
+    {
+      "$ref": "#/$defs/MemoryUpdatedEvent"
+    },
+    {
+      "$ref": "#/$defs/SettingsUpdatedEvent"
+    },
+    {
+      "$ref": "#/$defs/SessionUpdatedEvent"
+    },
+    {
+      "$ref": "#/$defs/ErrorEvent"
+    },
+    {
+      "$ref": "#/$defs/PongEvent"
+    }
+  ]
+}

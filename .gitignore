@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
+dist/
+build/
+*.egg-info/
+
+# Santro runtime data (lives in SANTRO_HOME, never in the repo)
+.santro/
+*.db
+*.db-wal
+*.db-shm
+auth_token
+
+# Generated eval report
+core/evals/report.md
+
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

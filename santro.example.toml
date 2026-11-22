@@ -1,0 +1,83 @@
+# Santro user settings — copy to ~/.santro/santro.toml (or let `santro init` create a starter).
+# Every key is optional. Omitted keys use the defaults shown here. The app's Settings screen edits
+# this file through PATCH /api/v1/settings. Environment variables override any key without
+# touching the file: SANTRO__<SECTION>__<KEY>=<json or text>, e.g. SANTRO__VOICE__ENABLED=false.
+
+[user]
+name = "Santheesh"
+# city = "Chennai"
+# latitude = 13.08
+# longitude = 80.27
+timezone = "Asia/Kolkata"          # IANA name
+
+# Hardware profile: "turbo" | "balanced" | "lite". Leave unset to use ~/.santro/benchmark.json
+# (written by scripts/benchmark.py); without a benchmark Santro starts on "lite".
+# profile = "balanced"
+
+# Models default to the profile's table (contract §10). Override any of them:
+# [models]
+# main = "qwen3:8b"
+# router = "qwen3:1.7b"           # "rules" = fast path + heuristics only (lite)
+# embed = "bge-m3"
+# stt = "small"                   # faster-whisper size
+# tts = "kokoro"                  # "kokoro" | "piper"
+# tts_voice = "bm_george"
+
+[cloud]                            # opt-in; used only for the tasks in use_for
+enabled = false
+# provider = "gemini"
+# model = "gemini-2.5-flash"
+use_for = ["planning", "long_context"]
+
+[voice]
+enabled = true
+wakeword = "hey_santro"
+sensitivity = 0.5                  # 0..1, higher = triggers more easily
+barge_in = true                    # talk over Santro to interrupt it
+ptt_only = false                   # true = push-to-talk only, no wake word
+
+[quiet_hours]                      # no spoken notifications in this window (high priority excepted)
+enabled = true
+start = "23:00"
+end = "07:00"
+
+[briefs]
+morning_enabled = true
+morning_time = "08:00"
+evening_enabled = false
+evening_time = "21:00"
+sections = ["weather", "calendar", "email", "github", "jobs", "todos"]
+
+[telegram]
+enabled = false
+# allowed_chat_id = 123456789      # only this chat may talk to Santro
+
+[watchers.github_ci]
+enabled = false
+repos = []                         # e.g. ["santheesh73/SANTRO"]
+interval_s = 300
+
+[watchers.email_vip]
+enabled = false
+senders = []                       # e.g. ["boss@example.com"]
+interval_s = 300
+
+[watchers.calendar]
+enabled = false
+lead_minutes = 10
+
+[watchers.jobs]
+enabled = false
+feeds = []
+keywords = []
+locations = []
+interval_s = 3600
+
+[ingest]                           # folders indexed into semantic memory
+folders = []
+
+[fs]                               # the only folders the fs tools may touch
+allowed_roots = ["~/Documents", "~/Desktop", "~/Downloads"]
+
+[shell]                            # binaries shell.run may execute (always needs app approval)
+allowlist = ["git", "python", "uv", "node", "npm", "pnpm"]
