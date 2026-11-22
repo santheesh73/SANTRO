@@ -1047,6 +1047,7 @@ paths:
       tags:
       - control
       summary: Kill
+      description: 'Stop everything: runs, running actions, pending approvals, speech. Budget: < 500 ms.'
       operationId: kill_api_v1_kill_post
       responses:
         '200':

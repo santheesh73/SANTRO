@@ -383,7 +383,9 @@ async def test_settings_deep_partial_patch(api: ContractClient) -> None:
 
 async def test_tools_list_and_toggle(api: ContractClient) -> None:
     tools = [Tool.model_validate(t) for t in (await api.get("/tools")).json()]
-    assert tools
+    assert_error(await api.patch("/tools/nope.nothing", json={"enabled": True}), 404, "not_found")
+    if not tools:  # the real core registers tool servers from P4 on
+        return
     for tool in tools:
         assert tool.name.startswith(tool.server + ".")
         assert tool.input_schema.get("type") == "object"
@@ -393,7 +395,6 @@ async def test_tools_list_and_toggle(api: ContractClient) -> None:
     listed = {t["name"]: t for t in (await api.get("/tools")).json()}
     assert listed[name]["enabled"] is False
     await api.patch(f"/tools/{name}", json={"enabled": True})
-    assert_error(await api.patch("/tools/nope.nothing", json={"enabled": True}), 404, "not_found")
     assert_error(await api.patch(f"/tools/{name}", json={}), 422, "validation_error")
 
 
@@ -405,9 +406,17 @@ async def test_tools_list_and_toggle(api: ContractClient) -> None:
 )
 async def test_voice_endpoints_return_status(api: ContractClient, path: str) -> None:
     response = await api.post(path)
-    assert response.status_code in (200, 409), response.text
     if response.status_code == 200:
         VoiceStatus.model_validate(response.json())
+    else:  # voice busy (409) or not installed on this machine (503)
+        assert_error(
+            response,
+            response.status_code,
+            {409: "conflict", 503: "unavailable"}[response.status_code],
+        )
+    health = Health.model_validate((await api.get("/health")).json())
+    if not health.voice.available:
+        assert health.voice.reason, "unavailable voice must say why"
 
 
 async def test_brief_run(api: ContractClient) -> None:

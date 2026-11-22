@@ -5,7 +5,7 @@ works offline by default, and has no telemetry.
 
 | Part | What it is | Status |
 |---|---|---|
-| **Santro Core** (`core/`) | Python daemon on `127.0.0.1:7777`: brain, memory, tools, voice, proactive engine | P0 — foundation |
+| **Santro Core** (`core/`) | Python daemon on `127.0.0.1:7777`: brain, memory, tools, voice, proactive engine | P1 — API, bus, sessions |
 | **Santro App** (`app/`) | Tauri desktop app | built in parallel |
 | **Contract** (`contracts/`) | The single interface between the two | v1.0.0 |
 
@@ -26,7 +26,15 @@ curl http://127.0.0.1:7777/api/v1/health
 curl -H "Authorization: Bearer dev-token" http://127.0.0.1:7777/api/v1/sessions
 ```
 
-The real core daemon (`santro serve`) arrives in phase P1.
+Run the real core instead of the mock (same contract, real SQLite storage):
+
+```bash
+uv run santro                            # = santro serve, on http://127.0.0.1:7777/api/v1
+curl -H "Authorization: Bearer $(cat ~/.santro/auth_token)" http://127.0.0.1:7777/api/v1/sessions
+```
+
+Until the brain lands (P2), messages start a run that finishes with `unavailable`, and `/health`
+reports `degraded`.
 
 ## Configuration
 

@@ -1,6 +1,6 @@
 """``python -m santro`` / ``santro`` command-line entry point.
 
-P0 provides housekeeping commands; ``santro serve`` (the core daemon) arrives in P1.
+``santro`` (no command) and ``santro serve`` run the core daemon on ``127.0.0.1:7777``.
 """
 
 from __future__ import annotations
@@ -16,6 +16,9 @@ from santro.config import CoreEnv, SettingsError, SettingsStore, get_paths
 from santro.config.token import ensure_token
 from santro.observability import configure_logging
 from santro.storage import open_database
+
+HOST = "127.0.0.1"
+DEFAULT_PORT = 7777
 
 STARTER_TOML = """\
 # Santro user settings. Every key is optional; see santro.example.toml in the repository for
@@ -48,6 +51,16 @@ async def _init(env: CoreEnv) -> int:
     return 0
 
 
+def _serve(port: int) -> int:
+    import uvicorn
+
+    from santro.app import create_app
+
+    # Contract §0: loopback only. uvicorn picks uvloop automatically where it is installed.
+    uvicorn.run(create_app(), host=HOST, port=port, log_config=None, access_log=False)
+    return 0
+
+
 def _paths(env: CoreEnv) -> int:
     paths = get_paths(env.home)
     for name in (
@@ -71,6 +84,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--version", action="version", version=f"santro {__version__} (contract {CONTRACT_VERSION})"
     )
     sub = parser.add_subparsers(dest="command")
+    serve = sub.add_parser("serve", help="run the core daemon (default)")
+    serve.add_argument("--port", type=int, default=DEFAULT_PORT, help=argparse.SUPPRESS)
     sub.add_parser("init", help="create SANTRO_HOME, config, auth token and database")
     sub.add_parser("paths", help="print the files and folders Santro uses")
     return parser
@@ -83,8 +98,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return asyncio.run(_init(env))
     if args.command == "paths":
         return _paths(env)
-    build_parser().print_help()
-    return 0
+    return _serve(getattr(args, "port", DEFAULT_PORT))
 
 
 if __name__ == "__main__":

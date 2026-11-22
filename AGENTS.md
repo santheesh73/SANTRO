@@ -61,6 +61,10 @@ uv run python scripts/mock_server.py --speed 0.2 --approval-ttl 30
 - `POST /api/v1/voice/ptt/start` → `/voice/ptt/stop` plays a full voice cycle (`voice.state`,
   `voice.level`, `stt.*`, a voice run, TTS levels).
 - Debug endpoints (mock only): `POST /api/v1/mock/notify`, `/mock/voice-cycle`, `/mock/error`.
+- The real core speaks the same contract: `uv run santro` (token in `~/.santro/auth_token`, a
+  random 64-character hex string; the core replaces a `dev-token` left there by the mock). Until
+  P2, runs end with `unavailable` and voice reports `available: false` with a `reason`; show those
+  states in the UI.
 - Clients must check the `X-Santro-Contract` header and `hello.contract_version`, and show a
   blocking "Core/App version mismatch" screen on a **major** mismatch.
 

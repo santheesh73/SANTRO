@@ -203,15 +203,12 @@ async def test_slow_script_takes_ten_steps(api: ContractClient) -> None:
 
 
 async def test_cancel_mid_reply_still_sends_done(custom_api: Callable[..., Any]) -> None:
-    async with custom_api(speed=0.5) as api:
+    # Normal speed: the ~45-token default reply streams for ~1.4 s, so the cancel lands mid-reply
+    # even on slow CI runners.
+    async with custom_api(speed=1.0) as api:
         session = await api.new_session()
         async with api.events() as stream:
-            accepted = await api.send(session["id"], "approve it")
-            requested = await stream.wait_type("approval.requested")
-            await api.post(
-                f"/approvals/{requested.data.model_dump()['approval']['id']}",
-                json={"decision": "deny"},
-            )
+            accepted = await api.send(session["id"], "tell me about the project")
             await stream.wait_type("assistant.token")
             await api.post(f"/runs/{accepted['run_id']}/cancel")
             finished = await stream.run_finished(accepted["run_id"])
