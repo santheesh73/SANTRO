@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 from dataclasses import dataclass
@@ -168,6 +169,8 @@ class MemoryWriter:
         self._facts = facts
         self._profile = profile
         self._index = index
+        self._lock = asyncio.Lock()
+        """One pass at a time: a pass must finish indexing before the next one dedupes."""
 
     async def extract(
         self, user_text: str, reply: str, *, run_id: str | None = None
@@ -256,5 +259,6 @@ class MemoryWriter:
     ) -> list[WriteResult]:
         if not worth_extracting(user_text):
             return []
-        candidates = await self.extract(user_text, reply, run_id=run_id)
-        return await self.apply(candidates, source_ref=source_ref)
+        async with self._lock:
+            candidates = await self.extract(user_text, reply, run_id=run_id)
+            return await self.apply(candidates, source_ref=source_ref)

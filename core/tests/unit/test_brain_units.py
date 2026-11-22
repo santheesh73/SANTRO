@@ -234,3 +234,42 @@ def test_tool_call_accumulator_merges_fragments() -> None:
         ("c1", "echo__say", '{"text": "hi"}'),
         ("call_1", "test__read", '{"text": "x"}'),
     ]
+
+
+def test_loopback_bypasses_proxy(monkeypatch: pytest.MonkeyPatch) -> None:
+    import urllib.request
+
+    from santro.brain.llm import ensure_loopback_bypasses_proxy
+
+    for name in (
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "ALL_PROXY",
+        "http_proxy",
+        "https_proxy",
+        "all_proxy",
+        "NO_PROXY",
+        "no_proxy",
+    ):
+        monkeypatch.setenv(name, "")  # recorded, so monkeypatch restores the original
+        monkeypatch.delenv(name)
+    monkeypatch.setattr(
+        urllib.request,
+        "getproxies",
+        lambda: {"http": "http://corp:8080", "https": "http://corp:8080", "no": "intranet"},
+    )
+    ensure_loopback_bypasses_proxy()
+    import os
+
+    assert os.environ["HTTPS_PROXY"] == "http://corp:8080", "registry proxy kept for cloud"
+    assert os.environ["NO_PROXY"].split(",") == ["intranet", "localhost", "127.0.0.1", "::1"]
+    import httpx
+
+    client = httpx.AsyncClient()  # trust_env=True, like LiteLLM's
+    assert (
+        client._transport_for_url(httpx.URL("http://127.0.0.1:11434/api/chat")) is client._transport
+    ), "loopback goes direct"
+    assert (
+        client._transport_for_url(httpx.URL("https://generativelanguage.googleapis.com"))
+        is not client._transport
+    ), "cloud still uses the proxy"

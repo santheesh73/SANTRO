@@ -34,6 +34,44 @@ log = structlog.get_logger(__name__)
 os.environ.setdefault("LITELLM_OFFLINE_MODE", "true")
 os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
 
+LOOPBACK_HOSTS = ("localhost", "127.0.0.1", "::1")
+
+
+def ensure_loopback_bypasses_proxy() -> None:
+    """Make every HTTP client (LiteLLM's httpx included) talk to Ollama directly.
+
+    On Windows, Python also reads the *registry* system proxy, and httpx would send
+    ``127.0.0.1`` through it. Registry proxies are copied into the environment (so cloud calls
+    keep using them) and loopback is added to ``NO_PROXY``.
+    """
+    import urllib.request
+
+    proxies = urllib.request.getproxies()
+    env_has_proxy = any(
+        os.environ.get(name)
+        for name in (
+            "HTTP_PROXY",
+            "HTTPS_PROXY",
+            "ALL_PROXY",
+            "http_proxy",
+            "https_proxy",
+            "all_proxy",
+        )
+    )
+    if not env_has_proxy:
+        for scheme in ("http", "https"):
+            if proxies.get(scheme):
+                os.environ[f"{scheme.upper()}_PROXY"] = proxies[scheme]
+    existing = os.environ.get("NO_PROXY") or os.environ.get("no_proxy") or proxies.get("no", "")
+    entries = [e.strip() for e in existing.split(",") if e.strip()]
+    for host in LOOPBACK_HOSTS:
+        if host not in entries:
+            entries.append(host)
+    os.environ["NO_PROXY"] = os.environ["no_proxy"] = ",".join(entries)
+
+
+ensure_loopback_bypasses_proxy()
+
 ModelRole = Literal["main", "router", "cloud"]
 Provider = Literal["ollama", "fake"]
 
@@ -435,5 +473,5 @@ def _map_litellm_error(exc: Exception, target: ModelTarget) -> SantroError:
         return SantroError("unavailable", "The cloud API key was rejected")
     if "ratelimit" in name.lower():
         return SantroError("unavailable", "The cloud model is rate-limited; try again shortly")
-    log.warning("llm.error", error_type=name)
+    log.warning("llm.error", error_type=name, error=text[:300])
     return SantroError("internal", f"The model call failed ({name})")
