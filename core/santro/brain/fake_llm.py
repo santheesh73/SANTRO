@@ -4,9 +4,12 @@
     fake.push(FakeTurn(tool_calls=[("echo.say", {"text": "hi"})]))   # first main call
     fake.push(FakeTurn(text="Done."))                                 # second main call
     fake.push(FakeTurn(text='{"route": "agent"}'), role="router")
+    fake.push(FakeTurn(text='{"facts": []}'), role="memory")            # memory-writer extraction
 
-A turn may also be a callable ``(messages, tools) -> FakeTurn`` for content-dependent replies.
-When a queue is empty, the router answers ``{"route": "agent"}`` and the main model echoes.
+Queues: ``router`` (router-role calls), ``memory`` (JSON-mode main calls — the memory writer)
+and ``main`` (everything else). A turn may also be a callable ``(messages, tools) -> FakeTurn``
+for content-dependent replies. Empty queues answer ``{"route": "agent"}``, ``{"facts": []}``
+and an echo respectively.
 """
 
 from __future__ import annotations
@@ -16,7 +19,7 @@ import json
 from collections import deque
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
 from santro.api.errors import SantroError
 from santro.brain.llm import ChatMessage, Completion, LLMEvent, ModelRole, TextDelta, ToolCall
@@ -36,8 +39,18 @@ Responder = Callable[[Sequence[ChatMessage], Sequence[Mapping[str, Any]] | None]
 Scripted = FakeTurn | Responder
 
 
+Queue = Literal["main", "router", "memory"]
+
+
+def queue_for(role: ModelRole, json_mode: bool) -> Queue:
+    if role == "router":
+        return "router"
+    return "memory" if json_mode else "main"
+
+
 @dataclass
 class FakeCall:
+    queue: Queue
     role: ModelRole
     messages: list[ChatMessage]
     tool_names: list[str]
@@ -47,29 +60,34 @@ class FakeCall:
 class FakeLLM:
     def __init__(self, *, token_delay_s: float = 0.0) -> None:
         self.token_delay_s = token_delay_s
-        self._queues: dict[str, deque[Scripted]] = {"main": deque(), "router": deque()}
+        self._queues: dict[Queue, deque[Scripted]] = {
+            "main": deque(),
+            "router": deque(),
+            "memory": deque(),
+        }
         self.calls: list[FakeCall] = []
 
-    def push(self, *turns: Scripted, role: ModelRole = "main") -> FakeLLM:
-        queue = "router" if role == "router" else "main"
-        self._queues[queue].extend(turns)
+    def push(self, *turns: Scripted, role: Queue = "main") -> FakeLLM:
+        self._queues[role].extend(turns)
         return self
 
-    def calls_for(self, role: ModelRole) -> list[FakeCall]:
-        return [c for c in self.calls if c.role == role]
+    def calls_for(self, queue: Queue) -> list[FakeCall]:
+        return [c for c in self.calls if c.queue == queue]
 
     def _next(
         self,
-        role: ModelRole,
+        queue_name: Queue,
         messages: Sequence[ChatMessage],
         tools: Sequence[Mapping[str, Any]] | None,
     ) -> FakeTurn:
-        queue = self._queues["router" if role == "router" else "main"]
+        queue = self._queues[queue_name]
         if queue:
             item = queue.popleft()
             return item if isinstance(item, FakeTurn) else item(messages, tools)
-        if role == "router":
+        if queue_name == "router":
             return FakeTurn(text='{"route": "agent"}')
+        if queue_name == "memory":
+            return FakeTurn(text='{"facts": []}')
         last_user = next(
             (str(m.get("content", "")) for m in reversed(messages) if m.get("role") == "user"),
             "",
@@ -85,15 +103,17 @@ class FakeLLM:
         json_mode: bool,
         model: str,
     ) -> AsyncIterator[LLMEvent]:
+        queue = queue_for(role, json_mode)
         self.calls.append(
             FakeCall(
+                queue=queue,
                 role=role,
                 messages=[dict(m) for m in messages],
                 tool_names=[str(t.get("function", {}).get("name")) for t in tools or []],
                 json_mode=json_mode,
             )
         )
-        turn = self._next(role, messages, tools)
+        turn = self._next(queue, messages, tools)
         if turn.delay_s:
             await asyncio.sleep(turn.delay_s)
         if turn.error is not None:

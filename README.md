@@ -5,7 +5,7 @@ works offline by default, and has no telemetry.
 
 | Part | What it is | Status |
 |---|---|---|
-| **Santro Core** (`core/`) | Python daemon on `127.0.0.1:7777`: brain, memory, tools, voice, proactive engine | P2 — brain |
+| **Santro Core** (`core/`) | Python daemon on `127.0.0.1:7777`: brain, memory, tools, voice, proactive engine | P3 — memory |
 | **Santro App** (`app/`) | Tauri desktop app | built in parallel |
 | **Contract** (`contracts/`) | The single interface between the two | v1.0.0 |
 
@@ -38,7 +38,11 @@ The brain needs [Ollama](https://ollama.com) running locally with your profile's
 
 ```bash
 ollama pull qwen3:4b
+ollama pull nomic-embed-text      # embeddings for memory (balanced/turbo: bge-m3)
 ```
+
+Santro remembers durable facts you tell it (`/memory/facts`, editable in the app) and can index
+folders you choose: set `[ingest] folders = ["~/Documents/notes"]` in `santro.toml`.
 
 Without Ollama, fast-path commands ("open vs code", "what's the time") still work, other messages
 fail with `unavailable`, and `/health` reports `degraded`. To try everything offline with a
