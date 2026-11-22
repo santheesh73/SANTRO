@@ -1,0 +1,85 @@
+# AGENTS.md — standing rules for Codex
+
+## Project
+
+**Santro** is a private, local-first, Jarvis-style AI assistant that runs entirely on the user's
+PC. It has two halves:
+
+- **Santro Core** (Python, owned by Claude Code): the daemon on `127.0.0.1:7777` with the brain,
+  memory, Tool Gateway, voice and proactive engine.
+- **Clients and plug-ins** (owned by you, Codex): the Tauri desktop app, the Telegram bot, the
+  CLI, some tool servers, the jobs watcher, brief sections, eval cases and the setup scripts.
+
+The two halves talk **only** through `contracts/CONTRACT.md`. Machine-readable versions:
+`contracts/openapi.yaml` (REST) and `contracts/events.schema.json` (WebSocket events). Generate
+TypeScript types from those files and don't hand-write them.
+
+## Your paths (contract §12)
+
+- `app/`
+- Tool servers `notes`, `media`, `web`, `apps` in `core/santro/tools/servers/<name>_server.py`, plus
+  their OS adapters in `core/santro/tools/servers/_os/`
+- `core/santro/interfaces/telegram_bot.py`, `core/santro/interfaces/cli.py`
+- `core/santro/proactive/watchers/jobs.py`
+- `core/santro/proactive/briefs/sections/*`
+- `core/evals/golden/*.yaml`
+- `scripts/setup.ps1`, `scripts/setup.sh`, `scripts/benchmark.py`
+
+Write the tests for your own modules (servers: `core/tests/tools/test_<name>_server.py`). A file
+in your area that starts with `# OWNER: Codex — stub` is a placeholder Claude Code created; replace
+it freely.
+
+## Never
+
+- **Never edit `contracts/`.** To change the contract, append a request to
+  `contracts/REQUESTS.md`:
+  ```
+  ## REQ-NNN — <title>
+  - Why:
+  - Proposed change:
+  - Breaking: yes/no
+  ```
+  Claude Code accepts or rejects it and bumps the version.
+- Never edit Claude Code's paths (everything else under `core/`, `scripts/{mock_server,dev,
+  check_contract}.py`, `docs/`, `models/`, CI and the root config files). The root `README.md` is
+  Claude Code's too; propose README sections through `REQUESTS.md`.
+- Never bind anything to `0.0.0.0`, add telemetry, or call a cloud service by default.
+
+## Develop against the mock server
+
+```bash
+uv sync                                    # once, from the repo root
+uv run python scripts/mock_server.py       # http://127.0.0.1:7777/api/v1
+uv run python scripts/mock_server.py --speed 0.2 --approval-ttl 30
+```
+
+- Token: `dev-token` (`Authorization: Bearer dev-token`, WebSocket `?token=dev-token`). The mock also
+  writes it to `~/.santro/auth_token` if that file is missing, so the app can read the token the same
+  way it will with the real core.
+- Scripted runs by message content: `approve` (add `shell` for an app-only `dangerous` approval),
+  `fail`, `slow` (10 s, for cancel), anything else (normal streamed reply).
+- `POST /api/v1/voice/ptt/start` → `/voice/ptt/stop` plays a full voice cycle (`voice.state`,
+  `voice.level`, `stt.*`, a voice run, TTS levels).
+- Debug endpoints (mock only): `POST /api/v1/mock/notify`, `/mock/voice-cycle`, `/mock/error`.
+- The real core speaks the same contract: `uv run santro` (token in `~/.santro/auth_token`, a
+  random 64-character hex string; the core replaces a `dev-token` left there by the mock). Until
+  P2, runs end with `unavailable` and voice reports `available: false` with a `reason`; show those
+  states in the UI.
+- Clients must check the `X-Santro-Contract` header and `hello.contract_version`, and show a
+  blocking "Core/App version mismatch" screen on a **major** mismatch.
+
+## Tests
+
+```bash
+cd app && pnpm test                         # app
+cd core && uv run pytest tests/tools -k <server>   # your tool servers
+```
+
+## Workflow
+
+- Branches: `codex/C<n>-<slug>`. Conventional Commits (`feat(app): …`, `fix(notes): …`).
+- **Dependencies on Claude Code:** the tool server SDK (`santro.tools.sdk`) lands in **P4** and
+  the proactive SDK (`santro.proactive.sdk`) in **P9**. Don't start C5 (tool servers) or C9
+  (watchers and brief sections) until they're on `main`.
+- Follow the tool SDK rules in contract §6: honest tiers, `untrusted_output=True` for external
+  content, `ToolError` codes, OS code only in `_os/` adapters.

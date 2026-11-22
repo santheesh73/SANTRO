@@ -1,0 +1,37 @@
+# Install: uv run pre-commit install
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+        exclude: ^contracts/
+      - id: end-of-file-fixer
+        exclude: ^contracts/
+      - id: check-yaml
+      - id: check-toml
+      - id: check-merge-conflict
+      - id: detect-private-key
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: ruff check
+        entry: uv run ruff check --fix
+        language: system
+        types: [python]
+      - id: ruff-format
+        name: ruff format
+        entry: uv run ruff format
+        language: system
+        types: [python]
+      - id: mypy
+        name: mypy (strict)
+        entry: bash -c 'cd core && uv run mypy santro ../scripts'
+        language: system
+        pass_filenames: false
+        types: [python]
+      - id: check-contract
+        name: contract drift check
+        entry: uv run python scripts/check_contract.py
+        language: system
+        pass_filenames: false
+        files: ^(core/santro/api/|scripts/mock_server\.py|contracts/)
