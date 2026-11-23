@@ -443,6 +443,25 @@ def _import_litellm() -> Any:
     litellm.suppress_debug_info = True
     # httpx instead of aiohttp: aiohttp's transport fails on Windows' Proactor event loop.
     litellm.disable_aiohttp_transport = True
+    # LiteLLM imports providers and loads its tokenizer lazily on the first call, which takes
+    # seconds on Windows. Do it here, in the warm-up thread, not during the user's first message.
+    import importlib
+
+    for module in (
+        "litellm.main",
+        "litellm.llms.ollama.chat.transformation",
+        "litellm.llms.custom_httpx.http_handler",
+    ):
+        try:
+            importlib.import_module(module)
+        except ImportError:
+            log.info("llm.warmup_module_missing", module=module)
+    try:
+        from litellm.main import _get_encoding
+
+        _get_encoding()
+    except Exception as exc:  # warm-up is best effort; the real call reports real errors
+        log.info("llm.warmup_encoding_failed", error=type(exc).__name__)
     return litellm
 
 

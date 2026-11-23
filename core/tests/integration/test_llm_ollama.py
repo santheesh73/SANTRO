@@ -194,12 +194,13 @@ async def test_core_end_to_end_over_ollama(
             base_url=core.base_url, headers={"Authorization": f"Bearer {token}"}
         ) as http:
             api = ContractClient(server=core, token=token, http=http)
+            await core.app.state.services.llm._litellm()  # warm-up done (slow on Windows)
             health = (await api.get("/health")).json()
             assert health["status"] == "ok" and health["models_loaded"] == ["qwen3:4b"]
             session = await api.new_session()
             async with api.events() as stream:
                 accepted = await api.send(session["id"], "tell me something interesting")
-                await stream.run_finished(accepted["run_id"])
+                await stream.run_finished(accepted["run_id"], timeout=30)
                 events = stream.for_run(accepted["run_id"])
     assert_run_ordering(events)
     done = next(e for e in events if e.type == "assistant.done").data.model_dump()
