@@ -12,8 +12,8 @@ from santro.brain.router import parse_router_reply, rules_classify
 from santro.brain.titles import clean_title, heuristic_title
 from santro.config.profiles import PROFILE_MODELS
 from santro.tools.gateway import effective_tier, needs_approval
-from santro.tools.local import dev_tools
 from santro.tools.types import ToolArgsError, parse_arguments, tool_name
+from tests.local_tools import echo_tools
 
 SETTINGS = Settings.model_validate(
     {
@@ -204,8 +204,8 @@ def test_tier_escalation() -> None:
     assert not needs_approval("safe") and needs_approval("write") and needs_approval("dangerous")
 
 
-async def test_dev_tools_validate_and_invoke() -> None:
-    tools = dev_tools()
+async def test_local_tools_validate_and_invoke() -> None:
+    tools = echo_tools()
     assert tools.validate("echo.say", {"text": "hi"}) == {"text": "hi"}
     with pytest.raises(ToolArgsError, match="text"):
         tools.validate("echo.say", {})

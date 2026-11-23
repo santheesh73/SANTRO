@@ -1,6 +1,6 @@
 # Santro architecture
 
-> Status: **P4 — Tool Gateway & SDK**. Sections marked *(planned)* are designed in
+> Status: **P5 — Built-in tool servers (fs, shell, browser)**. Sections marked *(planned)* are designed in
 > `docs/KICKOFF.md` and are built in later phases.
 
 ## Big picture
@@ -24,12 +24,30 @@
 └──────────────────────────────────┘
 ```
 
+## What P5 added: built-in tool servers
+
+```
+ToolRegistry ── MCP stdio ─┬─ fs_server       search · read · list (read) · write · move (write) · delete (dangerous → trash)
+                           ├─ shell_server    run (dangerous, untrusted_output): allow-listed argv, no shell
+                           └─ browser_server  open · click · fill (safe) · read_page · search (read, untrusted)
+                                              · submit (write) · screenshot (read): one Playwright profile
+```
+
+| Module | Responsibility |
+|---|---|
+| `tools.sandbox` | Path containment (`allowed_roots`, `resolve_inside`: `~` expanded, symlinks and `..` resolved before the check, NUL refused), the shell allow-list check, and `run_program` (no shell, own process group, timeout kills the tree, head + tail output truncation). |
+| `tools.servers.fs_server` | Files inside `settings.fs.allowed_roots`. Reads are capped at 10 MB and extract PDF/DOCX text; search skips hidden/build folders and never follows symlinks; `delete` moves to `SANTRO_HOME/trash`. |
+| `tools.servers.shell_server` | One program from `settings.shell.allowlist`, `cwd` inside the allowed roots, 1–600 s timeout, 8 KB per stream. |
+| `tools.servers.browser_server` | Lazily launched Chromium with a persistent profile in `SANTRO_HOME/browser/profile`; screenshots in `SANTRO_HOME/browser/screenshots`. |
+
+The P2 `echo.say` dev tool is gone; tests use their own local tool (`tests/local_tools.py`).
+
 ## What P4 added: the Tool Gateway and SDK
 
 ```
 SantroBrain ─► ToolGateway ─┬─ ToolRegistry ── MCP stdio ─► python -m santro.tools.servers.<name>_server
                             │   (discover, supervise, health-ping, restart with backoff)
-                            └─ LocalTools (temporary dev tools; removed in P5)
+                            └─ LocalTools (in-process tools; none built in since P5)
    prepare(): JSON-Schema validation → tier → TaintTracker → Action → Approval (no wait)
    execute(): approval decision → invoke (timeout) → finish Action → <untrusted …> + taint
 ```
@@ -246,3 +264,9 @@ writer in the background → `run.finished` exactly once (`try/finally`).
 | D53 | **Supersedes D34.** Taint is tracked per run (`TaintTracker`, kept in graph state). After untrusted output, a call is `untrusted_origin` if its arguments derive from that text (substring of 4+ characters, or 60%+ shared words over 3+ words), **or** if it has side effects (`write`/`dangerous`). Untrusted-origin calls are at least `write`, and their approvals are **app-only** (`voice_allowed=false`; voice and Telegram are refused). | Satisfies contract §3 without approval fatigue: "search the web, then read my notes" stays smooth, while anything an injected page could steer needs a deliberate tap in the app. |
 | D54 | The registry starts servers in the background (the core doesn't wait). A failed call that hits a broken connection tears it down immediately; 30 s pings catch silent deaths. | Fast startup; crash recovery without waiting for the next health tick. |
 | D55 | The tool types and execution policy moved from `brain/tools.py` to `tools/` (`types`, `local`, `gateway`). The brain only knows `ToolGateway`. | Layering: the gateway owns policy (kickoff §3 step 5); the brain only decides what to call. |
+| D56 | `fs` resolves every path fully (`expanduser`, symlinks, `..`) and then requires it to equal or sit under a resolved allowed root. Relative paths are relative to the **first** root. Roots that don't exist are skipped, not created. A root itself can't be moved or deleted. | Containment is checked on the real target, so neither traversal nor a symlink planted inside a root can escape it. |
+| D57 | `fs.delete` never unlinks: it moves the item to `SANTRO_HOME/trash/<UTC stamp>_<name>`. Emptying the trash is a user action outside Santro's tools. | A dangerous action that the user approved by mistake is still recoverable. |
+| D58 | `shell.run` takes an argv list whose first item must be a **bare** name from the allow-list (no paths; on Windows `.exe/.cmd/.bat/.com` and case are ignored). It runs with no shell, stdin closed, in its own session/process group; on timeout or cancellation the whole tree is killed (`killpg`, or `taskkill /T` on Windows). Output is untrusted. | Metacharacters stay literal, a path can't smuggle in another binary, and a runaway grandchild can't outlive the action. |
+| D59 | The browser is headless by default (`SANTRO_BROWSER_HEADED=1` shows it). `SANTRO_BROWSER_EXECUTABLE` uses an installed Chrome instead of Playwright's download. Search defaults to DuckDuckGo's HTML endpoint (`SANTRO_SEARCH_URL` overrides it). `open` accepts http(s) only. `click`/`fill` are `safe` (no data leaves the page); `submit` is `write`. | Kickoff P5 tiers. No API key is needed for search, and the user can point it at a self-hosted engine. |
+| D60 | `click` and `submit` watch for a main-frame navigation for 0.5 s; if one starts, they wait for the new page to load before returning. | Returns the page the action led to, without a fixed sleep and without slowing in-page buttons. |
+| D61 | `SANTRO_TOOL_SERVERS` selects which discovered servers start (comma-separated; unset = all, empty = none). The test suite sets it to empty, and tests that need the built-ins opt back in. The SDK decorator takes `name=` so a Python function can expose a tool whose name is a builtin (`fs.list`). | Each core in a test would otherwise spawn three server processes. |

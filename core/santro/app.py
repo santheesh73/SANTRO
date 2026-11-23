@@ -38,7 +38,7 @@ from santro.tools.actions import ActionLog
 from santro.tools.approvals import DEFAULT_TTL_S, ApprovalService
 from santro.tools.catalog import ToolCatalog
 from santro.tools.gateway import ToolGateway
-from santro.tools.local import dev_tools
+from santro.tools.local import LocalTools
 from santro.tools.registry import ServerSpec, ToolRegistry, discover_servers
 from santro.tools.types import ToolExecutor
 from santro.voice_bridge.client import VoiceBridge
@@ -59,7 +59,7 @@ class CoreOptions:
     fake_llm: FakeLLM | None = None
     """Keep the real brain but run it on this scripted model (tests, demos)."""
     tools: ToolExecutor | None = None
-    """In-process tools (default: the temporary dev tools)."""
+    """Extra in-process tools (tests). Production tools are MCP servers."""
     tool_servers: list[ServerSpec] | None = None
     """MCP tool servers to run (default: discover ``santro.tools.servers``)."""
     brief_brain: Brain | None = None
@@ -81,6 +81,16 @@ async def _open_checkpointer(stack: AsyncExitStack, paths: SantroPaths) -> Any:
     saver = AsyncSqliteSaver(conn)
     await saver.setup()
     return saver
+
+
+def _select_servers(explicit: list[ServerSpec] | None, wanted: str | None) -> list[ServerSpec]:
+    if explicit is not None:
+        return explicit
+    servers = discover_servers()
+    if wanted is None:
+        return servers
+    names = {n.strip() for n in wanted.split(",") if n.strip()}
+    return [s for s in servers if s.name in names]
 
 
 def create_app(options: CoreOptions | None = None) -> FastAPI:
@@ -143,12 +153,12 @@ def create_app(options: CoreOptions | None = None) -> FastAPI:
                 )
                 await memory.start(ingest=opts.ingest)
                 stack.push_async_callback(memory.stop)
-                local = opts.tools or dev_tools()
+                local = opts.tools or LocalTools()
                 for spec in local.specs():
                     await catalog.register(spec.to_contract())
                 registry = ToolRegistry(
                     catalog,
-                    discover_servers() if opts.tool_servers is None else opts.tool_servers,
+                    _select_servers(opts.tool_servers, env.tool_servers),
                     env={"SANTRO_HOME": str(paths.home)},
                 )
                 await registry.start()

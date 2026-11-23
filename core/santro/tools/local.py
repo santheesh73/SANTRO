@@ -1,4 +1,4 @@
-"""In-process tools (development and tests). Production tools are MCP servers (registry)."""
+"""In-process tools (tests and embedding). Production tools are MCP servers (registry)."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
+from pydantic import BaseModel, JsonValue, ValidationError
 
 from santro.api.errors import SantroError
 from santro.api.schemas import Tier
@@ -78,27 +78,3 @@ class LocalTools:
         if tool is None:
             raise SantroError("not_found", f"Tool {name} is not installed")
         return await tool.fn(tool.model.model_validate(args))
-
-
-class EchoArgs(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    text: str = Field(description="The text to echo back.", min_length=1, max_length=2000)
-
-
-async def _echo(args: BaseModel) -> ToolResult:
-    assert isinstance(args, EchoArgs)
-    return ToolResult(content=args.text, summary=f"Echoed {len(args.text)} characters")
-
-
-def dev_tools() -> LocalTools:
-    """Temporary dev tool server (removed in P5 when real servers exist)."""
-    tools = LocalTools()
-    tools.register(
-        "echo.say",
-        description="Echo the given text back. Use only to test that tools work.",
-        tier="read",
-        model=EchoArgs,
-        fn=_echo,
-    )
-    return tools

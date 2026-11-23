@@ -114,3 +114,35 @@ LLM tool call ─► validate args (JSON Schema) ─► resolve tier ─► tain
   continues.
 - **Toggles.** The user can disable any tool (`PATCH /tools/{name}`). Disabled tools are not
   shown to the LLM.
+
+## 5. Built-in servers (P5)
+
+| Tool | Tier | Untrusted output | Notes |
+|---|---|---|---|
+| `fs.search` | read | | Name substring or glob (`*.pdf`); `content=true` also searches text files. |
+| `fs.read` | read | ✓ | Text, Markdown, code, PDF, DOCX; 10 MB limit; binary files refused. |
+| `fs.list` | read | | No `path` lists the allowed roots. |
+| `fs.write` | write | | Refuses to overwrite unless `overwrite=true`. |
+| `fs.move` | write | | Never overwrites; an allowed root itself can't be moved. |
+| `fs.delete` | dangerous | | Moves to `~/.santro/trash` (recoverable). |
+| `shell.run` | dangerous | ✓ | `argv` list, no shell; program from `[shell] allowlist`; `cwd` inside the roots. |
+| `browser.open` | safe | | http(s) only. |
+| `browser.read_page` | read | ✓ | Visible text and up to 30 links. |
+| `browser.search` | read | ✓ | DuckDuckGo HTML by default (`SANTRO_SEARCH_URL`). |
+| `browser.click` / `browser.fill` | safe | | By visible text, label, placeholder or CSS selector. |
+| `browser.submit` | write | | Sends data to the website. |
+| `browser.screenshot` | read | | Saved under `~/.santro/browser/screenshots`. |
+
+Everything the `fs` and `shell` servers touch must be inside `[fs] allowed_roots`:
+
+```toml
+[fs]
+allowed_roots = ["~/Documents", "~/Desktop", "~/Downloads"]
+
+[shell]
+allowlist = ["git", "python", "uv", "node", "npm", "pnpm"]
+```
+
+The browser needs Chromium once: `uv run playwright install chromium` (or set
+`SANTRO_BROWSER_EXECUTABLE` to an installed Chrome). Its cookies and logins persist in
+`~/.santro/browser/profile`.
