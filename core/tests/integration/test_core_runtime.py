@@ -368,7 +368,7 @@ async def test_tool_toggle_survives_reregistration(core: Callable[..., Any]) -> 
         assert off.json()["enabled"] is False
         assert (await catalog.register(tool)).enabled is False
         listed = {t["name"]: t["enabled"] for t in (await api.get("/tools")).json()}
-        assert listed["notes.list"] is False and listed["echo.say"] is True
+        assert listed == {"notes.list": False}
 
 
 async def test_unhandled_error_is_a_json_500(core: Callable[..., Any]) -> None:

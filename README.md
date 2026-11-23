@@ -44,6 +44,14 @@ ollama pull nomic-embed-text      # embeddings for memory (balanced/turbo: bge-m
 Santro remembers durable facts you tell it (`/memory/facts`, editable in the app) and can index
 folders you choose: set `[ingest] folders = ["~/Documents/notes"]` in `santro.toml`.
 
+Built-in tools: files (`fs`) and commands (`shell`) only inside `[fs] allowed_roots`, and only
+programs in `[shell] allowlist`. Every write or dangerous action asks first. The web tools need
+Chromium once:
+
+```bash
+uv run playwright install chromium
+```
+
 Without Ollama, fast-path commands ("open vs code", "what's the time") still work, other messages
 fail with `unavailable`, and `/health` reports `degraded`. To try everything offline with a
 scripted model, run `SANTRO_LLM_PROVIDER=fake uv run santro`.

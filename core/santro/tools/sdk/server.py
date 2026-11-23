@@ -102,8 +102,13 @@ class ToolServer:
         description: str,
         untrusted_output: bool = False,
         timeout_s: float = DEFAULT_TIMEOUT_S,
+        name: str | None = None,
     ) -> Callable[[ToolFn], ToolFn]:
-        """Register an ``async def name(ctx: ToolContext, ...)`` function as ``<server>.<name>``."""
+        """Register an ``async def fn(ctx: ToolContext, ...)`` function as ``<server>.<name>``.
+
+        ``name`` defaults to the function name; pass it to expose e.g. ``list`` without shadowing
+        the builtin in your module (``@server.tool(name="list") async def list_items(...)``).
+        """
         tier_value = Tier(tier)
         if not description.strip():
             raise ValueError("tools need a one-sentence description for the LLM")
@@ -111,22 +116,23 @@ class ToolServer:
         def decorator(fn: ToolFn) -> ToolFn:
             if not inspect.iscoroutinefunction(fn):
                 raise TypeError(f"{fn.__name__}: tools must be async functions")
-            if not _NAME.match(fn.__name__):
-                raise ValueError(f"tool names must be snake_case: {fn.__name__!r}")
+            tool_name = name or fn.__name__
+            if not _NAME.match(tool_name):
+                raise ValueError(f"tool names must be snake_case: {tool_name!r}")
             params = list(inspect.signature(fn).parameters)
             if not params or params[0] != "ctx":
                 raise TypeError(f"{fn.__name__}: the first parameter must be `ctx: ToolContext`")
-            if fn.__name__ in self._tools:
-                raise ValueError(f"duplicate tool {self.name}.{fn.__name__}")
-            self._tools[fn.__name__] = ToolDefinition(
+            if tool_name in self._tools:
+                raise ValueError(f"duplicate tool {self.name}.{tool_name}")
+            self._tools[tool_name] = ToolDefinition(
                 server=self.name,
-                name=fn.__name__,
+                name=tool_name,
                 description=description.strip(),
                 tier=tier_value,
                 untrusted_output=untrusted_output,
                 timeout_s=timeout_s,
                 fn=fn,
-                arguments=_arguments_model(fn, f"{self.name}_{fn.__name__}_args"),
+                arguments=_arguments_model(fn, f"{self.name}_{tool_name}_args"),
             )
             return fn
 
