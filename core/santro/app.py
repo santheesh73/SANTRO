@@ -22,7 +22,6 @@ from santro.brain.brain import SantroBrain
 from santro.brain.fake_llm import FakeLLM
 from santro.brain.llm import LLMClient
 from santro.brain.titles import Titler
-from santro.brain.tools import ToolExecutor, dev_tools
 from santro.bus import EventBus
 from santro.config import CoreEnv, SantroPaths, SettingsStore, get_paths
 from santro.config.token import ensure_token
@@ -38,6 +37,10 @@ from santro.storage import open_database
 from santro.tools.actions import ActionLog
 from santro.tools.approvals import DEFAULT_TTL_S, ApprovalService
 from santro.tools.catalog import ToolCatalog
+from santro.tools.gateway import ToolGateway
+from santro.tools.local import dev_tools
+from santro.tools.registry import ServerSpec, ToolRegistry, discover_servers
+from santro.tools.types import ToolExecutor
 from santro.voice_bridge.client import VoiceBridge
 
 CORS_ORIGINS = ["tauri://localhost", "http://tauri.localhost", "http://localhost:1420"]
@@ -56,6 +59,9 @@ class CoreOptions:
     fake_llm: FakeLLM | None = None
     """Keep the real brain but run it on this scripted model (tests, demos)."""
     tools: ToolExecutor | None = None
+    """In-process tools (default: the temporary dev tools)."""
+    tool_servers: list[ServerSpec] | None = None
+    """MCP tool servers to run (default: discover ``santro.tools.servers``)."""
     brief_brain: Brain | None = None
     embedder: Embedder | None = None
     """Override the embedding model (tests use the offline hashing embedder)."""
@@ -103,6 +109,8 @@ def create_app(options: CoreOptions | None = None) -> FastAPI:
 
             llm: LLMClient | None = None
             memory: MemoryManager | None = None
+            gateway: ToolGateway | None = None
+            registry: ToolRegistry | None = None
             brain: Brain
             if opts.brain is not None:
                 brain = opts.brain
@@ -135,12 +143,20 @@ def create_app(options: CoreOptions | None = None) -> FastAPI:
                 )
                 await memory.start(ingest=opts.ingest)
                 stack.push_async_callback(memory.stop)
-                tools = opts.tools or dev_tools()
-                for spec in tools.specs():
+                local = opts.tools or dev_tools()
+                for spec in local.specs():
                     await catalog.register(spec.to_contract())
+                registry = ToolRegistry(
+                    catalog,
+                    discover_servers() if opts.tool_servers is None else opts.tool_servers,
+                    env={"SANTRO_HOME": str(paths.home)},
+                )
+                await registry.start()
+                stack.push_async_callback(registry.stop)
+                gateway = ToolGateway([registry, local], catalog)
                 brain = SantroBrain(
                     llm=llm,
-                    tools=tools,
+                    tools=gateway,
                     catalog=catalog,
                     sessions=sessions,
                     facts=facts,
@@ -180,6 +196,8 @@ def create_app(options: CoreOptions | None = None) -> FastAPI:
                 brain_ready=not isinstance(brain, UnavailableBrain),
                 llm=llm,
                 memory=memory,
+                gateway=gateway,
+                registry=registry,
             )
             await runs.recover()
             await approvals.expire_all()  # approvals can't survive a restart: their runs are gone

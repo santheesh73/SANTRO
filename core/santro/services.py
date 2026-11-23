@@ -19,6 +19,8 @@ from santro.storage import Database
 from santro.tools.actions import ActionLog
 from santro.tools.approvals import ApprovalService
 from santro.tools.catalog import ToolCatalog
+from santro.tools.gateway import ToolGateway
+from santro.tools.registry import ToolRegistry
 from santro.voice_bridge.client import VoiceBridge
 
 
@@ -42,6 +44,8 @@ class Services:
     brain_ready: bool
     llm: LLMClient | None = None
     memory: MemoryManager | None = None
+    gateway: ToolGateway | None = None
+    registry: ToolRegistry | None = None
     models_loaded: list[str] = field(default_factory=list)
     started: float = field(default_factory=time.monotonic)
 

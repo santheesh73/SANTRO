@@ -17,7 +17,8 @@ from pydantic import BaseModel, ConfigDict
 from santro.api.errors import SantroError
 from santro.app import CoreOptions, create_app
 from santro.brain.fake_llm import FakeLLM, FakeTurn
-from santro.brain.tools import LocalTools, ToolResult, dev_tools
+from santro.tools.local import LocalTools, dev_tools
+from santro.tools.types import ToolResult
 from tests.contract.harness import ContractClient, EventStream, assert_run_ordering, serve
 
 # ----------------------------------------------------------------------------- test tools
