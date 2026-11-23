@@ -1,0 +1,6 @@
+{
+  "identifier": "main",
+  "description": "Access to the main Santro desktop window",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}
