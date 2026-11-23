@@ -30,8 +30,8 @@ def settings_with(home: Path, **sections: object) -> Settings:
 def root(tmp_path: Path) -> Path:
     folder = tmp_path / "Documents"
     (folder / "projects" / "santro").mkdir(parents=True)
-    (folder / "projects" / "santro" / "notes.md").write_text("# Plan\nship the fs server\n")
-    (folder / "taxes-2026.txt").write_text("refund expected in march\n")
+    (folder / "projects" / "santro" / "notes.md").write_bytes(b"# Plan\nship the fs server\n")
+    (folder / "taxes-2026.txt").write_bytes(b"refund expected in march\n")
     (folder / "node_modules").mkdir()
     (folder / "node_modules" / "taxes-dep.txt").write_text("skip me")
     return folder
