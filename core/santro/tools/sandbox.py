@@ -96,25 +96,36 @@ def _truncate(data: bytes, limit: int) -> tuple[str, bool]:
     return text[:head] + f"\n…[{len(text) - limit} chars omitted]…\n" + text[-tail:], True
 
 
-async def _read_capped(stream: asyncio.StreamReader | None, cap: int) -> bytes:
-    """Read the whole stream but keep at most ``cap`` bytes of head and tail."""
-    if stream is None:
-        return b""
-    head = bytearray()
-    tail = bytearray()
-    total = 0
-    while chunk := await stream.read(65536):
-        total += len(chunk)
-        if len(head) < cap:
-            take = cap - len(head)
-            head += chunk[:take]
-            chunk = chunk[take:]
-        if chunk:
-            tail += chunk
-            del tail[: max(0, len(tail) - cap)]
-    if total > len(head) + len(tail):
-        return bytes(head) + b"\n...\n" + bytes(tail)
-    return bytes(head + tail)
+class _Capture:
+    """Collects a stream, keeping at most ``cap`` bytes of head and of tail.
+
+    The buffers live on the object, so whatever was read before a timeout survives even if
+    the reader has to be abandoned (e.g. a grandchild still holds the pipe open).
+    """
+
+    def __init__(self, cap: int) -> None:
+        self.cap = cap
+        self.head = bytearray()
+        self.tail = bytearray()
+        self.total = 0
+
+    async def consume(self, stream: asyncio.StreamReader | None) -> None:
+        if stream is None:
+            return
+        while chunk := await stream.read(65536):
+            self.total += len(chunk)
+            if len(self.head) < self.cap:
+                take = self.cap - len(self.head)
+                self.head += chunk[:take]
+                chunk = chunk[take:]
+            if chunk:
+                self.tail += chunk
+                del self.tail[: max(0, len(self.tail) - self.cap)]
+
+    def value(self) -> bytes:
+        if self.total > len(self.head) + len(self.tail):
+            return bytes(self.head) + b"\n...\n" + bytes(self.tail)
+        return bytes(self.head + self.tail)
 
 
 async def run_program(
@@ -137,30 +148,31 @@ async def run_program(
         stderr=asyncio.subprocess.PIPE,
         **kwargs,  # type: ignore[arg-type]
     )
-    cap = output_limit * 4
+    out = _Capture(output_limit * 4)
+    err = _Capture(output_limit * 4)
 
-    async def finish() -> tuple[bytes, bytes]:
-        out, err = await asyncio.gather(
-            _read_capped(process.stdout, cap), _read_capped(process.stderr, cap)
-        )
+    async def finish() -> None:
+        await asyncio.gather(out.consume(process.stdout), err.consume(process.stderr))
         await process.wait()
-        return out, err
 
     job = asyncio.ensure_future(finish())
     timed_out = False
     try:
-        # shield: a timeout must not cancel the readers, or the partial output is lost.
-        out, err = await asyncio.wait_for(asyncio.shield(job), timeout_s)
+        # shield: a timeout must not cancel the readers before the tree is killed.
+        await asyncio.wait_for(asyncio.shield(job), timeout_s)
     except TimeoutError:
         timed_out = True
-        kill_tree(process)
-        out, err = await _drain(job)
+        await kill_tree_and_wait(process)
+        # Pick up what was still in the pipes; give up after 2 s (a pipe held open elsewhere).
+        with contextlib.suppress(Exception):
+            await asyncio.wait_for(asyncio.shield(job), 2)
+        job.cancel()
     except asyncio.CancelledError:
         kill_tree(process)
         job.cancel()
         raise
-    stdout, cut_out = _truncate(out, output_limit)
-    stderr, cut_err = _truncate(err, output_limit)
+    stdout, cut_out = _truncate(out.value(), output_limit)
+    stderr, cut_err = _truncate(err.value(), output_limit)
     return ProcessResult(
         exit_code=process.returncode,
         stdout=stdout,
@@ -170,13 +182,23 @@ async def run_program(
     )
 
 
-async def _drain(job: asyncio.Future[tuple[bytes, bytes]]) -> tuple[bytes, bytes]:
-    """Collect what a killed process printed; give up after 2 s (e.g. a pipe held open)."""
-    try:
-        return await asyncio.wait_for(asyncio.shield(job), 2)
-    except Exception:
-        job.cancel()
-        return b"", b""
+async def kill_tree_and_wait(process: asyncio.subprocess.Process) -> None:
+    """Kill the whole tree; on Windows wait (≤ 5 s) for ``taskkill /T`` to finish first."""
+    if process.returncode is not None:
+        return
+    if sys.platform == "win32":
+        with contextlib.suppress(OSError, TimeoutError):
+            killer = await asyncio.create_subprocess_exec(
+                "taskkill",
+                "/F",
+                "/T",
+                "/PID",
+                str(process.pid),
+                stdout=asyncio.subprocess.DEVNULL,
+                stderr=asyncio.subprocess.DEVNULL,
+            )
+            await asyncio.wait_for(killer.wait(), 5)
+    kill_tree(process)
 
 
 def kill_tree(process: asyncio.subprocess.Process) -> None:
@@ -185,7 +207,7 @@ def kill_tree(process: asyncio.subprocess.Process) -> None:
         return
     with contextlib.suppress(ProcessLookupError, OSError):
         if sys.platform == "win32":
-            # taskkill /T ends the whole tree; fire-and-forget, no shell.
+            # taskkill /T ends the whole tree; fire-and-forget here (sync path), no shell.
             subprocess.Popen(  # noqa: S603
                 ["taskkill", "/F", "/T", "/PID", str(process.pid)],  # noqa: S607
                 stdout=subprocess.DEVNULL,
