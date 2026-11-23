@@ -10,15 +10,10 @@ from santro.brain.context import build_messages, estimate_tokens, render_persona
 from santro.brain.llm import _ToolCallAccumulator
 from santro.brain.router import parse_router_reply, rules_classify
 from santro.brain.titles import clean_title, heuristic_title
-from santro.brain.tools import (
-    ToolArgsError,
-    dev_tools,
-    effective_tier,
-    needs_approval,
-    parse_arguments,
-    tool_name,
-)
 from santro.config.profiles import PROFILE_MODELS
+from santro.tools.gateway import effective_tier, needs_approval
+from santro.tools.local import dev_tools
+from santro.tools.types import ToolArgsError, parse_arguments, tool_name
 
 SETTINGS = Settings.model_validate(
     {

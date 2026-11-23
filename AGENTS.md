@@ -78,9 +78,9 @@ cd core && uv run pytest tests/tools -k <server>   # your tool servers
 ## Workflow
 
 - Branches: `codex/C<n>-<slug>`. Conventional Commits (`feat(app): …`, `fix(notes): …`).
-- **Dependencies on Claude Code:** the tool server SDK (`santro.tools.sdk`) lands in **P4** and
-  the proactive SDK (`santro.proactive.sdk`) in **P9**. Don't start C5 (tool servers) or C9
-  (watchers and brief sections) until they're on `main`.
+- **Dependencies on Claude Code:** the tool server SDK (`santro.tools.sdk`) **landed in P4**.
+  Read `docs/TOOLS.md`; C5 (tool servers) can start once P4 is on `main`. The proactive SDK
+  (`santro.proactive.sdk`) lands in **P9**; don't start C9 (watchers and brief sections) before.
 - **Fast-path tool names.** Santro's fast path (no LLM, under 300 ms) calls these exact tools. Your
   servers must expose them with these names and arguments (`santro.brain.fastpath.FAST_PATH_TOOLS`).
   All are `safe` tier except `notes.list_todos` (`read`):

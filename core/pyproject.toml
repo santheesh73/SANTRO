@@ -29,6 +29,8 @@ dependencies = [
     "watchdog==7.1.1",
     "pypdf==7.1.1",
     "python-docx==1.2.0",
+    "mcp==2.3.0",
+    "jsonschema==4.26.0",
 ]
 
 [project.optional-dependencies]
@@ -45,6 +47,7 @@ dev = [
     "websockets==17.4",
     "pyyaml==6.0.4",
     "types-pyyaml==6.0.12.20250915",
+    "types-jsonschema==4.26.0.20261006",
     "pre-commit==4.7.0",
 ]
 

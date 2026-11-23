@@ -18,12 +18,12 @@ from santro.brain.fastpath import FastPath, Intent, format_todos
 from santro.brain.graph import run_agent
 from santro.brain.llm import LLMClient, ModelRole, TextDelta
 from santro.brain.router import Decision, Router
-from santro.brain.tools import ToolExecutor, run_tool
 from santro.memory.facts import FactStore
 from santro.memory.manager import MemoryManager
 from santro.sessions.manager import SessionManager
 from santro.sessions.runs import RunContext
 from santro.tools.catalog import ToolCatalog
+from santro.tools.gateway import ToolGateway
 from santro.voice_bridge.client import VoiceBridge
 
 log = structlog.get_logger(__name__)
@@ -36,7 +36,7 @@ class SantroBrain:
         self,
         *,
         llm: LLMClient,
-        tools: ToolExecutor,
+        tools: ToolGateway,
         catalog: ToolCatalog,
         sessions: SessionManager,
         facts: FactStore,
@@ -84,13 +84,11 @@ class SantroBrain:
             await self._chitchat(ctx, built)
             return
         role: ModelRole = "cloud" if mode == "cloud" else "main"
-        enabled = {s.name for s in self.tools.specs() if self.catalog.is_enabled(s.name)}
         try:
             await run_agent(
                 ctx=ctx,
                 llm=self.llm,
                 tools=self.tools,
-                enabled=enabled,
                 messages=built,
                 role=role,
                 checkpointer=self.checkpointer,
@@ -103,7 +101,6 @@ class SantroBrain:
                 ctx=ctx,
                 llm=self.llm,
                 tools=self.tools,
-                enabled=enabled,
                 messages=built,
                 role="main",
                 checkpointer=self.checkpointer,
@@ -174,15 +171,14 @@ class SantroBrain:
         if intent.tool is None:
             await ctx.reply(intent.reply, intent=intent.name)
             return
-        spec = self.tools.spec(intent.tool)
-        if spec is None or not self.catalog.is_enabled(intent.tool):
+        if not self.tools.available(intent.tool):
             server = intent.tool.split(".", 1)[0]
             await ctx.reply(
                 f"{intent.failure} — the {server} tools aren't installed yet.",
                 intent=intent.name,
             )
             return
-        outcome = await run_tool(ctx, self.tools, intent.tool, intent.args)
+        outcome = await self.tools.run(ctx, intent.tool, intent.args)
         if outcome.ok:
             text = format_todos(outcome.content) if intent.format_result else intent.reply
         elif outcome.status in ("denied", "cancelled"):

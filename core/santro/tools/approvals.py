@@ -32,9 +32,13 @@ APP_ONLY_TIERS: frozenset[str] = frozenset({"dangerous"})
 log = structlog.get_logger(__name__)
 
 
-def can_approve(tier: str, channel: Channel) -> bool:
-    """Contract §3: dangerous → app only; write → app, voice or Telegram."""
-    if tier in APP_ONLY_TIERS:
+def can_approve(tier: str, channel: Channel, *, untrusted_origin: bool = False) -> bool:
+    """Contract §3: dangerous → app only; write → app, voice or Telegram.
+
+    Anything of untrusted origin is app-only too: after Santro has read attacker-controlled
+    text, a spoken or chat "yes" is too easy to social-engineer.
+    """
+    if tier in APP_ONLY_TIERS or untrusted_origin:
         return channel == "app"
     return channel in ("app", "voice", "telegram")
 
@@ -72,7 +76,8 @@ class ApprovalService:
             untrusted_origin=untrusted_origin or action.untrusted_origin,
             reason=reason,
             preview=preview,
-            voice_allowed=tier not in APP_ONLY_TIERS,
+            voice_allowed=tier not in APP_ONLY_TIERS
+            and not (untrusted_origin or action.untrusted_origin),
             status="pending",
             created_at=now,
             expires_at=now + timedelta(seconds=self.ttl_s if ttl_s is None else ttl_s),
@@ -108,10 +113,17 @@ class ApprovalService:
         current = await self.get(approval_id)
         if current.status != "pending":
             raise SantroError("conflict", f"Approval is already {current.status}")
-        if approve and not can_approve(current.tier, channel):
+        if approve and not can_approve(
+            current.tier, channel, untrusted_origin=current.untrusted_origin
+        ):
+            what = (
+                "Actions based on external content"
+                if current.untrusted_origin
+                else (f"{current.tier} actions")
+            )
             raise SantroError(
                 "permission",
-                f"{current.tier} actions can only be approved in the Santro app",
+                f"{what} can only be approved in the Santro app",
                 details={"tier": current.tier, "channel": channel},
             )
         status: ApprovalStatus = "approved" if approve else "denied"

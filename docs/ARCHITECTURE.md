@@ -1,6 +1,6 @@
 # Santro architecture
 
-> Status: **P3 — memory**. Sections marked *(planned)* are designed in
+> Status: **P4 — Tool Gateway & SDK**. Sections marked *(planned)* are designed in
 > `docs/KICKOFF.md` and are built in later phases.
 
 ## Big picture
@@ -23,6 +23,25 @@
 │ santro-voice (separate process)  │  mic → VAD → wake word → STT · TTS · barge-in · PTT
 └──────────────────────────────────┘
 ```
+
+## What P4 added: the Tool Gateway and SDK
+
+```
+SantroBrain ─► ToolGateway ─┬─ ToolRegistry ── MCP stdio ─► python -m santro.tools.servers.<name>_server
+                            │   (discover, supervise, health-ping, restart with backoff)
+                            └─ LocalTools (temporary dev tools; removed in P5)
+   prepare(): JSON-Schema validation → tier → TaintTracker → Action → Approval (no wait)
+   execute(): approval decision → invoke (timeout) → finish Action → <untrusted …> + taint
+```
+
+| Module | Responsibility |
+|---|---|
+| `tools.sdk` | `ToolServer`, `Tier`, `ToolError`, `ToolContext`, `testing_client()` (contract §6) over mcp 2.x `MCPServer`. Tier, `untrusted_output` and the timeout travel in each tool's `_meta.santro`; `ToolError` travels as `[code] message`. |
+| `tools.registry` | Discovers `servers/*_server.py`, one supervisor per server (owner-task MCP session, 30 s pings, restart on crash with 1 → 60 s backoff), publishes tools to the catalog, validates arguments with jsonschema, maps errors. |
+| `tools.gateway` | The single path to side effects: tier resolution, taint escalation, audited actions, approvals, timeouts, untrusted-output delimiting, per-tool toggles. Two-phase (`prepare`/`execute`) for the graph; `run()` for the fast path. |
+| `tools.trust` | `TaintTracker` (argument-level derivation + a side-effect rule), `untrusted_block()`. Serialisable into graph checkpoints. |
+| `tools.types` / `tools.local` | `ToolSpec`, `ToolExecutor`, `ToolResult` (moved out of `brain`); in-process dev tools. |
+| `tools.examples.bookmarks_server` | The worked example from `docs/TOOLS.md` (not discovered). |
 
 ## What P3 added: memory
 
@@ -222,3 +241,8 @@ writer in the background → `run.finished` exactly once (`try/finally`).
 | D48 | **No tokenizer downloads.** tiktoken's `read_file` is hooked before LiteLLM loads: `cl100k_base` is served from a copy shipped in `santro/brain/tokenizers` (verified by SHA-256), and every other tokenizer URL is refused. | Windows CI showed LiteLLM fetching `cl100k_base` from `openaipublic.blob.core.windows.net` on every Ollama call (its Windows wheel doesn't bundle the file). That breaks the "nothing leaves the PC" rule. |
 | D49 | Loopback always bypasses proxies. Registry/system proxies are copied into `HTTP(S)_PROXY` (so cloud calls keep working) and `localhost,127.0.0.1,::1` are added to `NO_PROXY`. | httpx (used by LiteLLM) honours system proxies, and a corporate proxy must never sit between Santro and the local Ollama. |
 | D50 | The LiteLLM warm-up thread also pre-imports the Ollama provider, the HTTP handler and the tokenizer (about 4–7 s, off the event loop at startup). | Otherwise the user's first message pays for it, and on slow Windows machines the router misses its 1.5 s budget (it then falls back to agent, which is correct but slower). |
+| D51 | Tool metadata (tier, `untrusted_output`, `timeout_s`) travels in MCP `_meta.santro`. A tool without it is treated as `dangerous`. | One source of truth (the server's decorator); fail closed for unknown servers. |
+| D52 | `ToolError` crosses MCP as `[code] message` inside the error text; any other server exception surfaces as `internal` without its text (mcp hides crash details). | Contract §6 codes survive the protocol, and stack traces never reach the model. |
+| D53 | **Supersedes D34.** Taint is tracked per run (`TaintTracker`, kept in graph state). After untrusted output, a call is `untrusted_origin` if its arguments derive from that text (substring of 4+ characters, or 60%+ shared words over 3+ words), **or** if it has side effects (`write`/`dangerous`). Untrusted-origin calls are at least `write`, and their approvals are **app-only** (`voice_allowed=false`; voice and Telegram are refused). | Satisfies contract §3 without approval fatigue: "search the web, then read my notes" stays smooth, while anything an injected page could steer needs a deliberate tap in the app. |
+| D54 | The registry starts servers in the background (the core doesn't wait). A failed call that hits a broken connection tears it down immediately; 30 s pings catch silent deaths. | Fast startup; crash recovery without waiting for the next health tick. |
+| D55 | The tool types and execution policy moved from `brain/tools.py` to `tools/` (`types`, `local`, `gateway`). The brain only knows `ToolGateway`. | Layering: the gateway owns policy (kickoff §3 step 5); the brain only decides what to call. |
