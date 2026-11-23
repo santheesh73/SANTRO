@@ -1,0 +1,13 @@
+[package]
+name = "santro-desktop"
+version = "0.1.0"
+description = "Desktop client for Santro Core"
+edition = "2021"
+rust-version = "1.90"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+dirs = "6"
+tauri = { version = "2", features = [] }
