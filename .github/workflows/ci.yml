@@ -22,16 +22,16 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.0
         with:
           enable-cache: true
-      - run: uv sync --locked --extra voice
+      - run: uv sync --locked --extra voice --extra wakeword
       - name: ruff
         run: |
-          uv run --extra voice ruff check .
-          uv run --extra voice ruff format --check .
+          uv run --extra voice --extra wakeword ruff check .
+          uv run --extra voice --extra wakeword ruff format --check .
       - name: mypy (strict)
         working-directory: core
-        run: uv run --extra voice mypy santro voice ../scripts
+        run: uv run --extra voice --extra wakeword mypy santro voice ../scripts ../models/wakeword
       - name: contract drift
-        run: uv run --extra voice python scripts/check_contract.py
+        run: uv run --extra voice --extra wakeword python scripts/check_contract.py
 
   tests:
     name: pytest (${{ matrix.os }})
@@ -46,16 +46,40 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.0
         with:
           enable-cache: true
-      - run: uv sync --locked --extra voice
+      - run: uv sync --locked --extra voice --extra wakeword
       - name: proxy diagnostics
-        run: uv run --extra voice python -c "import urllib.request; print(urllib.request.getproxies())"
+        run: uv run --extra voice --extra wakeword python -c "import urllib.request; print(urllib.request.getproxies())"
       - name: chromium (browser tool server tests)
-        run: uv run --extra voice playwright install ${{ runner.os == 'Linux' && '--with-deps' || '' }} chromium
+        run: uv run --extra voice --extra wakeword playwright install ${{ runner.os == 'Linux' && '--with-deps' || '' }} chromium
       - name: voice test models (wake word + whisper tiny.en)
-        run: uv run --extra voice python -m voice setup --only stt,wakeword --stt-model tiny.en --model-dir ~/.santro-voice-test-models
+        run: uv run --extra voice --extra wakeword python -m voice setup --only stt,wakeword --stt-model tiny.en --model-dir ~/.santro-voice-test-models
       - name: pytest
         working-directory: core
         env:
           SANTRO_VOICE_TEST_MODELS: ~/.santro-voice-test-models
           SANTRO_REQUIRE_VOICE_MODELS: "1"
-        run: uv run --extra voice pytest --cov --cov-report=term-missing:skip-covered
+        run: uv run --extra voice --extra wakeword pytest --cov --cov-report=term-missing:skip-covered
+
+  wakeword:
+    name: wake-word training smoke (--smoke)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          enable-cache: true
+      - run: uv sync --locked --extra voice --extra wakeword
+      - name: train hey_santro end to end (tiny config, real Piper voice)
+        run: >-
+          uv run --extra voice --extra wakeword python models/wakeword/train_hey_santro.py --smoke
+          --model-dir ${{ runner.temp }}/voice-models
+          --output ${{ runner.temp }}/wakeword/hey_santro.onnx
+          --report ${{ runner.temp }}/wakeword/report.json
+      - name: the trained model loads in the live detector
+        run: >-
+          uv run --extra voice --extra wakeword python -c "from pathlib import Path;
+          from voice.wakeword import resolve_models, WakeWordDetector;
+          d = WakeWordDetector(resolve_models(Path(r'${{ runner.temp }}/voice-models'),
+          Path(r'${{ runner.temp }}/wakeword'), 'hey_santro'));
+          assert not d.files.fallback; print('loaded', d.files.model)"

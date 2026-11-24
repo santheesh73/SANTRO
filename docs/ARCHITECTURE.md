@@ -1,6 +1,6 @@
 # Santro architecture
 
-> Status: **P7 — Voice process**. Sections marked *(planned)* are designed in
+> Status: **P8 — Wake word training**. Sections marked *(planned)* are designed in
 > `docs/KICKOFF.md` and are built in later phases.
 
 ## Big picture
@@ -23,6 +23,20 @@
 │ santro-voice (separate process)  │  mic → VAD → wake word → STT · TTS · barge-in · PTT
 └──────────────────────────────────┘
 ```
+
+## What P8 added: wake-word training
+
+```
+Piper (≈1,000 speakers, speeds) ─► phrases ─┐                     ┌─► MLP (numpy, Adam)
+near misses · cut-off positives · speech ───┼─► augment ─► openWakeWord ─┤   + hard-negative mining
+conversation crops · noise · your audio ────┘   (gain, reverb,  features  └─► ONNX ─► streamed eval
+                                                  noise, timing)  (16 × 96)        ─► hey_santro.onnx
+```
+
+`models/wakeword/train_hey_santro.py` (CLI) runs `voice.training.pipeline`. The trained model
+is evaluated by the **live** detector (`voice.wakeword.WakeWordDetector`), streamed in 80 ms
+chunks, and installed only if recall and false wakes per hour meet the limits. Guide:
+`models/wakeword/README.md`.
 
 ## What P7 added: voice
 
@@ -338,3 +352,7 @@ writer in the background → `run.finished` exactly once (`try/finally`).
 | D82 | Before spawning the voice process the core checks the model files on disk (no faster-whisper import) and answers 503 at once if any are missing; "models missing" is re-checked on every start, so running `setup` needs no restart. Every failed launch kills the process and closes ZeroMQ with `destroy(linger=0)`. | Found on Windows CI: importing faster-whisper just to check took long enough to time out the request, and a context left open then hung at garbage collection. |
 | D83 | The core never ties the voice link to its event loop: it starts the process with plain `subprocess.Popen` (driven from worker threads) and talks ZeroMQ with plain sockets in threads (a single-thread executor for REQ, a daemon reader thread for SUB), closed explicitly with `destroy(linger=0)`. The voice process runs its own selector loop for `zmq.asyncio` and watches stdin from a daemon thread; the Whisper model is freed explicitly on shutdown. | Found on Windows CI: `zmq.asyncio` needs tornado on the Proactor loop, asyncio can't spawn subprocesses on a selector loop, a context left to garbage collection hangs, and CTranslate2's OpenMP threads deadlock interpreter exit. Threads work the same on every OS and loop. |
 | D84 | Finishing actions is serialised by one lock in `ActionLog`, held from the lookup through the update to publishing `tool.finished` (`cancel_running` holds it across all its actions). So an action finishes exactly once, and when a run's cleanup returns, every `tool.finished` is already out, even when the kill switch is cancelling the same actions. | Found on CI: both paths read "running" in separate DB sessions, so `tool.finished` was emitted twice or after `run.finished`, breaking the §5 ordering guarantee. |
+| D85 | The wake-word classifier is a small MLP (1536 → 128 → 128 → 1) trained **in numpy** and exported with the `onnx` package (`wakeword` extra), instead of openWakeWord's torch training stack. Features come from the same `FeaturePipeline` class the live detector uses. | No torch/tensorflow (gigabytes) for a model with ~200k weights; training takes minutes on a CPU, and train/serve features cannot drift apart. |
+| D86 | Training data is synthesized with Piper's multi-speaker voices (LibriTTS-R, VCTK, L2-ARCTIC with Indian and other accents, plus UK/US singles) at random speeds and noise settings. Negatives: near misses, cut-off positives ("hey san…"), sentences, conversation crops, noise. All of it is augmented in numpy (gain, synthetic room reverb, noise at 3–25 dB SNR, end-aligned placement). | openWakeWord's recipe, adapted to tools already in the voice extra; the user's own recordings and real background audio plug in through `--positives-dir` / `--negatives-dir`. |
+| D87 | Every model is evaluated **streamed through the live detector** (recall on held-out phrases, false wakes per hour on `--eval-minutes` of audio), after one round of hard-negative mining on fresh conversation. It is installed only if recall ≥ 0.7 and false wakes ≤ 1/hour; the previous model is kept as `.previous.onnx`. | Clip-level validation hides the errors that matter: on the small fixture-based test set, a model with 0% clip-level false accepts still woke ~500 times per hour on continuous speech; conversation crops and mining brought that to ~120–150 (toy data with only two source recordings; real numbers come from the full run). |
+| D88 | CI runs `train_hey_santro.py --smoke` on Ubuntu with one real Piper voice (download, synthesis, features, training, mining, export, streaming test) and checks that the live detector loads the result. The unit tests replace Piper with a synthesizer that replays the WAV fixtures. | The kickoff's P8 "done when"; the full run (≈40 min) and its quality check belong on the user's PC. |

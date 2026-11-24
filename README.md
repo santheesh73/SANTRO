@@ -53,7 +53,8 @@ uv run playwright install chromium
 ```
 
 Voice is optional too: `uv sync --extra voice`, then `uv run python -m voice setup` (models,
-once). Say "hey jarvis" until the custom wake word is trained; see `docs/VOICE.md`.
+once). Say "hey jarvis" until you train "hey santro" (`models/wakeword/README.md`, ~40 min on a
+desktop CPU); see `docs/VOICE.md`.
 
 GitHub and Gmail/Calendar are optional. Connect them once (credentials go to the OS keyring);
 `docs/INTEGRATIONS.md` has the setup steps and a manual check:

@@ -47,6 +47,10 @@ voice = [
     "kokoro-onnx==0.6.1",
     "piper-tts==1.8.0",
 ]
+# Training a custom wake word (models/wakeword/train_hey_santro.py); used with the voice extra.
+wakeword = [
+    "onnx==1.23.2",
+]
 dev = [
     "pytest==9.2.0",
     "pytest-asyncio==1.5.0",
@@ -89,7 +93,7 @@ ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
 # Untyped voice engines (the voice extra); our wrappers type their boundaries.
-module = ["onnxruntime.*", "faster_whisper.*", "sounddevice.*", "kokoro_onnx.*", "piper.*"]
+module = ["onnxruntime.*", "faster_whisper.*", "sounddevice.*", "kokoro_onnx.*", "piper.*", "av.*"]
 ignore_missing_imports = true
 
 [tool.pydantic-mypy]
