@@ -118,6 +118,8 @@ class VoiceBridge:
         self._command = command
         unavailable = reason or (None if paths is not None else "Voice isn't configured")
         unavailable = unavailable or voice_extra_missing()
+        # Permanent (no voice extra) vs. re-checked on every start (models, process errors).
+        self._blocked = unavailable
         self._status = VoiceStatus(
             running=False, state="disabled", available=unavailable is None, reason=unavailable
         )
@@ -152,7 +154,7 @@ class VoiceBridge:
         settings = self._settings
         if (
             autostart
-            and self._status.available
+            and self._blocked is None
             and settings is not None
             and settings().voice.enabled
         ):
@@ -181,8 +183,8 @@ class VoiceBridge:
         return self._status
 
     def _require_available(self) -> None:
-        if not self._status.available:
-            raise SantroError("unavailable", self._status.reason or "Voice is unavailable")
+        if self._blocked is not None:
+            raise SantroError("unavailable", self._blocked)
 
     def _require_running(self) -> None:
         self._require_available()
@@ -214,11 +216,41 @@ class VoiceBridge:
         async with self._starting:
             self._wanted = True
             if self._process is None or self._process.returncode is not None:
+                await self._check_models()
                 await self._launch()
             reply = await self._command_reply("start")
-            return self._set(running=True, state=reply.get("state") or "idle")
+            self._restarts = 0
+            return self._set(
+                running=True, available=True, reason=None, state=reply.get("state") or "idle"
+            )
+
+    async def _check_models(self) -> None:
+        """Refuse fast (no process spawned) when the real engines' models aren't downloaded."""
+        if self._command is not None:  # custom command, e.g. --fake engines: no models needed
+            return
+        from santro.voice_bridge.config import voice_config
+        from voice.models import missing
+
+        assert self._paths is not None and self._settings is not None
+        absent = await asyncio.to_thread(missing, voice_config(self._settings(), self._paths))
+        if absent:
+            reason = (
+                "Voice models missing: " + ", ".join(absent) + ". "
+                "Run `uv run python -m voice setup`."
+            )
+            self._wanted = False
+            self._set(available=False, reason=reason)
+            raise SantroError("unavailable", reason)
 
     async def _launch(self) -> None:
+        try:
+            await self._spawn_process()
+        except BaseException:
+            # Never leave a half-started process or open ZeroMQ sockets behind.
+            await self._terminate()
+            raise
+
+    async def _spawn_process(self) -> None:
         import zmq
         import zmq.asyncio
 
@@ -245,6 +277,7 @@ class VoiceBridge:
         except (TimeoutError, ValueError) as exc:
             with contextlib.suppress(ProcessLookupError):
                 process.kill()
+            await process.wait()
             raise SantroError("unavailable", "The voice process didn't start") from exc
         if not handshake.ok:
             await process.wait()
@@ -312,11 +345,8 @@ class VoiceBridge:
         self._close_sockets()
 
     def _close_sockets(self) -> None:
-        for socket in (self._req, self._sub):
-            if socket is not None:
-                socket.close()
         if self._ctx is not None:
-            self._ctx.term()
+            self._ctx.destroy(linger=0)  # closes every socket, then terminates: never blocks
         self._ctx = self._req = self._sub = None
 
     # ----------------------------------------------------------------- commands
@@ -600,7 +630,7 @@ class VoiceBridge:
             await self.say(prompt)
 
     async def _on_settings(self, settings: Settings) -> None:
-        if not self._status.available:
+        if self._blocked is not None:
             return
         if settings.voice.enabled and not self._status.running:
             await self.start()

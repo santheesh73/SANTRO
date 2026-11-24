@@ -16,6 +16,7 @@ import httpx
 import pytest
 from pydantic import BaseModel, ConfigDict
 
+from santro.api.errors import SantroError
 from santro.api.schemas import Settings
 from santro.app import CoreOptions, create_app
 from santro.brain.fake_llm import FakeLLM, FakeTurn
@@ -232,3 +233,32 @@ def test_unavailable_without_the_extra(monkeypatch: pytest.MonkeyPatch, tmp_path
     status = bridge.status
     assert (status.available, status.running, status.state) == (False, False, "disabled")
     assert status.reason and "--extra voice" in status.reason
+
+
+async def test_models_are_checked_before_spawning(
+    open_core: Callable[..., Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import time
+
+    import voice.models
+
+    async with open_core(FakeLLM(), None) as api:  # the real command, no models in SANTRO_HOME
+        started = time.monotonic()
+        response = await api.post("/voice/start")
+        assert response.status_code == 503 and time.monotonic() - started < 5, "no process"
+        message = response.json()["error"]["message"]
+        assert "Voice models missing" in message and "whisper-base" in message
+        bridge = api.server.app.state.services.voice
+        assert bridge._process is None and bridge.status.available is False
+
+        # After `python -m voice setup` the next start tries again (no restart of Santro).
+        monkeypatch.setattr(voice.models, "missing", lambda _config: [])
+        launched: list[bool] = []
+
+        async def fake_launch() -> None:
+            launched.append(True)
+            raise SantroError("unavailable", "engines failed to load")
+
+        monkeypatch.setattr(bridge, "_launch", fake_launch)
+        again = await api.post("/voice/start")
+        assert again.status_code == 503 and launched == [True]
