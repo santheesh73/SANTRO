@@ -132,6 +132,12 @@ LLM tool call ─► validate args (JSON Schema) ─► resolve tier ─► tain
 | `browser.click` / `browser.fill` | safe | | By visible text, label, placeholder or CSS selector. |
 | `browser.submit` | write | | Sends data to the website. |
 | `browser.screenshot` | read | | Saved under `~/.santro/browser/screenshots`. |
+| `github.repos` / `github.ci_status` | read | | Your repositories; latest Actions runs. |
+| `github.issues` / `github.pulls` / `github.ci_logs` | read | ✓ | Issues, PRs, failed-job log tails. |
+| `github.comment` / `github.create_issue` | write | | Posts as you. |
+| `google.search_email` / `google.read_email` / `google.list_events` | read | ✓ | Gmail and Calendar. |
+| `google.draft_email` | safe | | Saved in Drafts, nothing sent. |
+| `google.send_email` / `google.create_event` | write | | Reaches other people. |
 
 Everything the `fs` and `shell` servers touch must be inside `[fs] allowed_roots`:
 
@@ -143,6 +149,8 @@ allowed_roots = ["~/Documents", "~/Desktop", "~/Downloads"]
 allowlist = ["git", "python", "uv", "node", "npm", "pnpm"]
 ```
 
-The browser needs Chromium once: `uv run playwright install chromium` (or set
+GitHub and Google need `santro auth github` / `santro auth google` first; see
+`docs/INTEGRATIONS.md`. Tokens are read from the keyring with `santro.config.secrets`, never from
+settings. The browser needs Chromium once: `uv run playwright install chromium` (or set
 `SANTRO_BROWSER_EXECUTABLE` to an installed Chrome). Its cookies and logins persist in
 `~/.santro/browser/profile`.

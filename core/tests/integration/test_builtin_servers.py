@@ -1,4 +1,4 @@
-"""P5 acceptance: the built-in fs/shell/browser servers run under a real core.
+"""P5/P6 acceptance: the built-in tool servers run under a real core.
 
 They are discovered and listed in ``/tools`` with the right tiers. A ``dangerous`` ``fs.delete``
 waits for approval and then moves the file to the trash, and reads run without asking.
@@ -19,7 +19,7 @@ from santro.app import CoreOptions, create_app
 from santro.brain.fake_llm import FakeLLM, FakeTurn
 from tests.contract.harness import ContractClient, assert_run_ordering, serve
 
-BUILTIN = ("fs", "shell", "browser")
+BUILTIN = ("fs", "shell", "browser", "github", "google")
 
 EXPECTED_TIERS = {
     "fs.search": ("read", False),
@@ -36,6 +36,19 @@ EXPECTED_TIERS = {
     "browser.fill": ("safe", False),
     "browser.submit": ("write", False),
     "browser.screenshot": ("read", False),
+    "github.repos": ("read", False),
+    "github.issues": ("read", True),
+    "github.pulls": ("read", True),
+    "github.ci_status": ("read", False),
+    "github.ci_logs": ("read", True),
+    "github.comment": ("write", False),
+    "github.create_issue": ("write", False),
+    "google.search_email": ("read", True),
+    "google.read_email": ("read", True),
+    "google.draft_email": ("safe", False),
+    "google.send_email": ("write", False),
+    "google.list_events": ("read", True),
+    "google.create_event": ("write", False),
 }
 
 

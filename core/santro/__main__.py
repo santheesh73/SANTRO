@@ -9,6 +9,7 @@ import argparse
 import asyncio
 import sys
 from collections.abc import Sequence
+from pathlib import Path
 
 from santro import __version__
 from santro.api.schemas import CONTRACT_VERSION
@@ -88,7 +89,36 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--port", type=int, default=DEFAULT_PORT, help=argparse.SUPPRESS)
     sub.add_parser("init", help="create SANTRO_HOME, config, auth token and database")
     sub.add_parser("paths", help="print the files and folders Santro uses")
+    auth = sub.add_parser("auth", help="connect GitHub or Google (secrets go to the OS keyring)")
+    auth_sub = auth.add_subparsers(dest="auth_command", required=True)
+    gh = auth_sub.add_parser("github", help="store a GitHub personal access token")
+    gh.add_argument(
+        "--token-stdin", action="store_true", help="read the token from stdin instead of a prompt"
+    )
+    google = auth_sub.add_parser("google", help="sign in to Google (Gmail + Calendar)")
+    google.add_argument(
+        "--client-secrets",
+        type=Path,
+        help="the Desktop-app OAuth client JSON from Google Cloud Console (first time only)",
+    )
+    auth_sub.add_parser("status", help="check the stored connections (read-only calls)")
+    out = auth_sub.add_parser("logout", help="remove a connection from the keyring")
+    out.add_argument("service", choices=["github", "google"])
     return parser
+
+
+def _auth(args: argparse.Namespace) -> int:
+    from santro.tools.integrations import auth
+
+    io = auth.AuthIO()
+    if args.auth_command == "github":
+        token = sys.stdin.readline() if args.token_stdin else None
+        return asyncio.run(auth.github_login(io, token))
+    if args.auth_command == "google":
+        return asyncio.run(auth.google_login(io, args.client_secrets))
+    if args.auth_command == "status":
+        return asyncio.run(auth.status(io))
+    return asyncio.run(auth.logout(io, args.service))
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -98,6 +128,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return asyncio.run(_init(env))
     if args.command == "paths":
         return _paths(env)
+    if args.command == "auth":
+        return _auth(args)
     return _serve(getattr(args, "port", DEFAULT_PORT))
 
 
