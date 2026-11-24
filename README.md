@@ -5,7 +5,7 @@ works offline by default, and has no telemetry.
 
 | Part | What it is | Status |
 |---|---|---|
-| **Santro Core** (`core/`) | Python daemon on `127.0.0.1:7777`: brain, memory, tools, voice, proactive engine | P3 — memory |
+| **Santro Core** (`core/`) | Python daemon on `127.0.0.1:7777`: brain, memory, tools, voice, proactive engine | P9 — proactive engine |
 | **Santro App** (`app/`) | Tauri desktop app | built in parallel |
 | **Contract** (`contracts/`) | The single interface between the two | v1.0.0 |
 
@@ -65,6 +65,10 @@ uv run santro auth google --client-secrets client_secret.json
 uv run santro auth status
 ```
 
+Once connected, the watchers in `settings.toml` (`[watchers.github_ci] repos`,
+`[watchers.email_vip] senders`, `[watchers.calendar]`) notify you, and the morning and evening
+briefs run at `[briefs] morning_time` / `evening_time`; see `docs/PROACTIVE.md`.
+
 Without Ollama, fast-path commands ("open vs code", "what's the time") still work, other messages
 fail with `unavailable`, and `/health` reports `degraded`. To try everything offline with a
 scripted model, run `SANTRO_LLM_PROVIDER=fake uv run santro`.
@@ -93,6 +97,7 @@ uv run python scripts/check_contract.py
 - `docs/TOOLS.md`: writing tool servers, and the built-in tools.
 - `docs/INTEGRATIONS.md`: connecting GitHub and Google, with a manual check.
 - `docs/VOICE.md`: the voice process, setup, tuning and a manual test with latency logging.
+- `docs/PROACTIVE.md`: watchers, briefs, notification routing, and writing plug-ins.
 - `docs/KICKOFF.md`: the full project brief.
 - `CLAUDE.md` / `AGENTS.md`: rules for the two coding agents.
 
