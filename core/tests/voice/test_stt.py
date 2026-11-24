@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -14,11 +15,13 @@ TEST_MODEL = "tiny.en"
 
 
 @pytest.fixture(scope="module")
-def stt(whisper_models: Path) -> WhisperSTT:
+def stt(whisper_models: Path) -> Iterator[WhisperSTT]:
     try:
-        return WhisperSTT(TEST_MODEL, model_dir=whisper_models, device="cpu", compute_type="int8")
+        model = WhisperSTT(TEST_MODEL, model_dir=whisper_models, device="cpu", compute_type="int8")
     except Exception as exc:  # model folder present but not this size
         pytest.skip(f"{TEST_MODEL} not available: {exc}")
+    yield model
+    model.close()  # never leave CTranslate2 to interpreter shutdown (hangs on Windows)
 
 
 def test_transcribes_the_command(stt: WhisperSTT) -> None:

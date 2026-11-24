@@ -16,6 +16,7 @@ import json
 import logging
 import os
 import sys
+import threading
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -50,11 +51,19 @@ def _handshake(handshake: Handshake) -> None:
     sys.stdout.flush()
 
 
-async def _watch_parent(stop: asyncio.Event) -> None:
-    """Exit when the core dies (stdin closes), so no orphan keeps the microphone open."""
-    loop = asyncio.get_running_loop()
-    await loop.run_in_executor(None, sys.stdin.read)
-    stop.set()
+def _watch_parent(loop: asyncio.AbstractEventLoop, stop: asyncio.Event) -> None:
+    """Exit when the core dies (stdin closes), so no orphan keeps the microphone open.
+
+    A daemon thread (not the loop's executor): ``asyncio.run`` must not wait for it on exit.
+    """
+
+    def read() -> None:
+        with contextlib.suppress(OSError, ValueError):
+            sys.stdin.read()
+        with contextlib.suppress(RuntimeError):  # loop already closed
+            loop.call_soon_threadsafe(stop.set)
+
+    threading.Thread(target=read, name="parent-watch", daemon=True).start()
 
 
 async def _run(args: argparse.Namespace) -> int:
@@ -85,13 +94,12 @@ async def _run(args: argparse.Namespace) -> int:
     _handshake(server.handshake)
     stop = asyncio.Event()
     serving = asyncio.ensure_future(server.serve())
-    watcher = asyncio.ensure_future(_watch_parent(stop))
+    _watch_parent(asyncio.get_running_loop(), stop)
     stopped = asyncio.ensure_future(stop.wait())
     await asyncio.wait({serving, stopped}, return_when=asyncio.FIRST_COMPLETED)
     if not serving.done():
         serving.cancel()
         await asyncio.gather(serving, return_exceptions=True)
-    watcher.cancel()
     stopped.cancel()
     return 0
 
@@ -171,7 +179,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(json.dumps(list_devices(), indent=2))
         return 0
     _configure_logging(args.log_file)
-    return asyncio.run(_run(args))
+    # ZeroMQ's asyncio integration needs a selector loop (Windows defaults to Proactor), and the
+    # voice process never spawns subprocesses itself.
+    return asyncio.run(_run(args), loop_factory=asyncio.SelectorEventLoop)
 
 
 if __name__ == "__main__":

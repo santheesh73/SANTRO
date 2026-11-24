@@ -468,5 +468,7 @@ class VoicePipeline:
             task.cancel()
         if self._speaker is not None:
             self._speaker.cancel()
-        self._stt_pool.shutdown(wait=False, cancel_futures=True)
+        # Wait (off the loop) for a running transcription before freeing the model.
+        await asyncio.to_thread(self._stt_pool.shutdown, True, cancel_futures=True)
         self._tts_pool.shutdown(wait=False, cancel_futures=True)
+        self.engines.stt.close()

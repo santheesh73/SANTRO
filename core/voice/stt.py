@@ -17,6 +17,8 @@ log = structlog.get_logger(__name__)
 class Transcriber(Protocol):
     def transcribe(self, audio: Float32, *, partial: bool = False) -> str: ...
 
+    def close(self) -> None: ...
+
 
 def whisper_root(model_dir: Path) -> Path:
     return model_dir / "whisper"
@@ -55,7 +57,17 @@ class WhisperSTT:
             )
         log.info("stt.loaded", model=model, ms=round((time.perf_counter() - started) * 1000))
 
+    def close(self) -> None:
+        """Free the CTranslate2 model now. Left to interpreter shutdown, its OpenMP threads can
+        deadlock the exit on Windows."""
+        import gc
+
+        self._model = None
+        gc.collect()
+
     def transcribe(self, audio: Float32, *, partial: bool = False) -> str:
+        if self._model is None:
+            raise RuntimeError("the speech-to-text model was closed")
         segments, _info = self._model.transcribe(
             audio,
             language=self.language,
@@ -75,6 +87,9 @@ class FakeSTT:
         self.finals = list(finals or [])
         self.partial = partial
         self.calls: list[tuple[int, bool]] = []
+
+    def close(self) -> None:
+        self.finals.clear()
 
     def transcribe(self, audio: Float32, *, partial: bool = False) -> str:
         self.calls.append((len(audio), partial))
