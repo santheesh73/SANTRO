@@ -56,6 +56,11 @@ class SantroPaths:
         return self.home / "wakeword"
 
     @property
+    def voice_models(self) -> Path:
+        """Speech models fetched by ``python -m voice setup`` (whisper, wake word, TTS)."""
+        return self.home / "models" / "voice"
+
+    @property
     def logs(self) -> Path:
         return self.home / "logs"
 

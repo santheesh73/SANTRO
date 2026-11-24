@@ -22,16 +22,16 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.0
         with:
           enable-cache: true
-      - run: uv sync --locked
+      - run: uv sync --locked --extra voice
       - name: ruff
         run: |
-          uv run ruff check .
-          uv run ruff format --check .
+          uv run --extra voice ruff check .
+          uv run --extra voice ruff format --check .
       - name: mypy (strict)
         working-directory: core
-        run: uv run mypy santro ../scripts
+        run: uv run --extra voice mypy santro voice ../scripts
       - name: contract drift
-        run: uv run python scripts/check_contract.py
+        run: uv run --extra voice python scripts/check_contract.py
 
   tests:
     name: pytest (${{ matrix.os }})
@@ -46,11 +46,16 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.0
         with:
           enable-cache: true
-      - run: uv sync --locked
+      - run: uv sync --locked --extra voice
       - name: proxy diagnostics
-        run: uv run python -c "import urllib.request; print(urllib.request.getproxies())"
+        run: uv run --extra voice python -c "import urllib.request; print(urllib.request.getproxies())"
       - name: chromium (browser tool server tests)
-        run: uv run playwright install ${{ runner.os == 'Linux' && '--with-deps' || '' }} chromium
+        run: uv run --extra voice playwright install ${{ runner.os == 'Linux' && '--with-deps' || '' }} chromium
+      - name: voice test models (wake word + whisper tiny.en)
+        run: uv run --extra voice python -m voice setup --only stt,wakeword --stt-model tiny.en --model-dir ~/.santro-voice-test-models
       - name: pytest
         working-directory: core
-        run: uv run pytest --cov --cov-report=term-missing:skip-covered
+        env:
+          SANTRO_VOICE_TEST_MODELS: ~/.santro-voice-test-models
+          SANTRO_REQUIRE_VOICE_MODELS: "1"
+        run: uv run --extra voice pytest --cov --cov-report=term-missing:skip-covered

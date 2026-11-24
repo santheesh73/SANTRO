@@ -4,6 +4,12 @@ All changes to the Santro contract (`CONTRACT.md`, `openapi.yaml`, `events.schem
 Versioning is semver: **patch** = docs only, **minor** = additive, **major** = breaking.
 Every entry names the accepted `REQ-…` (if any) and the files touched.
 
+## 1.1.0 — 2026-11-24
+
+- REQ-001 (additive): `Settings.voice.input_device` and `output_device`; `GET /voice/devices`
+  returning `VoiceDevices` (`AudioDevice[]` inputs and outputs). `SANTRO_HOME/models/voice/` listed.
+  Files: `CONTRACT.md`, `openapi.yaml`, `santro.api.schemas`, `scripts/mock_server.py`.
+
 ## 1.0.0 — 2026-11-22
 
 - Initial contract: transport & auth (§1), conventions (§2), data models (§3), REST endpoints (§4),

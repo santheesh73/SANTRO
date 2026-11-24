@@ -35,6 +35,8 @@ wakeword = "hey_santro"
 sensitivity = 0.5                  # 0..1, higher = triggers more easily
 barge_in = true                    # talk over Santro to interrupt it
 ptt_only = false                   # true = push-to-talk only, no wake word
+# input_device = "USB Microphone, Windows WASAPI"   # ids from `python -m voice devices`
+# output_device = "Speakers, Windows WASAPI"        # unset = system default
 
 [quiet_hours]                      # no spoken notifications in this window (high priority excepted)
 enabled = true

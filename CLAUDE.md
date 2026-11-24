@@ -39,8 +39,9 @@ only a stub headed `# OWNER: Codex — stub` and list it in the phase report.
 ## Before every commit
 
 ```bash
+uv sync --extra voice   # once; the voice tests and mypy need it
 uv run ruff check . && uv run ruff format --check .
-cd core && uv run mypy santro ../scripts && uv run pytest
+cd core && uv run mypy santro voice ../scripts && uv run pytest
 uv run python scripts/check_contract.py
 ```
 

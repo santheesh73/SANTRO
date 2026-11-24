@@ -12,6 +12,7 @@ import httpx
 import pytest
 
 from santro.api.errors import SantroError
+from santro.api.schemas import CONTRACT_VERSION
 from santro.app import CoreOptions, create_app
 from santro.sessions.runs import RunContext, UnavailableBrain
 from santro.tools.approvals import can_approve
@@ -97,7 +98,9 @@ async def test_without_ollama(core: Callable[..., Any], monkeypatch: pytest.Monk
     async with core() as api:
         health = (await api.get("/health")).json()
         assert health["status"] == "degraded" and health["models_loaded"] == []
-        assert health["voice"]["available"] is False and health["voice"]["reason"]
+        voice = health["voice"]
+        assert voice["running"] is False
+        assert voice["available"] or voice["reason"], "without the voice extra it must say why"
         session = await api.new_session()
         async with api.events() as stream:
             fast = await api.send(session["id"], "what's the time")
@@ -113,6 +116,7 @@ async def test_without_ollama(core: Callable[..., Any], monkeypatch: pytest.Monk
         assert error["code"] == "unavailable" and "127.0.0.1:9" in error["message"]
         brief = await api.post("/briefs/evening/run")
         assert brief.status_code == 202
+        # No voice extra, or no models in this fresh SANTRO_HOME: either way, unavailable.
         assert (await api.post("/voice/start")).json()["error"]["code"] == "unavailable"
 
 
@@ -384,4 +388,4 @@ async def test_unhandled_error_is_a_json_500(core: Callable[..., Any]) -> None:
         assert response.json() == {
             "error": {"code": "internal", "message": "Internal server error"}
         }
-        assert response.headers["x-santro-contract"] == "1.0.0"
+        assert response.headers["x-santro-contract"] == CONTRACT_VERSION

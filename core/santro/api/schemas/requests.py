@@ -120,6 +120,8 @@ class VoiceSettingsPatch(ContractModel):
     sensitivity: float | None = Field(default=None, ge=0, le=1)
     barge_in: bool | None = None
     ptt_only: bool | None = None
+    input_device: str | None = None
+    output_device: str | None = None
 
 
 class QuietHoursSettingsPatch(ContractModel):

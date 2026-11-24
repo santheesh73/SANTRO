@@ -83,6 +83,10 @@ cd core && uv run pytest tests/tools -k <server>   # your tool servers
   `fs`, `shell` and `browser` servers (P5, `core/santro/tools/servers/`) are working references;
   reuse `santro.tools.sandbox` for path containment instead of writing your own. The proactive SDK
   (`santro.proactive.sdk`) lands in **P9**; don't start C9 (watchers and brief sections) before.
+- **Contract 1.1.0 (voice devices).** Settings now has `voice.input_device` / `output_device`
+  (`string | null`), and `GET /voice/devices` returns `{input, output}` lists of
+  `{id, name, default}` (503 without the voice extra). Show them in Settings → Voice and save the
+  chosen `id` as-is. `docs/VOICE.md` explains states, push-to-talk and barge-in for the orb UI.
 - **Fast-path tool names.** Santro's fast path (no LLM, under 300 ms) calls these exact tools. Your
   servers must expose them with these names and arguments (`santro.brain.fastpath.FAST_PATH_TOOLS`).
   All are `safe` tier except `notes.list_todos` (`read`):

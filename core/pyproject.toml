@@ -35,8 +35,18 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Filled in P7 (sounddevice, silero-vad, openwakeword, faster-whisper, kokoro, piper-tts, pyzmq).
-voice = []
+# The voice process (python -m voice). VAD and wake word run on onnxruntime directly (no torch,
+# no tflite); see docs/VOICE.md. espeak-ng (via espeakng-loader), phonemizer and piper-tts are
+# GPL-3.0: fine for personal use; a redistributed bundle must follow the GPL.
+voice = [
+    "numpy==2.5.5",
+    "onnxruntime==1.32.0",
+    "pyzmq==27.3.0",
+    "sounddevice==0.5.6",
+    "faster-whisper==1.2.1",
+    "kokoro-onnx==0.6.1",
+    "piper-tts==1.8.0",
+]
 dev = [
     "pytest==9.2.0",
     "pytest-asyncio==1.5.0",
@@ -60,7 +70,7 @@ requires = ["hatchling==1.33.0"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["santro"]
+packages = ["santro", "voice"]
 
 # ---------------------------------------------------------------- quality
 
@@ -69,12 +79,17 @@ python_version = "3.12"
 strict = true
 plugins = ["pydantic.mypy"]
 warn_unreachable = true
-files = ["santro"]
+files = ["santro", "voice"]
 # Alembic revision files are generated code.
 exclude = ["santro/storage/migrations/versions/"]
 
 [[tool.mypy.overrides]]
 module = ["ulid.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# Untyped voice engines (the voice extra); our wrappers type their boundaries.
+module = ["onnxruntime.*", "faster_whisper.*", "sounddevice.*", "kokoro_onnx.*", "piper.*"]
 ignore_missing_imports = true
 
 [tool.pydantic-mypy]
@@ -96,5 +111,5 @@ filterwarnings = [
 ]
 
 [tool.coverage.run]
-source = ["santro"]
+source = ["santro", "voice"]
 branch = true

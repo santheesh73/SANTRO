@@ -1,0 +1,131 @@
+"""Speaker output with a fast, thread-safe stop (for barge-in: well under 150 ms).
+
+Audio is written in 20 ms blocks from the PortAudio callback; ``stop()`` makes the next block
+silent and ends the stream, so the stop latency is one block plus the device buffer.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import threading
+from collections.abc import Callable
+from typing import Any, Protocol
+
+import numpy as np
+
+from voice.audio import Float32, resample, rms_level
+
+BLOCK_MS = 20
+
+LevelSink = Callable[[float], None]
+
+
+class Player(Protocol):
+    async def play(self, audio: Float32, rate: int, on_level: LevelSink | None = None) -> bool:
+        """Play to the end (``True``) or until :meth:`stop` (``False``)."""
+
+    def stop(self) -> None: ...
+
+    @property
+    def playing(self) -> bool: ...
+
+
+class SoundDevicePlayer:
+    def __init__(self, device: str | None = None) -> None:
+        self.device = device
+        self._stop = threading.Event()
+        self._playing = False
+
+    @property
+    def playing(self) -> bool:
+        return self._playing
+
+    def stop(self) -> None:
+        self._stop.set()
+
+    async def play(self, audio: Float32, rate: int, on_level: LevelSink | None = None) -> bool:
+        import sounddevice as sd
+
+        loop = asyncio.get_running_loop()
+        done = asyncio.Event()
+        self._stop.clear()
+        try:
+            stream_rate = rate
+            sd.check_output_settings(device=self.device, samplerate=rate, channels=1)
+        except Exception:  # device can't do the TTS rate: resample to its default
+            stream_rate = int(sd.query_devices(self.device, "output")["default_samplerate"])
+            audio = resample(audio, rate, stream_rate)
+        block = stream_rate * BLOCK_MS // 1000
+        position = 0
+        completed = True
+
+        def callback(out: Any, frames: int, _time: Any, _status: Any) -> None:
+            nonlocal position, completed
+            if self._stop.is_set():
+                completed = False
+                out.fill(0)
+                raise sd.CallbackStop
+            chunk = audio[position : position + frames]
+            out[: len(chunk), 0] = chunk
+            out[len(chunk) :, 0] = 0
+            position += frames
+            if on_level is not None:
+                loop.call_soon_threadsafe(on_level, rms_level(chunk))
+            if position >= len(audio):
+                raise sd.CallbackStop
+
+        self._playing = True
+        try:
+            with sd.OutputStream(
+                samplerate=stream_rate,
+                channels=1,
+                dtype="float32",
+                blocksize=block,
+                latency="low",
+                device=self.device,
+                callback=callback,
+                finished_callback=lambda: loop.call_soon_threadsafe(done.set),
+            ):
+                await done.wait()
+        finally:
+            self._playing = False
+        return completed and not self._stop.is_set()
+
+
+class FakePlayer:
+    """Plays nothing but takes the audio's duration (``speed`` > 1 runs faster), in 20 ms steps."""
+
+    def __init__(self, speed: float = 1.0) -> None:
+        self.speed = speed
+        self._stop = threading.Event()
+        self._playing = False
+        self.played_ms = 0
+        self.stopped_at: list[int] = []
+
+    @property
+    def playing(self) -> bool:
+        return self._playing
+
+    def stop(self) -> None:
+        self._stop.set()
+
+    async def play(self, audio: Float32, rate: int, on_level: LevelSink | None = None) -> bool:
+        self._stop.clear()
+        self._playing = True
+        block = rate * BLOCK_MS // 1000
+        try:
+            for start in range(0, len(audio), block):
+                if self._stop.is_set():
+                    self.stopped_at.append(start * 1000 // rate)
+                    return False
+                if on_level is not None:
+                    on_level(rms_level(audio[start : start + block]))
+                await asyncio.sleep(BLOCK_MS / 1000 / self.speed)
+                self.played_ms += BLOCK_MS
+            return True
+        finally:
+            self._playing = False
+
+
+def silence(ms: int, rate: int = 16_000) -> Float32:
+    return np.zeros(rate * ms // 1000, dtype=np.float32)

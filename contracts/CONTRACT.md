@@ -1,4 +1,4 @@
-# SANTRO CONTRACT — v1.0.0
+# SANTRO CONTRACT — v1.1.0
 
 > Canonical interface between **Santro Core** (owned by Claude Code) and every client and plug-in (the Tauri app, Telegram bot, CLI, tool servers, watchers, brief sections, eval cases, setup scripts).
 > **Owner:** Claude Code. **Change process:** see §13. Nobody else edits this file.
@@ -9,12 +9,12 @@
 
 | Item | Value |
 |---|---|
-| Contract version | `1.0.0` (semver) |
+| Contract version | `1.1.0` (semver) |
 | Core base URL | `http://127.0.0.1:7777/api/v1` |
 | WebSocket URL | `ws://127.0.0.1:7777/api/v1/events?token=<token>` |
 | Bind address | `127.0.0.1` only. Never `0.0.0.0`. |
 | Santro home | `SANTRO_HOME` env var, default `~/.santro/` |
-| Every response header | `X-Santro-Contract: 1.0.0` |
+| Every response header | `X-Santro-Contract: 1.1.0` |
 
 **Files in `SANTRO_HOME`:**
 ```
@@ -26,6 +26,7 @@
 ├── notes/             # markdown notes + todos.md
 ├── benchmark.json     # written by scripts/benchmark.py
 ├── wakeword/          # hey_santro.onnx
+├── models/voice/      # speech models (`python -m voice setup`)
 └── logs/              # JSON logs
 ```
 
@@ -79,6 +80,8 @@ type Health = {
 type Profile = "turbo" | "balanced" | "lite";
 type VoiceState  = "idle" | "listening" | "thinking" | "speaking" | "muted" | "disabled";
 type VoiceStatus = { running: boolean; state: VoiceState; available: boolean; reason: string | null };
+type AudioDevice  = { id: string /*pass back as-is in settings*/; name: string; default: boolean };
+type VoiceDevices = { input: AudioDevice[]; output: AudioDevice[] };
 
 type Session = {
   id: string; title: string; channel: Channel;
@@ -155,7 +158,8 @@ type Settings = {
   profile: Profile;
   models: { main: string; router: string; embed: string; stt: string; tts: string; tts_voice: string };
   cloud: { enabled: boolean; provider: "gemini" | null; model: string | null; use_for: ("planning" | "long_context")[] };
-  voice: { enabled: boolean; wakeword: "hey_santro"; sensitivity: number /*0..1*/; barge_in: boolean; ptt_only: boolean };
+  voice: { enabled: boolean; wakeword: "hey_santro"; sensitivity: number /*0..1*/; barge_in: boolean; ptt_only: boolean;
+           input_device: string | null /*AudioDevice.id; null = system default*/; output_device: string | null };
   quiet_hours: { enabled: boolean; start: string /*"23:00"*/; end: string /*"07:00"*/ };
   briefs: { morning_enabled: boolean; morning_time: string; evening_enabled: boolean; evening_time: string; sections: string[] };
   telegram: { enabled: boolean; allowed_chat_id: number | null };
@@ -208,6 +212,7 @@ Error response body: `{ "error": ApiError }` with HTTP status `401 | 404 | 422 |
 | PATCH | `/tools/{name}` | `{ enabled }` | `Tool` |
 | POST | `/voice/start` · `/voice/stop` · `/voice/mute` · `/voice/unmute` | – | `VoiceStatus` |
 | POST | `/voice/ptt/start` · `/voice/ptt/stop` | – | `VoiceStatus` |
+| GET | `/voice/devices` | – | `VoiceDevices` (503 `unavailable` without the voice extra) |
 | POST | `/briefs/{kind}/run` | kind = `morning` \| `evening` | `202 { run_id }` |
 | POST | `/kill` | – | `{ cancelled_runs: number, cancelled_actions: number, voice_stopped: boolean }` |
 
@@ -382,6 +387,7 @@ Categories: `apps, media, notes, fs, shell, web, github, google, memory, chitcha
   - contains `slow` → 10 s of steps (to test cancel)
   - anything else → recall step, 1–2 tool calls, ~40 streamed tokens, done
 - Emits `voice.state` + `voice.level` cycles after `POST /voice/ptt/start`.
+- `GET /voice/devices` returns two fixed input and two fixed output devices.
 - Debug endpoints (mock only): `POST /mock/notify`, `POST /mock/voice-cycle`, `POST /mock/error`.
 
 ---

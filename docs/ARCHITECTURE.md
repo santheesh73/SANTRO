@@ -1,6 +1,6 @@
 # Santro architecture
 
-> Status: **P6 — GitHub and Google tool servers**. Sections marked *(planned)* are designed in
+> Status: **P7 — Voice process**. Sections marked *(planned)* are designed in
 > `docs/KICKOFF.md` and are built in later phases.
 
 ## Big picture
@@ -23,6 +23,32 @@
 │ santro-voice (separate process)  │  mic → VAD → wake word → STT · TTS · barge-in · PTT
 └──────────────────────────────────┘
 ```
+
+## What P7 added: voice
+
+```
+core (santro.voice_bridge)                          voice process (python -m voice, core/voice/)
+ VoiceBridge ── spawn + token ─────────────────►  handshake {pub, rep} on stdout
+    ├─ REQ ───── configure/start/ptt/speak/… ───►  REP  VoiceServer ─► VoicePipeline
+    └─ SUB ◄──── state/level/partial/final/… ───  PUB      │  mic → VAD → wake → STT
+ final → "Voice" session message + run (channel voice)     │  TTS → player, barge-in, PTT
+ assistant.token → SentenceSplitter → speak ───────────────┘
+ approval.requested (voice run) → spoken prompt; "yes"/"no" → approvals.decide(channel="voice")
+```
+
+| Module | Responsibility |
+|---|---|
+| `voice.vad` | Silero VAD (vendored MIT model) on onnxruntime; start/end segmenter with hysteresis. |
+| `voice.wakeword` | openWakeWord's streaming feature pipeline on onnxruntime (no tflite/torch); `hey_santro.onnx` or the `hey_jarvis` fallback. |
+| `voice.stt` / `voice.tts` | faster-whisper (local files only); Kokoro and Piper; fakes for tests. |
+| `voice.capture` / `voice.playback` | sounddevice in/out; 20 ms output blocks so a stop is fast. |
+| `voice.bargein` / `voice.ptt` | Echo-safe barge-in state machine; push-to-talk. |
+| `voice.pipeline` | The state machine; STT/TTS in worker threads; latency per turn. |
+| `voice.ipc` / `voice.server` | Pydantic protocol (shared with the core) and the ZeroMQ server. |
+| `voice.models` | What each profile needs; `python -m voice setup` downloads it. |
+| `santro.voice_bridge` | Process lifecycle and restarts, event mapping, voice runs, spoken approvals, sentence splitting, settings → `VoiceConfig`. |
+
+User guide and manual test: `docs/VOICE.md`. Contract 1.1.0 (REQ-001) added device selection.
 
 ## What P6 added: GitHub and Google
 
@@ -297,3 +323,15 @@ writer in the background → `run.finished` exactly once (`try/finally`).
 | D67 | `ci_logs` fetches the log redirect **without** the token (short-lived storage URL), streams it keeping only the tail, strips timestamps and ANSI colours, and covers at most 3 failed jobs. | Never leak the PAT to a third host; bounded memory and prompt size. |
 | D68 | `draft_email` is `safe` (it stays in Drafts); `send_email` and `create_event` are `write`. Event times without an offset use `[user] timezone`; a date alone makes an all-day event; the default length is 1 hour; invitations go out (`sendUpdates=all`) only when attendees are given. | Matches what a person means by "tomorrow at 3", and nobody is contacted without an approved action. |
 | D69 | `santro auth github|google|status|logout` validates every credential with a read-only call before storing it, never echoes it, and `logout google` also revokes the grant. `SANTRO_GITHUB_API_URL` supports GitHub Enterprise. | A typo'd token fails at setup, not in the middle of a conversation. |
+| D70 | Silero VAD and openWakeWord run on **onnxruntime directly** (our own ~150-line port of openWakeWord's streaming features), not the `silero-vad`/`openwakeword` packages. Scores match the reference library on the fixtures (0.986 vs 0.986; noise 0.31 vs 0.28). | The packages pull in torch (~2 GB) or tflite-runtime (no wheels for Python 3.12 on Linux) plus scikit-learn; onnxruntime is already needed by Kokoro/Piper. |
+| D71 | The Silero VAD model (MIT, 2 MB) is vendored in `core/voice/models/`; everything else is downloaded once by `python -m voice setup` into `SANTRO_HOME/models/voice`. The running process never downloads (`local_files_only`). | VAD tests run anywhere, and the privacy rule holds at runtime. openWakeWord's models are CC BY-NC-SA, so they are not committed. |
+| D72 | WAV fixtures are **synthesized** (ffmpeg's flite voices: "hey jarvis", a weather question, a pangram, pink noise), not recorded. Real-voice checks are the manual test in `docs/VOICE.md`. | No microphone recordings were available while building; synthetic speech still exercises VAD, wake word, STT and barge-in timing deterministically. |
+| D73 | IPC: the voice process binds PUB + REP on random `127.0.0.1` ports and prints a one-line JSON handshake; every command carries a per-launch token (`SANTRO_VOICE_TOKEN`, compared in constant time); stdin EOF means the core died, so the process exits. | No port conflicts, no other local process can command it, and no orphan keeps the mic open. |
+| D74 | Contract **1.1.0** (REQ-001): `voice.input_device` / `output_device` and `GET /voice/devices`. Device ids are `"<name>, <host API>"`, which sounddevice accepts directly. | Kickoff P7 asks for device selection in settings; the app needs the list. Names are stable across reboots, unlike indices. |
+| D75 | A final utterance becomes a user message in a session titled **Voice** (channel `voice`) and a run; `stt.final` carries that message id. The run's `assistant.token`s are split into sentences in the core and sent to TTS one by one; Markdown is stripped and code blocks are replaced by "I've put the code in the app." | Speech starts after the first sentence instead of the whole reply; voice history is ordinary chat history. |
+| D76 | Voice approvals: while a voice-allowed approval from a voice run is pending, a short "yes"/"no" utterance decides it (channel `voice`); anything longer is a new request. For approvals that aren't voice-allowed, Santro says to use the app. | The gateway still enforces the tier rules (dangerous / untrusted are app-only); the bridge only routes the answer. |
+| D77 | Barge-in: VAD ≥ 0.85 for 96 ms, ignored for the first 300 ms of playback; playback stops within one 20 ms block. Measured on the fixtures: 50–109 ms after speech onset, plus 20 ms to silence. | Meets the < 150 ms target while resisting the speaker's own echo. |
+| D78 | `voice_latency_ms` = VAD end-of-speech → first reply audio, logged per turn in `logs/voice.jsonl` (and the core log) with `stt_ms`, `core_ms`, `tts_ms`; `python -m voice latency` summarises p50/p90. The next sentence is synthesized while the current one plays. | The kickoff's ~1 s turbo target needs measurement on the real PC; the breakdown shows where time goes. |
+| D79 | The `voice` extra includes GPL-3.0 components (espeak-ng via espeakng-loader, phonemizer, piper-tts). Santro's own code stays MIT. | Every usable local TTS here phonemizes with espeak-ng; personal use is unaffected, redistribution must follow the GPL (noted in `docs/VOICE.md`). |
+| D80 | `python -m voice --fake` swaps in deterministic engines (WAV replay, scripted transcripts, tone TTS, timed player, frame-count wake word); the end-to-end tests run a real core against a real voice process this way. `SANTRO_VOICE_AUTOSTART=0` keeps test cores from spawning voice. | Tests the real process, IPC, supervision and approvals on every OS in CI without audio hardware or large models. |
+| D81 | CI installs the voice extra and downloads `tiny.en` + the wake-word models with `python -m voice setup` (so the downloader is exercised too); `SANTRO_REQUIRE_VOICE_MODELS=1` turns model-test skips into failures there. | Locally (or offline) model tests skip with a clear reason; CI must actually run them. |
