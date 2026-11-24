@@ -1,6 +1,6 @@
 # Santro architecture
 
-> Status: **P8 — Wake word training**. Sections marked *(planned)* are designed in
+> Status: **P9 — Proactive engine**. Sections marked *(planned)* are designed in
 > `docs/KICKOFF.md` and are built in later phases.
 
 ## Big picture
@@ -23,6 +23,26 @@
 │ santro-voice (separate process)  │  mic → VAD → wake word → STT · TTS · barge-in · PTT
 └──────────────────────────────────┘
 ```
+
+## What P9 added: the proactive engine
+
+```
+APScheduler (SQLite jobstore) ─► ProactiveEngine.fire(job) ─┬─ watcher:<name> ─► Watcher.check ─► drafts ─┐
+                                                            └─ brief:<kind> ─► run (BriefBrain) ─► brief ─┤
+                              NotificationRouter (dedupe, priority × quiet hours × presence, rate limit) ◄┘
+                              → NotificationStore (app) · VoiceBridge.say (voice) · "telegram" for the bot
+```
+
+| Module | Responsibility |
+|---|---|
+| `proactive.sdk` | Contract §7: `Watcher`, `WatcherContext` (settings, http, log, per-plug-in state, read-only `call_tool`), `NotificationDraft`, `BriefContext`, `BriefSection`. |
+| `proactive.notify` | `NotificationRouter` (channels by priority, quiet hours, presence, 10-minute speech limit) and `Presence` (open app WebSockets). |
+| `proactive.scheduler` | APScheduler + `SANTRO_HOME/scheduler.db`; reconciles jobs with settings, keeps unchanged ones (and their missed runs). |
+| `proactive.engine` | Discovers watchers, schedules watchers and briefs, runs them, reschedules on `settings.updated`. |
+| `proactive.watchers.{github_ci,email_vip,calendar}` | Built-in watchers on the P6 clients (baseline on first run, `dedupe_key` per item). |
+| `proactive.briefs.runner` | Composes sections in order (skipping missing/broken ones); `BriefBrain` replies, stores the `brief` notification, speaks it. |
+
+Plug-in guide for Codex (C9): `docs/PROACTIVE.md`.
 
 ## What P8 added: wake-word training
 
@@ -356,3 +376,9 @@ writer in the background → `run.finished` exactly once (`try/finally`).
 | D86 | Training data is synthesized with Piper's multi-speaker voices (LibriTTS-R, VCTK, L2-ARCTIC with Indian and other accents, plus UK/US singles) at random speeds and noise settings. Negatives: near misses, cut-off positives ("hey san…"), sentences, conversation crops, noise. All of it is augmented in numpy (gain, synthetic room reverb, noise at 3–25 dB SNR, end-aligned placement). | openWakeWord's recipe, adapted to tools already in the voice extra; the user's own recordings and real background audio plug in through `--positives-dir` / `--negatives-dir`. |
 | D87 | Every model is evaluated **streamed through the live detector** (recall on held-out phrases, false wakes per hour on `--eval-minutes` of audio), after one round of hard-negative mining on fresh conversation. It is installed only if recall ≥ 0.7 and false wakes ≤ 1/hour; the previous model is kept as `.previous.onnx`. | Clip-level validation hides the errors that matter: on the small fixture-based test set, a model with 0% clip-level false accepts still woke ~500 times per hour on continuous speech; conversation crops and mining brought that to ~120–150 (toy data with only two source recordings; real numbers come from the full run). |
 | D88 | CI runs `train_hey_santro.py --smoke` on Ubuntu with one real Piper voice (download, synthesis, features, training, mining, export, streaming test) and checks that the live detector loads the result. The unit tests replace Piper with a synthesizer that replays the WAV fixtures. | The kickoff's P8 "done when"; the full run (≈40 min) and its quality check belong on the user's PC. |
+| D89 | APScheduler 3.11 with a SQLite job store; every job calls `santro.proactive.scheduler.dispatch(store_key, job_id)`, which looks the engine up in a small module registry keyed by the store path. On restart, unchanged jobs are kept (not replaced) so a brief missed while asleep still fires (grace 3 h); watcher misses coalesce (grace 2 min). | APScheduler persists a job's callable by import path, so it can't hold a bound method; the registry is the documented exception to "no singletons". |
+| D90 | Routing: high → app + voice (even in quiet hours) + Telegram; normal → app, spoken only for briefs (not in quiet hours, ≤ 1 spoken per 10 min, high speech counts toward it), Telegram only when away and not in quiet hours; low → app. "Away" = no app WebSocket connected. Telegram delivery is the bot's job: it sends notifications whose `delivered_via` includes `telegram`. | Kickoff P9 rules, made concrete; the core stays out of the Telegram API (Codex owns the bot). |
+| D91 | Briefs run as ordinary runs in the "Briefs" session (`BriefBrain`): the reply is the brief text; the `brief` notification carries the same text and a separate speakable version. Missing sections (Codex's are not written yet) and failing ones are skipped; with none, the brief is a greeting and "Nothing new to report." | `/briefs/{kind}/run` keeps the contract's `202 {run_id}` and the run ordering guarantee; a scheduled brief and a requested one are the same thing. |
+| D92 | Watchers record a baseline on their first run and only notify about items that appear afterwards; per-item `dedupe_key`s make repeats harmless. CI failures on main/master/trunk/develop are high priority, others normal. VIP email notifications carry sender, subject and a 140-char snippet, never the body. | Enabling a watcher must not flood the user; privacy rules forbid logging or relaying full email bodies. |
+| D93 | Plug-ins get `ctx.call_tool` for **read-tier** tools only (checked against the gateway's tier before invoking) and a per-plug-in key-value namespace (`plugin:<name>` in `kv_state`). | Watchers run unattended: nothing they do may need an approval. |
+| D94 | `SANTRO_PROACTIVE=0` disables the scheduler (tests set it); freezegun tests run the core's lifespan in the test's event loop with `real_asyncio=True`, so APScheduler's timers keep working while wall-clock time is frozen. | Deterministic scheduling tests with the real scheduler and job store. |

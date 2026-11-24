@@ -29,7 +29,9 @@ from santro.memory.embeddings import CachedEmbedder, Embedder, HashingEmbedder, 
 from santro.memory.facts import FactStore
 from santro.memory.manager import MemoryManager
 from santro.observability import TraceRecorder, configure_logging
+from santro.proactive.engine import ProactiveEngine
 from santro.proactive.notifications import NotificationStore
+from santro.proactive.notify import NotificationRouter, Presence
 from santro.services import Services
 from santro.sessions.manager import SessionManager
 from santro.sessions.runs import Brain, RunManager, UnavailableBrain
@@ -44,7 +46,6 @@ from santro.tools.types import ToolExecutor
 from santro.voice_bridge.client import VoiceBridge
 
 CORS_ORIGINS = ["tauri://localhost", "http://tauri.localhost", "http://localhost:1420"]
-BRIEFS_PENDING = "Briefs are not available yet (arrive in phase P9)."
 
 log = structlog.get_logger(__name__)
 
@@ -62,7 +63,6 @@ class CoreOptions:
     """Extra in-process tools (tests). Production tools are MCP servers."""
     tool_servers: list[ServerSpec] | None = None
     """MCP tool servers to run (default: discover ``santro.tools.servers``)."""
-    brief_brain: Brain | None = None
     embedder: Embedder | None = None
     """Override the embedding model (tests use the offline hashing embedder)."""
     ingest: bool = True
@@ -194,6 +194,20 @@ def create_app(options: CoreOptions | None = None) -> FastAPI:
                 runs.on_finished(Titler(sessions, llm))
             if memory is not None:
                 runs.on_finished(memory.on_run_finished)
+            notifications = NotificationStore(db, bus)
+            presence = Presence()
+            proactive = ProactiveEngine(
+                paths=paths,
+                db=db,
+                bus=bus,
+                settings=lambda: settings_store.settings,
+                router=NotificationRouter(
+                    notifications, voice, lambda: settings_store.settings, presence
+                ),
+                runs=runs,
+                sessions=sessions,
+                gateway=gateway,
+            )
             services = Services(
                 paths=paths,
                 token=token,
@@ -206,10 +220,11 @@ def create_app(options: CoreOptions | None = None) -> FastAPI:
                 approvals=approvals,
                 runs=runs,
                 facts=facts,
-                notifications=NotificationStore(db, bus),
+                notifications=notifications,
                 tools=catalog,
                 voice=voice,
-                brief_brain=opts.brief_brain or UnavailableBrain(BRIEFS_PENDING),
+                proactive=proactive,
+                presence=presence,
                 brain_ready=not isinstance(brain, UnavailableBrain),
                 llm=llm,
                 memory=memory,
@@ -220,6 +235,8 @@ def create_app(options: CoreOptions | None = None) -> FastAPI:
             await voice.startup(autostart=env.voice_autostart)
             stack.push_async_callback(voice.shutdown)
             await runs.recover()
+            await proactive.start(schedule=env.proactive)
+            stack.push_async_callback(proactive.stop)
             await approvals.expire_all()  # approvals can't survive a restart: their runs are gone
             stack.push_async_callback(runs.shutdown)
             app.state.services = services

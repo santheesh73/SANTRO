@@ -58,6 +58,8 @@ class CoreEnv(BaseSettings):
     """``fake`` runs the scripted offline model (tests, ``--fake`` evals, demos)."""
     ollama_url: str = "http://127.0.0.1:11434"
     voice_autostart: bool = True
+    proactive: bool = True
+    """Run the scheduler (watchers, timed briefs). Briefs on demand work either way."""
     """Start the voice process at startup when ``[voice] enabled`` (tests turn this off)."""
     tool_servers: str | None = None
     """Comma-separated tool servers to run (e.g. ``fs,shell``); unset = all, empty = none."""

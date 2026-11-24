@@ -23,6 +23,7 @@ def _isolated_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SANTRO_HOME", str(tmp_path))
     monkeypatch.setenv("SANTRO_TOOL_SERVERS", "")  # cores in tests spawn no tool servers by default
     monkeypatch.setenv("SANTRO_VOICE_AUTOSTART", "0")  # …and no voice process
+    monkeypatch.setenv("SANTRO_PROACTIVE", "0")  # …and no background scheduler
     import os
 
     for name in list(os.environ):

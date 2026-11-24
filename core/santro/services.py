@@ -12,9 +12,11 @@ from santro.config import SantroPaths, SettingsStore
 from santro.memory.facts import FactStore
 from santro.memory.manager import MemoryManager
 from santro.observability import TraceRecorder
+from santro.proactive.engine import ProactiveEngine
 from santro.proactive.notifications import NotificationStore
+from santro.proactive.notify import Presence
 from santro.sessions.manager import SessionManager
-from santro.sessions.runs import Brain, RunManager
+from santro.sessions.runs import RunManager
 from santro.storage import Database
 from santro.tools.actions import ActionLog
 from santro.tools.approvals import ApprovalService
@@ -40,7 +42,8 @@ class Services:
     notifications: NotificationStore
     tools: ToolCatalog
     voice: VoiceBridge
-    brief_brain: Brain
+    proactive: ProactiveEngine
+    presence: Presence
     brain_ready: bool
     llm: LLMClient | None = None
     memory: MemoryManager | None = None
