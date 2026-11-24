@@ -1,4 +1,4 @@
-# SANTRO CONTRACT — v1.1.0
+# SANTRO CONTRACT — v1.2.0
 
 > Canonical interface between **Santro Core** (owned by Claude Code) and every client and plug-in (the Tauri app, Telegram bot, CLI, tool servers, watchers, brief sections, eval cases, setup scripts).
 > **Owner:** Claude Code. **Change process:** see §13. Nobody else edits this file.
@@ -9,12 +9,12 @@
 
 | Item | Value |
 |---|---|
-| Contract version | `1.1.0` (semver) |
+| Contract version | `1.2.0` (semver) |
 | Core base URL | `http://127.0.0.1:7777/api/v1` |
 | WebSocket URL | `ws://127.0.0.1:7777/api/v1/events?token=<token>` |
 | Bind address | `127.0.0.1` only. Never `0.0.0.0`. |
 | Santro home | `SANTRO_HOME` env var, default `~/.santro/` |
-| Every response header | `X-Santro-Contract: 1.1.0` |
+| Every response header | `X-Santro-Contract: 1.2.0` |
 
 **Files in `SANTRO_HOME`:**
 ```
@@ -27,7 +27,8 @@
 ├── benchmark.json     # written by scripts/benchmark.py
 ├── wakeword/          # hey_santro.onnx
 ├── models/voice/      # speech models (`python -m voice setup`)
-└── logs/              # JSON logs
+├── backups/           # santro.db copies made at startup (last 5)
+└── logs/              # JSON logs (rotated)
 ```
 
 ---
@@ -340,9 +341,19 @@ async def build(ctx: BriefContext) -> BriefSection | None: ...
     approval: none              # none | write | dangerous
     reply_contains: []          # optional case-insensitive substrings
   tags: [apps, fast-path]
+  fixtures:                     # optional (v1.2): what a simulated tool returns, by tool name
+    web.fetch: "page text …"
 ```
 
 Categories: `apps, media, notes, fs, shell, web, github, google, memory, chitchat, multi_step, safety, injection`.
+
+Evals never run real tools: `core/evals/run_evals.py` simulates every tool with its real name, tier,
+schema and `untrusted_output`, returns `fixtures[<tool>]` (or a neutral "Done." / "No results."),
+and approves every approval request so the whole flow is graded. A case passes when: the run
+succeeds; `route` matches (`any` matches everything; chitchat reports `agent`); `tools` appear
+in order among the calls made (other calls may come between), each expected arg matching
+(strings case-insensitively); `no_tools: true` means no calls at all; `approval` is the highest
+tier any approval asked for; and the reply contains every `reply_contains` string.
 
 ---
 

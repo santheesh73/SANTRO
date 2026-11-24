@@ -91,6 +91,12 @@ cd core && uv run pytest tests/tools -k <server>   # your tool servers
   (`string | null`), and `GET /voice/devices` returns `{input, output}` lists of
   `{id, name, default}` (503 without the voice extra). Show them in Settings → Voice and save the
   chosen `id` as-is. `docs/VOICE.md` explains states, push-to-talk and barge-in for the orb UI.
+- **Contract 1.2.0 (eval fixtures, P10).** Golden cases (`core/evals/golden/<category>.yaml`, yours)
+  may carry `fixtures: {<tool>: <result>}`, which is what a simulated tool returns. Use it to plant
+  injections in emails and pages. Grading rules are in contract §8 and `docs/EVALS.md`. Check every
+  new case with `uv run python core/evals/run_evals.py --fake`: in fake mode, every failure is a
+  problem in the case. CI runs that on each push. `santro doctor --json` prints the self-check as
+  `[{name, status: ok|warn|fail, detail, fix}]` if the app wants to show it.
 - **Fast-path tool names.** Santro's fast path (no LLM, under 300 ms) calls these exact tools. Your
   servers must expose them with these names and arguments (`santro.brain.fastpath.FAST_PATH_TOOLS`).
   All are `safe` tier except `notes.list_todos` (`read`):

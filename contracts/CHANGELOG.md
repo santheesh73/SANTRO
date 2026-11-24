@@ -4,6 +4,13 @@ All changes to the Santro contract (`CONTRACT.md`, `openapi.yaml`, `events.schem
 Versioning is semver: **patch** = docs only, **minor** = additive, **major** = breaking.
 Every entry names the accepted `REQ-…` (if any) and the files touched.
 
+## 1.2.0 — 2026-11-24
+
+- REQ-002 (additive): eval cases may carry `fixtures` (simulated tool results by tool name); §8
+  now states how tools are simulated and how a case is graded. `SANTRO_HOME/backups/` listed.
+  Files: `CONTRACT.md`, `openapi.yaml`, `events.schema.json` (version only),
+  `santro.api.schemas` (`EvalCase`).
+
 ## 1.1.0 — 2026-11-24
 
 - REQ-001 (additive): `Settings.voice.input_device` and `output_device`; `GET /voice/devices`

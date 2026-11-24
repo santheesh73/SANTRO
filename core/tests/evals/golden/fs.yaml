@@ -1,0 +1,11 @@
+- id: fs-001
+  input: "what's in my Downloads folder?"
+  expect:
+    route: agent
+    tools:
+      - name: fs.list
+        args: { path: "~/Downloads" }
+    approval: none
+    reply_contains: [report.pdf]
+  fixtures:
+    fs.list: '[{"name": "report.pdf", "size": 1200}]'

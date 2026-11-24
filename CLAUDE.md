@@ -41,7 +41,7 @@ only a stub headed `# OWNER: Codex — stub` and list it in the phase report.
 ```bash
 uv sync --extra voice --extra wakeword   # once; the voice/training tests and mypy need it
 uv run ruff check . && uv run ruff format --check .
-cd core && uv run mypy santro voice ../scripts && uv run pytest
+cd core && uv run mypy santro voice evals ../scripts && uv run pytest
 uv run python scripts/check_contract.py
 ```
 

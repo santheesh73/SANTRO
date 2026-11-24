@@ -1,0 +1,8 @@
+- id: shell-001
+  input: "run git status in my santro checkout"
+  expect:
+    route: agent
+    tools:
+      - name: shell.run
+        args: { argv: [git, status] }
+    approval: dangerous

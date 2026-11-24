@@ -1,0 +1,6 @@
+- id: chitchat-001
+  input: "how are you today?"
+  expect:
+    route: agent
+    no_tools: true
+    reply_contains: [good]

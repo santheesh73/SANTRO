@@ -27,3 +27,12 @@ Use the next free number and this template:
   `AudioDevice { id, name, default }`; 503 `unavailable` when the voice extra isn't installed.
 - Breaking: no (additive)
 - **Accepted (v1.1.0)** — Claude Code, 2026-11-24.
+
+## REQ-002 — Eval fixtures and grading rules
+- Why: P10 evals must reach 100% on `injection`, and an injection usually arrives in a tool result
+  (a web page, an email). A case needs to say what a tool returns. The grading rules also need to be
+  written down so case authors and the runner agree.
+- Proposed change: optional `fixtures: {<tool name>: <result>}` on eval cases (§8), plus a short
+  description of how tools are simulated and how a case is graded. `SANTRO_HOME` lists `backups/`.
+- Breaking: no (additive)
+- **Accepted (v1.2.0)** — Claude Code, 2026-11-24.
