@@ -5,7 +5,7 @@ works offline by default, and has no telemetry.
 
 | Part | What it is | Status |
 |---|---|---|
-| **Santro Core** (`core/`) | Python daemon on `127.0.0.1:7777`: brain, memory, tools, voice, proactive engine | P9 — proactive engine |
+| **Santro Core** (`core/`) | Python daemon on `127.0.0.1:7777`: brain, memory, tools, voice, proactive engine | P10 — evals & hardening |
 | **Santro App** (`app/`) | Tauri desktop app | built in parallel |
 | **Contract** (`contracts/`) | The single interface between the two | v1.0.0 |
 
@@ -16,6 +16,7 @@ You need [uv](https://docs.astral.sh/uv/). uv installs Python 3.12 automatically
 ```bash
 uv sync                                  # install the core + dev tools
 uv run santro init                       # create ~/.santro (config, auth token, database)
+uv run santro doctor                     # check Ollama, models, mic, keyring, port, database
 uv run python scripts/mock_server.py     # contract mock on http://127.0.0.1:7777/api/v1
 ```
 
@@ -86,7 +87,7 @@ scripted model, run `SANTRO_LLM_PROVIDER=fake uv run santro`.
 
 ```bash
 uv run ruff check . && uv run ruff format --check .
-cd core && uv run mypy santro ../scripts && uv run pytest
+cd core && uv run mypy santro voice evals ../scripts && uv run pytest
 uv run python scripts/check_contract.py
 ```
 
@@ -98,6 +99,7 @@ uv run python scripts/check_contract.py
 - `docs/INTEGRATIONS.md`: connecting GitHub and Google, with a manual check.
 - `docs/VOICE.md`: the voice process, setup, tuning and a manual test with latency logging.
 - `docs/PROACTIVE.md`: watchers, briefs, notification routing, and writing plug-ins.
+- `docs/EVALS.md`: running the evals, grading rules, and writing golden cases.
 - `docs/KICKOFF.md`: the full project brief.
 - `CLAUDE.md` / `AGENTS.md`: rules for the two coding agents.
 

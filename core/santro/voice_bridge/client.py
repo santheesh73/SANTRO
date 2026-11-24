@@ -27,6 +27,7 @@ import secrets
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -70,6 +71,8 @@ NO_EXTRA = "Voice needs the voice extra: run `uv sync --extra voice`, then resta
 HANDSHAKE_TIMEOUT_S = 30.0
 COMMAND_TIMEOUT_S = 60.0  # configure loads models (several seconds on a cold disk)
 RESTART_BACKOFF_S = (1.0, 5.0, 30.0)
+STABLE_UPTIME_S = 120.0
+"""A voice process that ran this long before exiting gets a fresh restart budget."""
 VOICE_SESSION = "Voice"
 
 _YES = re.compile(
@@ -322,6 +325,12 @@ class VoiceBridge:
         return [sys.executable, "-m", "voice", "--log-file", str(self._paths.logs / "voice.jsonl")]
 
     async def start(self) -> VoiceStatus:
+        """Start voice (the user or settings asked): the restart budget starts afresh."""
+        status = await self._start()
+        self._restarts = 0
+        return status
+
+    async def _start(self) -> VoiceStatus:
         self._require_available()
         async with self._starting:
             self._wanted = True
@@ -329,7 +338,6 @@ class VoiceBridge:
                 await self._check_models()
                 await self._launch()
             reply = await self._command_reply("start")
-            self._restarts = 0
             return self._set(
                 running=True, available=True, reason=None, state=reply.get("state") or "idle"
             )
@@ -428,6 +436,7 @@ class VoiceBridge:
         return Configure(token=self._token, config=voice_config(self._settings(), self._paths))
 
     async def _supervise(self, process: _Child) -> None:
+        launched = time.monotonic()
         code = await process.wait()
         if process is not self._process:
             return
@@ -437,6 +446,8 @@ class VoiceBridge:
         self._set(running=False, state="disabled")
         if not self._wanted:
             return
+        if time.monotonic() - launched >= STABLE_UPTIME_S:
+            self._restarts = 0  # it ran fine for a while: this is a fresh failure
         log.warning("voice.process_exited", code=code, restarts=self._restarts)
         if self._restarts >= len(RESTART_BACKOFF_S):
             self._set(reason=f"The voice process keeps exiting (code {code}); see logs/voice.jsonl")
@@ -444,7 +455,7 @@ class VoiceBridge:
         await asyncio.sleep(RESTART_BACKOFF_S[self._restarts])
         self._restarts += 1
         with contextlib.suppress(SantroError):
-            await self.start()
+            await self._start()
 
     async def _terminate(self) -> None:
         process, self._process = self._process, None

@@ -9,8 +9,8 @@ from tests.contract.harness import REPO_ROOT, load_script
 
 CONTRACT = REPO_ROOT / "contracts" / "CONTRACT.md"
 
-# sha256 of contracts/CONTRACT.md for v1.1.0. Update only together with a version bump (§13).
-CONTRACT_SHA256 = "67526b33c7069206ef6cb3fd98c4d4780d6953c2e583ece536273c06c03de939"
+# sha256 of contracts/CONTRACT.md for v1.2.0. Update only together with a version bump (§13).
+CONTRACT_SHA256 = "acfd59855338ccb173288dbcda684f891d534d45c55030dd6e755d30df49c4a3"
 
 
 def test_generated_contract_files_match_code() -> None:

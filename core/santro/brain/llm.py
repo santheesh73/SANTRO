@@ -362,6 +362,20 @@ class LLMClient:
         return self._status
 
 
+async def ollama_models(url: str, *, timeout_s: float = 2.0) -> list[str]:
+    """Names of the models pulled into Ollama at ``url`` (raises ``httpx.HTTPError``)."""
+    async with httpx.AsyncClient(timeout=timeout_s, trust_env=False) as http:
+        response = await http.get(f"{url.rstrip('/')}/api/tags")
+        response.raise_for_status()
+        return [str(m.get("name")) for m in response.json().get("models", [])]
+
+
+def model_pulled(model: str, pulled: list[str]) -> bool:
+    """``qwen3:8b`` is pulled if Ollama lists it (a bare name means ``:latest``)."""
+    names = set(pulled)
+    return model in names or (":" not in model and f"{model}:latest" in names)
+
+
 BUNDLED_TOKENIZERS: dict[str, tuple[str, str]] = {
     "https://openaipublic.blob.core.windows.net/encodings/cl100k_base.tiktoken": (
         "cl100k_base.tiktoken",

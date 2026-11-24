@@ -20,6 +20,7 @@ from santro.storage import open_database
 
 HOST = "127.0.0.1"
 DEFAULT_PORT = 7777
+GRACEFUL_SHUTDOWN_S = 5
 
 STARTER_TOML = """\
 # Santro user settings. Every key is optional; see santro.example.toml in the repository for
@@ -58,7 +59,16 @@ def _serve(port: int) -> int:
     from santro.app import create_app
 
     # Contract §0: loopback only. uvicorn picks uvloop automatically where it is installed.
-    uvicorn.run(create_app(), host=HOST, port=port, log_config=None, access_log=False)
+    # Open WebSockets get GRACEFUL_SHUTDOWN_S to close before uvicorn cancels them; then the
+    # lifespan stops every subsystem (each bounded, see santro.app.stop_within).
+    uvicorn.run(
+        create_app(),
+        host=HOST,
+        port=port,
+        log_config=None,
+        access_log=False,
+        timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_S,
+    )
     return 0
 
 
@@ -89,6 +99,10 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--port", type=int, default=DEFAULT_PORT, help=argparse.SUPPRESS)
     sub.add_parser("init", help="create SANTRO_HOME, config, auth token and database")
     sub.add_parser("paths", help="print the files and folders Santro uses")
+    doctor = sub.add_parser(
+        "doctor", help="check Ollama, models, microphone, keyring, port and database"
+    )
+    doctor.add_argument("--json", action="store_true", help="machine-readable output")
     auth = sub.add_parser("auth", help="connect GitHub or Google (secrets go to the OS keyring)")
     auth_sub = auth.add_subparsers(dest="auth_command", required=True)
     gh = auth_sub.add_parser("github", help="store a GitHub personal access token")
@@ -130,6 +144,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _paths(env)
     if args.command == "auth":
         return _auth(args)
+    if args.command == "doctor":
+        from santro.observability import doctor
+
+        return doctor.main(get_paths(env.home), env, as_json=args.json)
     return _serve(getattr(args, "port", DEFAULT_PORT))
 
 

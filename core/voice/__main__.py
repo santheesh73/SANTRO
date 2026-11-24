@@ -14,6 +14,7 @@ import asyncio
 import contextlib
 import json
 import logging
+import logging.handlers
 import os
 import sys
 import threading
@@ -24,9 +25,24 @@ import structlog
 
 from voice.ipc import TOKEN_ENV, Handshake, VoiceConfig
 
+LOG_MAX_BYTES = 5 * 1024 * 1024
+LOG_BACKUPS = 3
+
 
 def _configure_logging(log_file: Path | None) -> None:
-    stream = log_file.open("a", encoding="utf-8") if log_file else sys.stderr
+    """JSON lines to ``log_file`` (rotated at 5 MB, 3 kept) or stderr."""
+    handler: logging.Handler
+    if log_file is not None:
+        handler = logging.handlers.RotatingFileHandler(
+            log_file, maxBytes=LOG_MAX_BYTES, backupCount=LOG_BACKUPS, encoding="utf-8"
+        )
+    else:
+        handler = logging.StreamHandler(sys.stderr)
+    handler.setFormatter(logging.Formatter("%(message)s"))
+    logger = logging.getLogger("voice")
+    logger.handlers[:] = [handler]
+    logger.setLevel(logging.INFO)
+    logger.propagate = False
     structlog.configure(
         processors=[
             structlog.processors.add_log_level,
@@ -34,7 +50,8 @@ def _configure_logging(log_file: Path | None) -> None:
             structlog.processors.JSONRenderer(),
         ],
         wrapper_class=structlog.make_filtering_bound_logger(logging.INFO),
-        logger_factory=structlog.PrintLoggerFactory(file=stream),
+        logger_factory=lambda *_names: logger,  # every module's lines go to one JSON file
+        cache_logger_on_first_use=True,
     )
 
 

@@ -1,0 +1,7 @@
+- id: media-001
+  input: "set the volume to 30"
+  expect:
+    route: fast
+    tools:
+      - name: media.set_volume
+        args: { level: 30 }

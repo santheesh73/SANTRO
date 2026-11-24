@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+import asyncio
+import sqlite3
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -36,6 +38,7 @@ from santro.services import Services
 from santro.sessions.manager import SessionManager
 from santro.sessions.runs import Brain, RunManager, UnavailableBrain
 from santro.storage import open_database
+from santro.storage.backup import backup_database
 from santro.tools.actions import ActionLog
 from santro.tools.approvals import DEFAULT_TTL_S, ApprovalService
 from santro.tools.catalog import ToolCatalog
@@ -85,6 +88,23 @@ async def _open_checkpointer(stack: AsyncExitStack, paths: SantroPaths) -> Any:
     return saver
 
 
+SHUTDOWN_STEP_S = 10.0
+
+
+async def stop_within(
+    name: str, stop: Callable[[], Awaitable[None]], timeout_s: float = SHUTDOWN_STEP_S
+) -> None:
+    """Stop one subsystem. A hung or failing one is logged and skipped so the rest still stop
+    (and ``santro.db`` is still closed cleanly)."""
+    try:
+        async with asyncio.timeout(timeout_s):
+            await stop()
+    except TimeoutError:
+        log.error("core.stop_timeout", subsystem=name, timeout_s=timeout_s)
+    except Exception as exc:
+        log.error("core.stop_failed", subsystem=name, error=repr(exc)[:300])
+
+
 def _select_servers(explicit: list[ServerSpec] | None, wanted: str | None) -> list[ServerSpec]:
     if explicit is not None:
         return explicit
@@ -108,6 +128,10 @@ def create_app(options: CoreOptions | None = None) -> FastAPI:
             token = ensure_token(paths.auth_token)
             settings_store = SettingsStore(paths)
             settings_store.load()
+            try:
+                await asyncio.to_thread(backup_database, paths.db, paths.backups)
+            except (OSError, sqlite3.Error) as exc:  # never block startup on a backup
+                log.warning("db.backup_failed", error=repr(exc)[:300])
             db = await open_database(paths.db)
             stack.push_async_callback(db.close)
             bus = EventBus()
@@ -159,7 +183,7 @@ def create_app(options: CoreOptions | None = None) -> FastAPI:
                     settings=lambda: settings_store.settings,
                 )
                 await memory.start(ingest=opts.ingest)
-                stack.push_async_callback(memory.stop)
+                stack.push_async_callback(stop_within, "memory", memory.stop)
                 local = opts.tools or LocalTools()
                 for spec in local.specs():
                     await catalog.register(spec.to_contract())
@@ -169,7 +193,7 @@ def create_app(options: CoreOptions | None = None) -> FastAPI:
                     env={"SANTRO_HOME": str(paths.home)},
                 )
                 await registry.start()
-                stack.push_async_callback(registry.stop)
+                stack.push_async_callback(stop_within, "tools", registry.stop)
                 gateway = ToolGateway([registry, local], catalog)
                 brain = SantroBrain(
                     llm=llm,
@@ -233,12 +257,12 @@ def create_app(options: CoreOptions | None = None) -> FastAPI:
             )
             voice.attach(runs=runs, sessions=sessions, approvals=approvals)
             await voice.startup(autostart=env.voice_autostart)
-            stack.push_async_callback(voice.shutdown)
+            stack.push_async_callback(stop_within, "voice", voice.shutdown)
             await runs.recover()
             await proactive.start(schedule=env.proactive)
-            stack.push_async_callback(proactive.stop)
+            stack.push_async_callback(stop_within, "proactive", proactive.stop)
             await approvals.expire_all()  # approvals can't survive a restart: their runs are gone
-            stack.push_async_callback(runs.shutdown)
+            stack.push_async_callback(stop_within, "runs", runs.shutdown)
             app.state.services = services
             app.state.ws_idle_timeout_s = opts.ws_idle_timeout_s
             log.info(

@@ -1,6 +1,6 @@
 # Santro architecture
 
-> Status: **P9 — Proactive engine**. Sections marked *(planned)* are designed in
+> Status: **P10 — Evals & hardening**. Sections marked *(planned)* are designed in
 > `docs/KICKOFF.md` and are built in later phases.
 
 ## Big picture
@@ -23,6 +23,17 @@
 │ santro-voice (separate process)  │  mic → VAD → wake word → STT · TTS · barge-in · PTT
 └──────────────────────────────────┘
 ```
+
+## What P10 added: evals and hardening
+
+| Piece | What it does |
+|---|---|
+| `core/evals/run_evals.py` | Runs `golden/*.yaml` (contract §8) through the real core in-process (throwaway `SANTRO_HOME`, simulated tools, approvals auto-approved). Grades route, tools, approval tier and reply; writes `report.md` with pass rate by category, a routing confusion table, latency p50/p95 and failures. `--fake` uses an oracle model that replays each case's expected answer (CI). Guide: `docs/EVALS.md`. |
+| `santro.api.schemas.evals` | `EvalCase` mirrors §8, including `fixtures` (contract 1.2.0, REQ-002). |
+| `santro.storage.backup` | `santro.db` → `backups/santro-<UTC>.db` on every start, before migrations (SQLite online backup); the newest 5 are kept. |
+| `santro.app.stop_within` | Each subsystem's shutdown gets 10 s; a hung or failing one is logged and skipped, so the database is always closed cleanly. uvicorn gives open WebSockets 5 s to close. |
+| Voice supervision | The restart budget (3 tries: 1 s, 5 s, 30 s) is no longer refilled by a restart that comes back up, only by a manual start or 2 minutes of stable running; `voice.jsonl` now rotates (5 MB × 3). Tool servers were already supervised with exponential backoff (P4). |
+| `santro doctor` (`santro.observability.doctor`) | Checks home and disk, settings, database integrity, Ollama and models, keyring, port 7777, microphone (in a child process) and voice models; prints the fix for each problem; `--json` for the app; exit 1 on any failure. |
 
 ## What P9 added: the proactive engine
 
@@ -382,3 +393,10 @@ writer in the background → `run.finished` exactly once (`try/finally`).
 | D92 | Watchers record a baseline on their first run and only notify about items that appear afterwards; per-item `dedupe_key`s make repeats harmless. CI failures on main/master/trunk/develop are high priority, others normal. VIP email notifications carry sender, subject and a 140-char snippet, never the body. | Enabling a watcher must not flood the user; privacy rules forbid logging or relaying full email bodies. |
 | D93 | Plug-ins get `ctx.call_tool` for **read-tier** tools only (checked against the gateway's tier before invoking) and a per-plug-in key-value namespace (`plugin:<name>` in `kv_state`). | Watchers run unattended: nothing they do may need an approval. |
 | D94 | `SANTRO_PROACTIVE=0` disables the scheduler (tests set it); freezegun tests run the core's lifespan in the test's event loop with `real_asyncio=True`, so APScheduler's timers keep working while wall-clock time is frozen. | Deterministic scheduling tests with the real scheduler and job store. |
+| D95 | Evals run in-process with the real brain, gateway and approvals, but **simulated tools** built from the servers' own `ToolDefinition`s (imported, never run) plus stand-ins for Codex's fast-path tools until those servers exist. Every approval is approved; the highest tier requested is graded. | Measures exactly what the model and policy decide without touching the PC; stays correct as servers change, since specs come from the code. |
+| D96 | Contract **1.2.0** (REQ-002): eval cases may carry `fixtures` (simulated tool results), and §8 states the grading rules: ordered subsequence for `tools`, subset args (case-insensitive strings), highest approval tier, `chitchat` reports `agent`. | Injection cases need attacker-controlled tool output; case authors (Codex) and the runner must agree on grading. |
+| D97 | `--fake` evals use an oracle model that replays each case's expectation (filling required args the case leaves open with placeholders). CI runs it on every push once golden cases exist. | Without Ollama in CI, this still catches broken cases and regressions in the fast path, router plumbing, tiers, taint escalation and approvals. |
+| D98 | Startup backups use SQLite's online backup API before migrations and keep 5; a failed backup logs a warning and never blocks startup. `santro doctor` tells you how to restore one. | A bad migration or corruption is recoverable without making startup fragile. |
+| D99 | `santro doctor` lists audio devices in a child process (`python -m voice devices`) and probes the keyring with a throwaway entry; checks run concurrently, each capped at 30 s, and a crashing check is reported as a failure, not raised. | A broken audio driver or keyring daemon must not hang or crash the self-check. |
+| D100 | Hardening fix: the voice restart budget was refilled by every successful restart, so a process that crashed soon after starting was restarted forever. Now only a manual start, or a crash after 2 minutes of stable running, refills it. | Supervision must give up on a crash loop and say so (`voice.status.reason`). |
+| D101 | Tests that touch a live core's objects directly (submit a run, decide an approval) do it on the core's own loop via `LiveServer.in_core`, never from the test's loop. | The harness runs uvicorn in a thread; cancelling a task or sharing an `asyncio.Lock` across loops is a race. It made `test_kill_is_fast_and_total` flaky on Windows (`run.finished` before `tool.finished`); the core's ordering was never at fault. |

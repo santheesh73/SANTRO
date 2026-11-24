@@ -1,0 +1,9 @@
+- id: apps-001
+  input: "open vs code"
+  expect:
+    route: fast
+    tools:
+      - name: apps.launch
+        args: { name: vscode }
+    approval: none
+  tags: [apps, fast-path]

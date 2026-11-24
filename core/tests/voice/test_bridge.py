@@ -262,3 +262,42 @@ async def test_models_are_checked_before_spawning(
         monkeypatch.setattr(bridge, "_launch", fake_launch)
         again = await api.post("/voice/start")
         assert again.status_code == 503 and launched == [True]
+
+
+async def test_a_crash_looping_voice_process_is_given_up_on(
+    open_core: Callable[..., Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each restart that comes back up must not refill the restart budget (P10 fix)."""
+    import asyncio
+    import time
+
+    import santro.voice_bridge.client as client
+
+    monkeypatch.setattr(client, "RESTART_BACKOFF_S", (0.05, 0.05))
+
+    async def until(condition: Callable[[], object], timeout: float = 60) -> None:
+        deadline = time.monotonic() + timeout
+        while not condition():
+            assert time.monotonic() < deadline, "timed out"
+            await asyncio.sleep(0.05)
+
+    async with open_core(FakeLLM(), voice_command(wavs=())) as api:
+        assert (await api.post("/voice/start")).status_code == 200
+        bridge = api.server.app.state.services.voice
+        killed: list[int] = []
+        for _ in range(3):  # the first process and its two restarts
+            await until(
+                lambda: (
+                    bridge._process is not None
+                    and bridge._process.pid not in killed
+                    and bridge.status.running
+                )
+            )
+            killed.append(bridge._process.pid)
+            bridge._process.kill()
+        await until(lambda: "keeps exiting" in (bridge.status.reason or ""))
+        await asyncio.sleep(0.3)
+        assert bridge._process is None and not bridge.status.running
+        # Starting it again by hand gives it a fresh budget.
+        assert (await api.post("/voice/start")).status_code == 200
+        assert bridge._restarts == 0
