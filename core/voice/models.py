@@ -59,19 +59,16 @@ def assets(config: VoiceConfig) -> list[Asset]:
 
 
 def whisper_present(config: VoiceConfig) -> bool:
-    from faster_whisper.utils import download_model
+    """Whether the Hugging Face cache holds the model, checked on disk only.
 
+    Importing faster-whisper (CTranslate2, PyAV, tokenizers) takes seconds on a cold Windows
+    disk, so the check must not need it.
+    """
     from voice.stt import whisper_root
 
-    try:
-        download_model(
-            config.stt_model,
-            cache_dir=str(whisper_root(Path(config.model_dir))),
-            local_files_only=True,
-        )
-    except Exception:
-        return False
-    return True
+    root = whisper_root(Path(config.model_dir))
+    repo = f"models--Systran--faster-whisper-{config.stt_model}"
+    return any((root / repo / "snapshots").glob("*/model.bin"))
 
 
 def missing(config: VoiceConfig) -> list[str]:

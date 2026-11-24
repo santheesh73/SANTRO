@@ -251,6 +251,4 @@ class VoiceServer:
         self._stop_capture()
         if self.pipeline is not None:
             await self.pipeline.aclose()
-        self._pub.close()
-        self._rep.close()
-        self._ctx.term()
+        self._ctx.destroy(linger=0)
