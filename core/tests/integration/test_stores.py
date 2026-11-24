@@ -103,3 +103,27 @@ async def test_voice_bridge_unavailable_semantics() -> None:
     assert (await voice.stop()).running is False
     assert (await voice.ptt_stop()).state == "disabled"
     assert await voice.stop_activity() is False
+
+
+async def test_concurrent_finish_emits_once(db: Database) -> None:
+    """The kill switch and a run's cleanup may finish the same action at once (Windows CI)."""
+    import asyncio
+
+    from santro.tools.actions import ActionLog
+
+    bus = EventBus()
+    sub = bus.subscribe()
+    actions = ActionLog(db, bus)
+    action = await actions.start(tool="notes.list", args={}, tier="read", run_id="run_x")
+    assert (await sub.get()).type == "tool.started"
+    results = await asyncio.gather(
+        actions.cancel_running(reason="kill"),
+        actions.cancel_running(run_id=None, reason="settle"),
+        actions.finish(action.id, "succeeded"),
+    )
+    finished = []
+    while sub._queue:  # drain what was published
+        finished.append(await sub.get())
+    assert [e.type for e in finished] == ["tool.finished"]
+    assert results[0] + results[1] >= 1
+    assert (await actions.get(action.id)).status in {"cancelled", "succeeded"}

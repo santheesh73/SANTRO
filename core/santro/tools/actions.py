@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 from pydantic import JsonValue
 from sqlmodel import col, select
 
@@ -28,6 +30,9 @@ class ActionLog:
     def __init__(self, db: Database, bus: EventBus) -> None:
         self._db = db
         self._bus = bus
+        # Serialises finishing: the kill switch and a run's own cleanup can race to finish the
+        # same action; only the first may change it and emit tool.finished.
+        self._finishing = asyncio.Lock()
 
     async def start(
         self,
@@ -64,7 +69,7 @@ class ActionLog:
         summary: str | None = None,
         error: ApiError | None = None,
     ) -> Action:
-        async with self._db.session() as s:
+        async with self._finishing, self._db.session() as s:
             row = await s.get(ActionRow, action_id)
             if row is None:
                 raise not_found("Action", action_id)
