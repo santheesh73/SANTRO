@@ -24,6 +24,7 @@ import json
 import os
 import re
 import secrets
+import subprocess
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -87,6 +88,42 @@ def approval_answer(text: str) -> bool | None:
     return None
 
 
+class _Child:
+    """A child process driven from threads, so it works on any event loop.
+
+    ``asyncio.create_subprocess_exec`` needs the Proactor loop on Windows, but uvicorn runs the
+    core on a selector loop there (which ZeroMQ also prefers), so plain ``subprocess`` it is.
+    """
+
+    def __init__(self, popen: subprocess.Popen[bytes]) -> None:
+        self.popen = popen
+
+    @property
+    def pid(self) -> int:
+        return self.popen.pid
+
+    @property
+    def returncode(self) -> int | None:
+        return self.popen.poll()
+
+    async def readline(self, timeout_s: float) -> bytes:
+        assert self.popen.stdout is not None
+        return await asyncio.wait_for(asyncio.to_thread(self.popen.stdout.readline), timeout_s)
+
+    async def wait(self) -> int:
+        return await asyncio.to_thread(self.popen.wait)
+
+    def kill(self) -> None:
+        with contextlib.suppress(OSError):
+            self.popen.kill()
+
+    def close_pipes(self) -> None:
+        for pipe in (self.popen.stdin, self.popen.stdout):
+            if pipe is not None:
+                with contextlib.suppress(OSError):
+                    pipe.close()
+
+
 def voice_extra_missing() -> str | None:
     missing = [name for name in VOICE_DEPS if importlib.util.find_spec(name) is None]
     return NO_EXTRA if missing else None
@@ -126,7 +163,7 @@ class VoiceBridge:
         self._runs: RunManager | None = None
         self._sessions: SessionManager | None = None
         self._approvals: ApprovalService | None = None
-        self._process: asyncio.subprocess.Process | None = None
+        self._process: _Child | None = None
         self._token = ""
         self._ctx: Any = None
         self._req: Any = None
@@ -261,26 +298,29 @@ class VoiceBridge:
         env = {**os.environ, TOKEN_ENV: self._token, "SANTRO_HOME": str(self._paths.home)}
         self._paths.logs.mkdir(parents=True, exist_ok=True)
         try:
-            process = await asyncio.create_subprocess_exec(
-                *self._argv(),
-                stdin=asyncio.subprocess.PIPE,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.DEVNULL,
-                env=env,
+            process = _Child(
+                await asyncio.to_thread(
+                    subprocess.Popen,  # our own interpreter and module, no shell
+                    self._argv(),
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,
+                    env=env,
+                )
             )
         except OSError as exc:
             raise SantroError("unavailable", f"Couldn't start the voice process: {exc}") from exc
-        assert process.stdout is not None
         try:
-            line = await asyncio.wait_for(process.stdout.readline(), HANDSHAKE_TIMEOUT_S)
+            line = await process.readline(HANDSHAKE_TIMEOUT_S)
             handshake = Handshake.model_validate_json(line)
         except (TimeoutError, ValueError) as exc:
-            with contextlib.suppress(ProcessLookupError):
-                process.kill()
+            process.kill()
             await process.wait()
+            process.close_pipes()
             raise SantroError("unavailable", "The voice process didn't start") from exc
         if not handshake.ok:
             await process.wait()
+            process.close_pipes()
             reason = handshake.reason or "The voice process refused to start"
             self._set(available=False, reason=reason)
             raise SantroError("unavailable", reason)
@@ -313,10 +353,11 @@ class VoiceBridge:
         assert self._paths is not None and self._settings is not None
         return Configure(token=self._token, config=voice_config(self._settings(), self._paths))
 
-    async def _supervise(self, process: asyncio.subprocess.Process) -> None:
+    async def _supervise(self, process: _Child) -> None:
         code = await process.wait()
         if process is not self._process:
             return
+        process.close_pipes()
         self._close_sockets()
         self._process = None
         self._set(running=False, state="disabled")
@@ -339,9 +380,10 @@ class VoiceBridge:
             try:
                 await asyncio.wait_for(process.wait(), 3)
             except TimeoutError:
-                with contextlib.suppress(ProcessLookupError):
-                    process.kill()
+                process.kill()
                 await process.wait()
+        if process is not None:
+            process.close_pipes()
         self._close_sockets()
 
     def _close_sockets(self) -> None:
@@ -447,20 +489,17 @@ class VoiceBridge:
         if self._status.running:
             data = (await self._command_reply("devices"))["data"]
             return VoiceDevices.model_validate(data)
-        process = await asyncio.create_subprocess_exec(
-            sys.executable,
-            "-m",
-            "voice",
-            "devices",
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.DEVNULL,
-        )
         try:
-            out, _ = await asyncio.wait_for(process.communicate(), 15)
-            return VoiceDevices.model_validate_json(out)
-        except (TimeoutError, ValueError) as exc:
-            with contextlib.suppress(ProcessLookupError):
-                process.kill()
+            result = await asyncio.to_thread(
+                subprocess.run,
+                [sys.executable, "-m", "voice", "devices"],
+                capture_output=True,
+                stdin=subprocess.DEVNULL,
+                timeout=15,
+                check=False,
+            )
+            return VoiceDevices.model_validate_json(result.stdout)
+        except (subprocess.TimeoutExpired, ValueError, OSError) as exc:
             raise SantroError("unavailable", "Couldn't list audio devices") from exc
 
     # ----------------------------------------------------------------- voice → core
