@@ -81,6 +81,39 @@ def _session(path: Path) -> object:
     return ort.InferenceSession(str(path), sess_options=options, providers=["CPUExecutionProvider"])
 
 
+class FeaturePipeline:
+    """openWakeWord's shared front end: audio → melspectrogram → 96-d speech embeddings.
+
+    Used by the live detector and by wake-word training (``voice.training``), so a trained model
+    sees exactly the features it will get at runtime.
+    """
+
+    def __init__(self, melspec: Path, embedding: Path) -> None:
+        self._mel: object = _session(melspec)
+        self._emb: object = _session(embedding)
+
+    def melspectrogram(self, samples: Int16) -> npt.NDArray[np.float32]:
+        x = samples.astype(np.float32)[None, :]
+        out = self._mel.run(None, {"input": x})  # type: ignore[attr-defined]
+        return np.asarray(np.squeeze(out[0]) / 10 + 2, dtype=np.float32)
+
+    def embed(self, windows: npt.NDArray[np.float32]) -> npt.NDArray[np.float32]:
+        out = self._emb.run(None, {"input_1": windows})  # type: ignore[attr-defined]
+        return np.asarray(out[0], dtype=np.float32).reshape(len(windows), -1)
+
+    def embeddings(self, samples: Int16) -> npt.NDArray[np.float32]:
+        """All embeddings of a clip (one per 80 ms once 76 mel frames are available)."""
+        spec = self.melspectrogram(samples)
+        windows = [
+            spec[i : i + MEL_WINDOW]
+            for i in range(0, spec.shape[0], MEL_STEP)
+            if spec[i : i + MEL_WINDOW].shape[0] == MEL_WINDOW
+        ]
+        if not windows:
+            return np.zeros((0, 96), dtype=np.float32)
+        return self.embed(np.asarray(windows, dtype=np.float32)[..., None])
+
+
 class WakeWordDetector:
     """Feed int16 audio of any length; returns the best wake score of the chunks it completed."""
 
@@ -88,8 +121,7 @@ class WakeWordDetector:
         self.files = files
         self.name = files.name
         self.threshold = threshold
-        self._mel: object = _session(files.melspec)
-        self._emb: object = _session(files.embedding)
+        self.features = FeaturePipeline(files.melspec, files.embedding)
         self._model: object = _session(files.model)
         inputs = self._model.get_inputs()  # type: ignore[attr-defined]
         self._model_input = inputs[0].name
@@ -101,32 +133,16 @@ class WakeWordDetector:
                 hint="Say 'hey jarvis' until hey_santro.onnx is trained (P8).",
             )
         rng = np.random.default_rng(0)
-        self._warm_features = self._embeddings(
+        self._warm_features = self.features.embeddings(
             rng.integers(-1000, 1000, 16000 * 4).astype(np.int16)
         )
         self.reset()
 
-    # -- model calls -------------------------------------------------------------------
-
-    def _melspectrogram(self, samples: Int16) -> npt.NDArray[np.float32]:
-        x = samples.astype(np.float32)[None, :]
-        out = self._mel.run(None, {"input": x})  # type: ignore[attr-defined]
-        return np.asarray(np.squeeze(out[0]) / 10 + 2, dtype=np.float32)
-
-    def _embed(self, windows: npt.NDArray[np.float32]) -> npt.NDArray[np.float32]:
-        out = self._emb.run(None, {"input_1": windows})  # type: ignore[attr-defined]
-        return np.asarray(out[0], dtype=np.float32).reshape(len(windows), -1)
-
-    def _embeddings(self, samples: Int16) -> npt.NDArray[np.float32]:
-        spec = self._melspectrogram(samples)
-        windows = [
-            spec[i : i + MEL_WINDOW]
-            for i in range(0, spec.shape[0], MEL_STEP)
-            if spec[i : i + MEL_WINDOW].shape[0] == MEL_WINDOW
-        ]
-        return self._embed(np.asarray(windows, dtype=np.float32)[..., None])
-
     # -- streaming ---------------------------------------------------------------------
+
+    def window(self) -> npt.NDArray[np.float32]:
+        """The embeddings the last score was computed from (used for hard-negative mining)."""
+        return np.asarray(self._features[-self._n_features :], dtype=np.float32)
 
     def reset(self) -> None:
         self._raw: deque[int] = deque(maxlen=16000 * 10)
@@ -138,9 +154,11 @@ class WakeWordDetector:
     def _chunk(self, chunk: Int16) -> float:
         self._raw.extend(chunk.tolist())
         recent = np.fromiter(self._raw, dtype=np.int16)[-(CHUNK + MEL_CONTEXT) :]
-        self._mel_buffer = np.vstack((self._mel_buffer, self._melspectrogram(recent)))[-970:]
+        self._mel_buffer = np.vstack((self._mel_buffer, self.features.melspectrogram(recent)))[
+            -970:
+        ]
         window = self._mel_buffer[-MEL_WINDOW:][None, :, :, None]
-        self._features = np.vstack((self._features, self._embed(window)))[-FEATURE_HISTORY:]
+        self._features = np.vstack((self._features, self.features.embed(window)))[-FEATURE_HISTORY:]
         features = self._features[-self._n_features :][None, :, :].astype(np.float32)
         score = float(
             np.asarray(self._model.run(None, {self._model_input: features})[0]).reshape(-1)[0]  # type: ignore[attr-defined]

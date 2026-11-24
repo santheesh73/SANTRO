@@ -46,8 +46,10 @@ with the reason.
 
 ## Using it
 
-- **Wake word:** say **"hey jarvis"** until `hey_santro.onnx` is trained (phase P8 puts it in
-  `~/.santro/wakeword/`; Santro then switches automatically). Then speak your request.
+- **Wake word:** say **"hey jarvis"** until you train **"hey santro"** (about 40 minutes on a
+  desktop CPU, see `models/wakeword/README.md`):
+  `uv sync --extra voice --extra wakeword` then
+  `uv run python models/wakeword/train_hey_santro.py`. Santro switches to it on the next start.
 - **Push-to-talk:** hold the app's talk button (`POST /voice/ptt/start` … `/voice/ptt/stop`). Set
   `[voice] ptt_only = true` to turn the wake word off entirely.
 - **Barge-in:** just talk while Santro is speaking. Turn it off with `[voice] barge_in = false`
