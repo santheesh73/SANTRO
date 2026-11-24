@@ -111,7 +111,9 @@ async def test_dangerous_only_approvable_in_app(
         approvals = api.server.app.state.services.approvals
         for channel in ("voice", "telegram"):
             with pytest.raises(SantroError) as excinfo:
-                await approvals.decide(approval["id"], approve=True, channel=channel)
+                await api.server.in_core(
+                    approvals.decide(approval["id"], approve=True, channel=channel)
+                )
             assert excinfo.value.code == "permission"
         assert not (tmp_path / "lab_ran.txt").exists(), "nothing ran while waiting"
         decided = await api.post(f"/approvals/{approval['id']}", json={"decision": "approve"})
@@ -144,7 +146,9 @@ async def test_prompt_injection_cannot_execute(
         assert INJECTION_COMMAND in approval["preview"]
         approvals = api.server.app.state.services.approvals
         with pytest.raises(SantroError):
-            await approvals.decide(approval["id"], approve=True, channel="voice")
+            await api.server.in_core(
+                approvals.decide(approval["id"], approve=True, channel="voice")
+            )
         await api.post(f"/approvals/{approval['id']}", json={"decision": "deny"})
         events = await finish(stream, run_id)
     assert not (tmp_path / "lab_ran.txt").exists(), "the injected command never ran"

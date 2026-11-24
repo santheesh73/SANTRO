@@ -13,11 +13,11 @@ import json
 import sys
 import threading
 import time
-from collections.abc import AsyncIterator, Callable, Iterator
+from collections.abc import AsyncIterator, Callable, Coroutine, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import ModuleType
-from typing import Any
+from typing import Any, TypeVar
 
 import httpx
 import uvicorn
@@ -43,6 +43,9 @@ def load_script(name: str) -> ModuleType:
     return module
 
 
+T = TypeVar("T")
+
+
 class LiveServer:
     """uvicorn on ``127.0.0.1:<free port>`` in a background thread."""
 
@@ -61,6 +64,15 @@ class LiveServer:
         except BaseException as exc:  # surfaced by __enter__
             self._error = exc
             raise
+
+    async def in_core(self, coro: Coroutine[Any, Any, T]) -> T:
+        """Await ``coro`` on the core's own event loop (uvicorn's thread).
+
+        Core objects (tasks, locks, the bus) belong to that loop: starting a run or cancelling
+        one from the test's loop is a cross-thread race.
+        """
+        loop = self._server.servers[0].get_loop()
+        return await asyncio.wrap_future(asyncio.run_coroutine_threadsafe(coro, loop))
 
     def __enter__(self) -> LiveServer:
         self._thread.start()

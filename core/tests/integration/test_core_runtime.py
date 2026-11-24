@@ -254,14 +254,16 @@ async def test_dangerous_cannot_be_approved_from_voice(core: Callable[..., Any])
             requested = (await stream.wait_type("approval.requested")).data.model_dump()
             approvals = api.server.app.state.services.approvals
             with pytest.raises(SantroError) as excinfo:
-                await approvals.decide(requested["approval"]["id"], approve=True, channel="voice")
+                await api.server.in_core(
+                    approvals.decide(requested["approval"]["id"], approve=True, channel="voice")
+                )
             assert excinfo.value.code == "permission"
             with pytest.raises(SantroError):
-                await approvals.decide(
-                    requested["approval"]["id"], approve=True, channel="telegram"
+                await api.server.in_core(
+                    approvals.decide(requested["approval"]["id"], approve=True, channel="telegram")
                 )
-            denied = await approvals.decide(
-                requested["approval"]["id"], approve=False, channel="voice"
+            denied = await api.server.in_core(
+                approvals.decide(requested["approval"]["id"], approve=False, channel="voice")
             )
             assert denied.status == "denied" and denied.resolved_by == "voice"
 
@@ -273,8 +275,8 @@ async def test_write_can_be_approved_from_telegram(core: Callable[..., Any]) -> 
             accepted = await api.send(session["id"], "file it")
             requested = (await stream.wait_type("approval.requested")).data.model_dump()
             approvals = api.server.app.state.services.approvals
-            approved = await approvals.decide(
-                requested["approval"]["id"], approve=True, channel="telegram"
+            approved = await api.server.in_core(
+                approvals.decide(requested["approval"]["id"], approve=True, channel="telegram")
             )
             assert approved.status == "approved" and approved.voice_allowed
             await stream.run_finished(accepted["run_id"])
@@ -306,8 +308,8 @@ async def test_kill_is_fast_and_total(core: Callable[..., Any]) -> None:
         async with api.events() as stream:
             slow = await api.send(session["id"], "slow")
             await stream.wait_type("assistant.token")
-            gated_msg, gated = await services.runs.submit(
-                session["id"], "gated", brain=ApprovalBrain()
+            gated_msg, gated = await api.server.in_core(
+                services.runs.submit(session["id"], "gated", brain=ApprovalBrain())
             )
             await stream.wait_type("approval.requested")
             loop = asyncio.get_running_loop()
@@ -333,7 +335,7 @@ async def test_restart_recovers_stale_state(core: Callable[..., Any]) -> None:
         session = await api.new_session()
         services = api.server.app.state.services
         # Simulate a crash: stop the task without letting the run finish cleanly.
-        _, run_id = await services.runs.submit(session["id"], "x")
+        _, run_id = await api.server.in_core(services.runs.submit(session["id"], "x"))
         await asyncio.sleep(0.05)
         services.runs._active.clear()
     async with core() as api:
