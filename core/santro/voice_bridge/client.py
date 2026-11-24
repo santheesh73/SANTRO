@@ -26,7 +26,9 @@ import re
 import secrets
 import subprocess
 import sys
+import threading
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -124,6 +126,78 @@ class _Child:
                     pipe.close()
 
 
+class _Link:
+    """The core's ZeroMQ client: plain sockets in worker threads, so it runs on any event loop.
+
+    ``zmq.asyncio`` needs tornado on Windows' default Proactor loop; threads need nothing. The
+    REQ socket lives in a single-thread executor; the SUB socket in a daemon reader thread that
+    hands raw events to the loop. ``close()`` stops both and destroys the context.
+    """
+
+    def __init__(self, pub: str, rep: str, on_event: Callable[[bytes], None]) -> None:
+        import zmq
+
+        self._zmq = zmq
+        self._ctx = zmq.Context()
+        self._rep_url = rep
+        self._req: Any = None
+        self._pool = ThreadPoolExecutor(1, thread_name_prefix="voice-req")
+        self._stop = threading.Event()
+        self._reader = threading.Thread(
+            target=self._read, args=(pub, on_event), name="voice-sub", daemon=True
+        )
+        self._reader.start()
+
+    def _read(self, pub: str, on_event: Callable[[bytes], None]) -> None:
+        zmq = self._zmq
+        sub = self._ctx.socket(zmq.SUB)
+        sub.setsockopt(zmq.LINGER, 0)
+        sub.setsockopt(zmq.SUBSCRIBE, b"")
+        sub.connect(pub)
+        try:
+            while not self._stop.is_set():
+                if sub.poll(100):
+                    on_event(sub.recv())
+        except zmq.ZMQError:  # context terminated during shutdown
+            pass
+        finally:
+            sub.close(linger=0)
+
+    def _request_sync(self, raw: bytes, wait_s: float) -> bytes | None:
+        zmq = self._zmq
+        if self._req is None:
+            self._req = self._ctx.socket(zmq.REQ)
+            self._req.setsockopt(zmq.LINGER, 0)
+            self._req.setsockopt(zmq.REQ_RELAXED, 1)
+            self._req.setsockopt(zmq.REQ_CORRELATE, 1)
+            self._req.connect(self._rep_url)
+        self._req.send(raw)
+        if self._req.poll(int(wait_s * 1000)):
+            reply: bytes = self._req.recv()
+            return reply
+        return None
+
+    async def request(self, raw: bytes, wait_s: float) -> bytes | None:
+        """The reply, or ``None`` after ``wait_s``."""
+        loop = asyncio.get_running_loop()
+        return await loop.run_in_executor(self._pool, self._request_sync, raw, wait_s)
+
+    def close(self) -> None:
+        """Blocking (≤ ~2 s): call it via ``asyncio.to_thread``."""
+        self._stop.set()
+
+        def close_req() -> None:
+            if self._req is not None:
+                self._req.close(linger=0)
+                self._req = None
+
+        with contextlib.suppress(Exception):
+            self._pool.submit(close_req).result(timeout=1)
+        self._pool.shutdown(wait=False, cancel_futures=True)
+        self._reader.join(timeout=1)
+        self._ctx.destroy(linger=0)  # closes anything left, then terminates: never blocks
+
+
 def voice_extra_missing() -> str | None:
     missing = [name for name in VOICE_DEPS if importlib.util.find_spec(name) is None]
     return NO_EXTRA if missing else None
@@ -165,10 +239,9 @@ class VoiceBridge:
         self._approvals: ApprovalService | None = None
         self._process: _Child | None = None
         self._token = ""
-        self._ctx: Any = None
-        self._req: Any = None
-        self._sub: Any = None
+        self._link: _Link | None = None
         self._req_lock = asyncio.Lock()
+        self._inbox: asyncio.Queue[bytes] | None = None
         self._tasks: set[asyncio.Task[Any]] = set()
         self._speech: dict[str, _Speech] = {}
         self._pending: dict[str, Approval] = {}  # voice-allowed approvals awaiting an answer
@@ -288,9 +361,6 @@ class VoiceBridge:
             raise
 
     async def _spawn_process(self) -> None:
-        import zmq
-        import zmq.asyncio
-
         from voice.ipc import TOKEN_ENV, Handshake
 
         assert self._paths is not None and self._settings is not None
@@ -325,17 +395,21 @@ class VoiceBridge:
             self._set(available=False, reason=reason)
             raise SantroError("unavailable", reason)
         self._process = process
-        self._ctx = zmq.asyncio.Context()
-        self._req = self._ctx.socket(zmq.REQ)
-        self._req.setsockopt(zmq.LINGER, 0)
-        self._req.setsockopt(zmq.REQ_RELAXED, 1)
-        self._req.setsockopt(zmq.REQ_CORRELATE, 1)
-        self._req.connect(handshake.rep)
-        self._sub = self._ctx.socket(zmq.SUB)
-        self._sub.setsockopt(zmq.LINGER, 0)
-        self._sub.setsockopt(zmq.SUBSCRIBE, b"")
-        self._sub.connect(handshake.pub)
-        self._spawn(self._read_events(self._sub))
+        assert handshake.pub is not None and handshake.rep is not None
+        loop = asyncio.get_running_loop()
+        inbox: asyncio.Queue[bytes] = asyncio.Queue(maxsize=2000)
+        self._inbox = inbox
+
+        def deliver(raw: bytes) -> None:  # from the reader thread
+            def put() -> None:
+                with contextlib.suppress(asyncio.QueueFull):  # behind: drop (levels are the bulk)
+                    inbox.put_nowait(raw)
+
+            with contextlib.suppress(RuntimeError):  # loop closed during shutdown
+                loop.call_soon_threadsafe(put)
+
+        self._link = await asyncio.to_thread(_Link, handshake.pub, handshake.rep, deliver)
+        self._spawn(self._read_events(inbox))
         self._spawn(self._supervise(process))
         reply = await self._send(self._configure_command(), wait_s=COMMAND_TIMEOUT_S)
         if not reply.get("ok"):
@@ -358,7 +432,7 @@ class VoiceBridge:
         if process is not self._process:
             return
         process.close_pipes()
-        self._close_sockets()
+        await self._close_link()
         self._process = None
         self._set(running=False, state="disabled")
         if not self._wanted:
@@ -384,26 +458,29 @@ class VoiceBridge:
                 await process.wait()
         if process is not None:
             process.close_pipes()
-        self._close_sockets()
+        await self._close_link()
 
-    def _close_sockets(self) -> None:
-        if self._ctx is not None:
-            self._ctx.destroy(linger=0)  # closes every socket, then terminates: never blocks
-        self._ctx = self._req = self._sub = None
+    async def _close_link(self) -> None:
+        inbox, self._inbox = self._inbox, None
+        if inbox is not None:
+            with contextlib.suppress(asyncio.QueueFull):
+                inbox.put_nowait(b"")  # wakes the event reader so it can exit
+        link, self._link = self._link, None
+        if link is not None:
+            await asyncio.to_thread(link.close)
 
     # ----------------------------------------------------------------- commands
 
     async def _send(self, command: Any, *, wait_s: float = 10.0) -> dict[str, Any]:
         from voice.ipc import encode_command
 
-        if self._req is None:
+        link = self._link
+        if link is None:
             raise SantroError("unavailable", "The voice process isn't running")
         async with self._req_lock:
-            await self._req.send(encode_command(command))
-            try:
-                raw = await asyncio.wait_for(self._req.recv(), wait_s)
-            except TimeoutError as exc:
-                raise SantroError("timeout", "The voice process didn't answer") from exc
+            raw = await link.request(encode_command(command), wait_s)
+        if raw is None:
+            raise SantroError("timeout", "The voice process didn't answer")
         reply: dict[str, Any] = json.loads(raw)
         return reply
 
@@ -463,7 +540,7 @@ class VoiceBridge:
         """Kill switch: stop TTS and clear the queue. Returns whether anything was stopped."""
         for speech in self._speech.values():
             speech.muted = True
-        if not self._status.running or self._req is None:
+        if not self._status.running or self._link is None:
             return False
         try:
             reply = await self._command_reply("stop_speaking", wait_s=0.3)
@@ -504,14 +581,13 @@ class VoiceBridge:
 
     # ----------------------------------------------------------------- voice → core
 
-    async def _read_events(self, socket: Any) -> None:
+    async def _read_events(self, inbox: asyncio.Queue[bytes]) -> None:
         from voice.ipc import decode_event
 
-        while True:
-            try:
-                raw = await socket.recv()
-            except Exception:  # socket closed on shutdown
-                return
+        while self._inbox is inbox:
+            raw = await inbox.get()
+            if not raw:
+                continue
             try:
                 event = decode_event(raw)
                 await self._on_voice_event(event)
