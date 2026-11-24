@@ -139,3 +139,24 @@ test("recovers from an invalid token and persists the chosen theme", async ({ pa
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
 });
+
+test("streams replies and run steps, and cancels a slow run", async ({ page }) => {
+  await signIn(page);
+  await expect(page.getByText("Core online", { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Chat", exact: true }).click();
+  await page.getByLabel("Message Santro").fill("hello from chat");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByText("Here's what I found about", { exact: false })).toBeVisible();
+  await expect(page.getByLabel("Live run")).toContainText("Recalled 2 relevant memories");
+  await page.getByLabel("Message Santro").fill("slow please");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByRole("button", { name: "Cancel run" })).toBeVisible();
+  await expect(page.getByLabel("Live run")).toContainText("step 1/10");
+  await page.getByRole("button", { name: "Cancel run" }).click();
+  await expect(page.getByText("cancelled", { exact: true })).toBeVisible();
+  await page.getByLabel("Message Santro").fill("continue after cancellation");
+  await expect(page.getByRole("button", { name: "Send" })).toBeEnabled();
+  await page.getByLabel("Message Santro").fill("fail this run");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByLabel("Live run")).toContainText("failed");
+});

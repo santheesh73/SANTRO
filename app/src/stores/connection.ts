@@ -6,6 +6,7 @@ import type { Health } from "../api/client";
 import type { SantroEvent } from "../api/events";
 import { subscribeToCore } from "../api/ws";
 import { resetVoice, useVoice } from "./voice";
+import { useRuns } from "./runs";
 
 type Connection = {
   phase: "connecting" | "online" | "offline" | "mismatch";
@@ -29,6 +30,7 @@ export const useConnection = create<Connection>(() => initial);
 let connectionSequence = 0;
 
 export function dispatchCoreEvent(event: SantroEvent) {
+  useRuns.getState().dispatch(event);
   switch (event.type) {
     case "hello":
       useConnection.setState({
