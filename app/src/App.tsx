@@ -24,12 +24,13 @@ import { coreOrigin } from "./api/client";
 import { contractVersion } from "./api/version";
 import { CommandDialog } from "./components/ui/Dialog";
 import { Orb } from "./features/orb/Orb";
+import { ChatPage } from "./features/chat/ChatPage";
 import { startConnection, useConnection } from "./stores/connection";
 import { useVoice } from "./stores/voice";
 
 const sections = [
   { title: "Home", icon: House, path: "/" },
-  { title: "Chat", icon: MessageSquare },
+  { title: "Chat", icon: MessageSquare, path: "/chat" },
   { title: "Activity", icon: Activity },
   { title: "Approvals", icon: ShieldCheck },
   { title: "Memory", icon: Database },
@@ -56,6 +57,8 @@ const phaseLabels = {
 function VoiceHome() {
   const { phase, contract, coreVersion, health, problem } = useConnection();
   const voice = useVoice((value) => value.status);
+  const [quickInput, setQuickInput] = useState("");
+  const navigate = useNavigate();
 
   return (
     <>
@@ -81,6 +84,24 @@ function VoiceHome() {
             : "Voice status will appear when the core connects."}
         </p>
       </motion.section>
+      <form
+        className="home-quick-input"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (quickInput.trim()) navigate("/chat", { state: { draft: quickInput.trim() } });
+        }}
+      >
+        <label htmlFor="home-quick-input">Ask Santro</label>
+        <input
+          id="home-quick-input"
+          value={quickInput}
+          onChange={(event) => setQuickInput(event.target.value)}
+          placeholder="What can I help with?"
+        />
+        <button className="primary-button" disabled={!quickInput.trim()}>
+          Start chat
+        </button>
+      </form>
       {phase === "offline" && (
         <section className="callout" aria-labelledby="offline-title">
           <WifiOff size={22} />
@@ -339,6 +360,7 @@ export default function App() {
             ) : (
               <Routes>
                 <Route index element={<VoiceHome />} />
+                <Route path="/chat" element={<ChatPage token={override} />} />
                 <Route
                   path="/settings"
                   element={<Settings overridden={Boolean(override)} onTokenChange={changeToken} />}
