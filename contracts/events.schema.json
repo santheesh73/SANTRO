@@ -3,7 +3,7 @@
   "$id": "https://santro.local/contracts/events.schema.json",
   "title": "Santro WebSocket events",
   "description": "Server → client events (contract §5). Every message is one of oneOf, discriminated by `type`. The only client → server message is $defs/ClientPing.",
-  "x-contract-version": "1.0.0",
+  "x-contract-version": "1.1.0",
   "$defs": {
     "Action": {
       "additionalProperties": false,
@@ -2361,6 +2361,30 @@
           "default": false,
           "title": "Ptt Only",
           "type": "boolean"
+        },
+        "input_device": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Input Device"
+        },
+        "output_device": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Output Device"
         }
       },
       "title": "VoiceSettings",

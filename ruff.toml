@@ -15,7 +15,8 @@ ignore = [
 "core/tests/**" = ["S", "PTH", "ASYNC"]
 "scripts/**" = ["T20", "S311"]
 "core/santro/__main__.py" = ["T20"]
+"core/voice/__main__.py" = ["T20"]
 "core/santro/storage/migrations/**" = ["N999", "E501"]
 
 [lint.isort]
-known-first-party = ["santro"]
+known-first-party = ["santro", "voice"]

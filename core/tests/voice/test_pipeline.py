@@ -1,0 +1,215 @@
+"""The voice state machine end to end: real Silero VAD on the fixtures, fake wake word, STT, TTS
+and player, and a fake clock that advances 32 ms per frame."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import AsyncIterator, Callable
+from typing import Any
+
+import numpy as np
+import pytest
+
+from tests.voice.conftest import fixture
+from voice.audio import FRAME_SAMPLES, Int16, frames, read_wav
+from voice.ipc import VoiceConfig
+from voice.pipeline import Engines, VoicePipeline
+from voice.playback import FakePlayer
+from voice.server import FakeWake
+from voice.stt import FakeSTT
+from voice.tts import FakeTTS
+from voice.vad import SileroVAD
+
+SILENCE = np.zeros(FRAME_SAMPLES * 40, dtype=np.int16)  # 1.28 s
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.t = 100.0
+
+    def __call__(self) -> float:
+        return self.t
+
+
+class Harness:
+    def __init__(self, config: VoiceConfig, finals: list[str], player_speed: float) -> None:
+        self.clock = Clock()
+        self.events: list[Any] = []
+        self.stt = FakeSTT(finals, partial="what is")
+        self.tts = FakeTTS(ms_per_char=40)
+        self.player = FakePlayer(speed=player_speed)
+        self.wake = FakeWake(after=3)
+        self.pipe = VoicePipeline(
+            config,
+            Engines(
+                vad=SileroVAD(), wake=self.wake, stt=self.stt, tts=self.tts, player=self.player
+            ),
+            self.events.append,
+            clock=self.clock,
+        )
+
+    async def feed(self, samples: Int16) -> None:
+        for frame in frames(samples):
+            self.clock.t += 0.032
+            self.pipe.on_frame(frame)
+            await asyncio.sleep(0.001)
+
+    def of(self, kind: str) -> list[Any]:
+        return [e for e in self.events if e.type == kind]
+
+    def states(self) -> list[str]:
+        return [e.state for e in self.of("state")]
+
+    async def until(self, predicate: Callable[[], bool], timeout: float = 5.0) -> None:
+        deadline = asyncio.get_running_loop().time() + timeout
+        while not predicate():
+            if asyncio.get_running_loop().time() > deadline:
+                raise AssertionError(f"timed out; events: {[e.type for e in self.events]}")
+            await asyncio.sleep(0.01)
+
+
+@pytest.fixture
+async def make() -> AsyncIterator[Callable[..., Harness]]:
+    made: list[Harness] = []
+
+    def factory(
+        finals: list[str] | None = None, player_speed: float = 20.0, **config: Any
+    ) -> Harness:
+        harness = Harness(VoiceConfig(**config), finals or [], player_speed)
+        made.append(harness)
+        return harness
+
+    yield factory
+    for harness in made:
+        await harness.pipe.aclose()
+
+
+async def test_wake_listen_final_speak_idle(make: Callable[..., Harness]) -> None:
+    h = make(finals=["what is the weather in chennai today"])
+    await h.feed(read_wav(fixture("command")))
+    await h.until(lambda: bool(h.of("final")))
+    assert h.of("wake")[0].model == "fake"
+    final = h.of("final")[0]
+    assert final.text == "what is the weather in chennai today"
+    assert 1500 <= final.audio_ms <= 3500, "pre-roll + speech, not the leading silence"
+    assert h.of("partial") and h.of("partial")[0].utterance_id == final.utterance_id
+    assert h.states() == ["listening", "thinking"]
+
+    h.clock.t += 0.4  # the core's first sentence arrives 400 ms later
+    h.pipe.speak("It's sunny in Chennai.", "run_1")
+    h.pipe.speak("About 31 degrees.", "run_1", final=True)
+    await h.until(lambda: bool(h.of("spoken")))
+    assert h.tts.spoken == ["It's sunny in Chennai.", "About 31 degrees."]
+    assert h.states() == ["listening", "thinking", "speaking", "idle"]
+    assert h.of("spoken")[0].interrupted is False
+    (latency,) = h.of("latency")
+    assert latency.utterance_id == final.utterance_id
+    # core_ms: final → first sentence (≥ the 400 ms we waited, plus trailing frames fed);
+    # voice_latency_ms: end of speech → first audio, so it includes core_ms.
+    assert latency.core_ms >= 400 and latency.voice_latency_ms >= latency.core_ms
+    assert {e.source for e in h.of("level")} == {"mic", "tts"}
+
+
+async def test_barge_in_stops_speech_and_listens(make: Callable[..., Harness]) -> None:
+    h = make(finals=["first question", "actually stop"], player_speed=1.0)
+    await h.feed(read_wav(fixture("command")))
+    await h.until(lambda: bool(h.of("final")))
+    h.pipe.speak("This is a long answer that keeps going for quite a while.", "run_1")
+    await h.until(lambda: h.pipe.state == "speaking")
+    await h.feed(read_wav(fixture("other_speech")))  # the user talks over Santro
+    await h.until(lambda: len(h.of("final")) == 2)
+    (barge,) = h.of("barge_in")
+    assert barge.reply_id == "run_1" and barge.reaction_ms <= 128
+    assert h.player.stopped_at, "playback was cut"
+    spoken = h.of("spoken")
+    assert spoken and spoken[0].interrupted is True
+    assert h.states()[:4] == ["listening", "thinking", "speaking", "listening"]
+    assert h.of("final")[1].text == "actually stop"
+
+
+async def test_barge_in_can_be_disabled(make: Callable[..., Harness]) -> None:
+    h = make(finals=["q"], player_speed=1.0, barge_in=False)
+    await h.feed(read_wav(fixture("command")))
+    await h.until(lambda: bool(h.of("final")))
+    h.pipe.speak("A reply that plays for a couple of seconds at least.", "r", final=True)
+    await h.until(lambda: h.pipe.state == "speaking")
+    await h.feed(read_wav(fixture("other_speech")))
+    assert h.of("barge_in") == []
+
+
+async def test_push_to_talk(make: Callable[..., Harness]) -> None:
+    h = make(finals=["set a timer"], ptt_only=True)
+    await h.feed(read_wav(fixture("command")))
+    assert h.of("wake") == [] and h.pipe.state == "idle", "ptt_only: no wake word"
+    h.pipe.press()
+    assert h.pipe.state == "listening"
+    await h.feed(read_wav(fixture("command")))
+    assert h.of("final") == [], "VAD end doesn't end a held PTT utterance"
+    h.pipe.release()
+    await h.until(lambda: bool(h.of("final")))
+    assert h.of("final")[0].text == "set a timer"
+
+
+async def test_ptt_interrupts_speech(make: Callable[..., Harness]) -> None:
+    h = make(player_speed=1.0)
+    h.pipe.speak("A proactive reminder that takes a while to say out loud.", "brief", final=True)
+    await h.until(lambda: h.pipe.state == "speaking")
+    h.pipe.press()
+    assert h.pipe.state == "listening"
+    await h.until(lambda: bool(h.of("spoken")))
+    assert h.of("spoken")[0].interrupted is True
+
+
+async def test_no_speech_after_wake_returns_to_idle(make: Callable[..., Harness]) -> None:
+    h = make(listen_timeout_s=1.0)
+    await h.feed(SILENCE)
+    assert h.states()[:2] == ["listening", "idle"]
+    assert h.of("final") == []
+
+
+async def test_empty_transcript_goes_back_to_idle(make: Callable[..., Harness]) -> None:
+    h = make(finals=[""])
+    await h.feed(read_wav(fixture("command")))
+    await h.until(lambda: len(h.states()) >= 3)
+    assert h.of("final") == [] and h.states()[:3] == ["listening", "thinking", "idle"]
+
+
+async def test_mute_drops_audio(make: Callable[..., Harness]) -> None:
+    h = make(finals=["hello"])
+    h.pipe.mute(True)
+    await h.feed(read_wav(fixture("command")))
+    assert h.states() == ["muted"] and h.of("wake") == []
+    h.pipe.mute(False)
+    assert h.pipe.state == "idle"
+    h.pipe.disable()
+    await h.feed(read_wav(fixture("command")))
+    assert h.pipe.state == "disabled" and h.of("final") == []
+    h.pipe.enable()
+    assert h.pipe.state == "idle"
+
+
+async def test_end_reply_without_speech(make: Callable[..., Harness]) -> None:
+    h = make(finals=["do the thing"])
+    await h.feed(read_wav(fixture("command")))
+    await h.until(lambda: bool(h.of("final")))
+    h.pipe.end_reply("run_x")  # nothing to say (e.g. the run failed silently)
+    assert h.pipe.state == "idle"
+
+
+async def test_stop_speaking_clears_the_queue(make: Callable[..., Harness]) -> None:
+    h = make(player_speed=1.0)
+    for i in range(3):
+        h.pipe.speak(f"Sentence number {i} of a longer reply.", "r")
+    await h.until(lambda: h.pipe.state == "speaking")
+    assert h.pipe.stop_speaking() is True
+    await h.until(lambda: bool(h.of("spoken")))
+    assert h.pipe.state == "idle" and len(h.tts.spoken) <= 2
+    assert h.pipe.stop_speaking() is False
+
+
+async def test_max_utterance_is_enforced(make: Callable[..., Harness]) -> None:
+    h = make(finals=["long"], max_utterance_s=2.0, end_silence_ms=3000)
+    speech = read_wav(fixture("other_speech"))
+    await h.feed(np.concatenate([speech, speech]))
+    await h.until(lambda: bool(h.of("final")))
+    assert h.of("final")[0].audio_ms <= 2600

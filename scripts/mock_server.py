@@ -62,6 +62,7 @@ from santro.api.schemas import (
     ApiError,
     Approval,
     ApprovalDecision,
+    AudioDevice,
     Channel,
     ClientPing,
     ContractModel,
@@ -89,6 +90,7 @@ from santro.api.schemas import (
     Tier,
     Tool,
     ToolUpdate,
+    VoiceDevices,
     VoiceStatus,
     new_id,
     utcnow,
@@ -107,6 +109,16 @@ DEV_TOKEN = "dev-token"  # noqa: S105 - documented development credential
 MOCK_VERSION = f"{core_version}-mock"
 CORS_ORIGINS = ["tauri://localhost", "http://tauri.localhost", "http://localhost:1420"]
 DEFAULT_PORT = 7777
+MOCK_DEVICES = VoiceDevices(
+    input=[
+        AudioDevice(id="Built-in Microphone, Core Audio", name="Built-in Microphone", default=True),
+        AudioDevice(id="USB Headset, Core Audio", name="USB Headset", default=False),
+    ],
+    output=[
+        AudioDevice(id="Built-in Speakers, Core Audio", name="Built-in Speakers", default=True),
+        AudioDevice(id="USB Headset, Core Audio", name="USB Headset", default=False),
+    ],
+)
 CLIENT_QUEUE_SIZE = 1000
 ERROR_RESPONSES: dict[int | str, dict[str, Any]] = {
     "4XX": {"model": ErrorResponse, "description": "Client error (contract §3 ApiError)"},
@@ -1676,6 +1688,10 @@ def create_mock_app(config: MockConfig | None = None) -> FastAPI:
     @api.post("/voice/ptt/stop", response_model=VoiceStatus, tags=["voice"])
     async def ptt_stop() -> VoiceStatus:
         return core.ptt_stop()
+
+    @api.get("/voice/devices", response_model=VoiceDevices, tags=["voice"])
+    async def voice_devices() -> VoiceDevices:
+        return MOCK_DEVICES
 
     # ---------------------------------------------------------------- briefs & kill
 

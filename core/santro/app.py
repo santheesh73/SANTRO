@@ -70,6 +70,8 @@ class CoreOptions:
     approval_ttl_s: float = DEFAULT_TTL_S
     ws_idle_timeout_s: float = IDLE_TIMEOUT_S
     configure_logs: bool = True
+    voice_command: list[str] | None = None
+    """Override the voice process command line (tests run ``python -m voice --fake …``)."""
 
 
 async def _open_checkpointer(stack: AsyncExitStack, paths: SantroPaths) -> Any:
@@ -115,7 +117,12 @@ def create_app(options: CoreOptions | None = None) -> FastAPI:
             approvals = ApprovalService(db, bus, ttl_s=opts.approval_ttl_s)
             facts = FactStore(db, bus)
             catalog = ToolCatalog(db)
-            voice = VoiceBridge(bus)
+            voice = VoiceBridge(
+                bus,
+                paths=paths,
+                settings=lambda: settings_store.settings,
+                command=opts.voice_command,
+            )
 
             llm: LLMClient | None = None
             memory: MemoryManager | None = None
@@ -209,6 +216,9 @@ def create_app(options: CoreOptions | None = None) -> FastAPI:
                 gateway=gateway,
                 registry=registry,
             )
+            voice.attach(runs=runs, sessions=sessions, approvals=approvals)
+            await voice.startup(autostart=env.voice_autostart)
+            stack.push_async_callback(voice.shutdown)
             await runs.recover()
             await approvals.expire_all()  # approvals can't survive a restart: their runs are gone
             stack.push_async_callback(runs.shutdown)

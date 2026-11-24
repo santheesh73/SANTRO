@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter
 
 from santro.api.deps import ServicesDep
-from santro.api.schemas import VoiceStatus
+from santro.api.schemas import VoiceDevices, VoiceStatus
 
 router = APIRouter()
 
@@ -38,3 +38,8 @@ async def ptt_start(services: ServicesDep) -> VoiceStatus:
 @router.post("/voice/ptt/stop", response_model=VoiceStatus, tags=["voice"])
 async def ptt_stop(services: ServicesDep) -> VoiceStatus:
     return await services.voice.ptt_stop()
+
+
+@router.get("/voice/devices", response_model=VoiceDevices, tags=["voice"])
+async def voice_devices(services: ServicesDep) -> VoiceDevices:
+    return await services.voice.devices()
