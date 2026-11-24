@@ -52,6 +52,15 @@ Chromium once:
 uv run playwright install chromium
 ```
 
+GitHub and Gmail/Calendar are optional. Connect them once (credentials go to the OS keyring);
+`docs/INTEGRATIONS.md` has the setup steps and a manual check:
+
+```bash
+uv run santro auth github
+uv run santro auth google --client-secrets client_secret.json
+uv run santro auth status
+```
+
 Without Ollama, fast-path commands ("open vs code", "what's the time") still work, other messages
 fail with `unavailable`, and `/health` reports `degraded`. To try everything offline with a
 scripted model, run `SANTRO_LLM_PROVIDER=fake uv run santro`.
@@ -77,6 +86,8 @@ uv run python scripts/check_contract.py
 
 - `contracts/CONTRACT.md`: the API, events, SDKs and ownership.
 - `docs/ARCHITECTURE.md`: design and decisions.
+- `docs/TOOLS.md`: writing tool servers, and the built-in tools.
+- `docs/INTEGRATIONS.md`: connecting GitHub and Google, with a manual check.
 - `docs/KICKOFF.md`: the full project brief.
 - `CLAUDE.md` / `AGENTS.md`: rules for the two coding agents.
 

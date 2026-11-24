@@ -16,7 +16,7 @@ from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Literal
 
 import httpx
 import structlog
@@ -24,6 +24,7 @@ import structlog
 from santro.api.errors import SantroError
 from santro.api.schemas import Settings
 from santro.config.profiles import ROUTER_RULES_ONLY
+from santro.config.secrets import GEMINI_API_KEY, KeyringSecrets, SecretSource
 from santro.observability import TraceRecorder, TraceSpan
 
 if TYPE_CHECKING:
@@ -76,8 +77,7 @@ ensure_loopback_bypasses_proxy()
 ModelRole = Literal["main", "router", "cloud"]
 Provider = Literal["ollama", "fake"]
 
-KEYRING_SERVICE = "santro"
-GEMINI_KEY_NAME = "gemini_api_key"
+GEMINI_KEY_NAME = GEMINI_API_KEY
 DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
 DEFAULT_TIMEOUT_S: dict[ModelRole, float] = {"main": 120.0, "router": 1.5, "cloud": 120.0}
 PROBE_TTL_S = 10.0
@@ -127,24 +127,6 @@ class ModelTarget:
     """LiteLLM model string (``ollama_chat/qwen3:8b``)."""
     api_base: str | None = None
     api_key: str | None = None
-
-
-class SecretSource(Protocol):
-    def get(self, name: str) -> str | None: ...
-
-
-class KeyringSecrets:
-    """Secrets from the OS keyring (service ``santro``)."""
-
-    def get(self, name: str) -> str | None:
-        try:
-            import keyring
-
-            value: str | None = keyring.get_password(KEYRING_SERVICE, name)
-        except Exception:  # no backend, locked keychain …
-            log.warning("keyring.unavailable", name=name)
-            return None
-        return value
 
 
 @dataclass

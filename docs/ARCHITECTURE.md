@@ -1,6 +1,6 @@
 # Santro architecture
 
-> Status: **P5 — Built-in tool servers (fs, shell, browser)**. Sections marked *(planned)* are designed in
+> Status: **P6 — GitHub and Google tool servers**. Sections marked *(planned)* are designed in
 > `docs/KICKOFF.md` and are built in later phases.
 
 ## Big picture
@@ -23,6 +23,25 @@
 │ santro-voice (separate process)  │  mic → VAD → wake word → STT · TTS · barge-in · PTT
 └──────────────────────────────────┘
 ```
+
+## What P6 added: GitHub and Google
+
+```
+github_server ─┐                          ┌─► api.github.com          (PAT, keyring "github_token")
+google_server ─┼─► tools.integrations.* ──┼─► gmail / calendar REST   (access token, memory only)
+P9 watchers  ──┘   (async httpx clients)  └─► oauth2.googleapis.com   (refresh token, keyring "google_oauth")
+santro auth github|google|status|logout ─► validate with a read-only call ─► keyring
+```
+
+| Module | Responsibility |
+|---|---|
+| `config.secrets` | `KeyringSecrets` (get/set/delete, JSON helpers) and the keyring entry names. Moved here from `brain.llm`. Tests swap in an in-memory backend (autouse fixture), so they never touch the real keyring. |
+| `tools.integrations.github` | GitHub REST client: repos, issues, pulls, runs, failed-job log tails, comment, create issue; maps HTTP errors to contract codes. |
+| `tools.integrations.google` | Installed-app OAuth (PKCE + loopback), token refresh, Gmail search/read/draft/send, Calendar list/create, MIME and time-zone handling. |
+| `tools.integrations.auth` | The `santro auth` commands (I/O injectable for tests). |
+| `tools.servers.{github,google}_server` | Thin tool wrappers with tiers and argument limits. |
+
+The manual check for the user is in `docs/INTEGRATIONS.md`.
 
 ## What P5 added: built-in tool servers
 
@@ -270,3 +289,11 @@ writer in the background → `run.finished` exactly once (`try/finally`).
 | D59 | The browser is headless by default (`SANTRO_BROWSER_HEADED=1` shows it). `SANTRO_BROWSER_EXECUTABLE` uses an installed Chrome instead of Playwright's download. Search defaults to DuckDuckGo's HTML endpoint (`SANTRO_SEARCH_URL` overrides it). `open` accepts http(s) only. `click`/`fill` are `safe` (no data leaves the page); `submit` is `write`. | Kickoff P5 tiers. No API key is needed for search, and the user can point it at a self-hosted engine. |
 | D60 | `click` and `submit` watch for a main-frame navigation for 0.5 s; if one starts, they wait for the new page to load before returning. | Returns the page the action led to, without a fixed sleep and without slowing in-page buttons. |
 | D61 | `SANTRO_TOOL_SERVERS` selects which discovered servers start (comma-separated; unset = all, empty = none). The test suite sets it to empty, and tests that need the built-ins opt back in. The SDK decorator takes `name=` so a Python function can expose a tool whose name is a builtin (`fs.list`). | Each core in a test would otherwise spawn three server processes. |
+| D62 | Secrets live in `santro.config.secrets` (service `santro`; entries `github_token`, `google_oauth`, `gemini_api_key`). Reads never raise (a missing backend just means "not connected"); writes raise `SecretsUnavailableError` with an actionable hint. | One place that touches the keyring; servers and the brain share it. |
+| D63 | External API clients live in `santro/tools/integrations/` and raise `ToolError`. Tool servers are thin wrappers; the P9 watchers (`github_ci`, `email_vip`, `calendar`) will reuse the same clients. | One implementation of auth, paging and error mapping per service. |
+| D64 | **Google uses plain REST over httpx plus our own installed-app flow** (authorization code + PKCE, loopback redirect on `127.0.0.1`, RFC 8252), instead of `google-api-python-client`/`google-auth-oauthlib` from the kickoff stack table. Scopes: `gmail.readonly`, `gmail.compose`, `calendar.events`. Only the refresh token and the client id/secret are stored; access tokens stay in memory and are refreshed once on a 401. | The Google libraries are synchronous (they would block the event loop), pull in `requests` and discovery documents, and can't be mocked with respx, which the P6 acceptance criteria require. The flow is the same one `InstalledAppFlow` runs. |
+| D65 | One `google` server with verb names: `search_email`, `read_email`, `draft_email`, `send_email`, `list_events`, `create_event`. | Contract §6: `snake_case` verbs, server name = prefix; `google.search` alone would be ambiguous. |
+| D66 | `untrusted_output` is set wherever other people write the text: `github.issues`, `github.pulls`, `github.ci_logs`, `google.search_email`, `google.read_email`, `google.list_events`. `github.repos` and `github.ci_status` return no free text from others (commit titles are deliberately omitted). | Contract §6 rule for external content; the kickoff named only the most obvious ones. Emails and invites are classic injection carriers. |
+| D67 | `ci_logs` fetches the log redirect **without** the token (short-lived storage URL), streams it keeping only the tail, strips timestamps and ANSI colours, and covers at most 3 failed jobs. | Never leak the PAT to a third host; bounded memory and prompt size. |
+| D68 | `draft_email` is `safe` (it stays in Drafts); `send_email` and `create_event` are `write`. Event times without an offset use `[user] timezone`; a date alone makes an all-day event; the default length is 1 hour; invitations go out (`sendUpdates=all`) only when attendees are given. | Matches what a person means by "tomorrow at 3", and nobody is contacted without an approved action. |
+| D69 | `santro auth github|google|status|logout` validates every credential with a read-only call before storing it, never echoes it, and `logout google` also revokes the grant. `SANTRO_GITHUB_API_URL` supports GitHub Enterprise. | A typo'd token fails at setup, not in the middle of a conversation. |
