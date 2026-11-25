@@ -140,7 +140,7 @@ def test_utf8_stdio_survives_legacy_code_pages(monkeypatch: pytest.MonkeyPatch) 
     from santro.observability.console import utf8_stdio
 
     raw = io.BytesIO()
-    legacy = io.TextIOWrapper(raw, encoding="cp1252")
+    legacy = io.TextIOWrapper(raw, encoding="cp1252", newline="\n")  # same bytes on every OS
     monkeypatch.setattr(sys, "stdout", legacy)
     monkeypatch.setattr(sys, "stderr", io.TextIOWrapper(io.BytesIO(), encoding="utf-8"))
     utf8_stdio()
