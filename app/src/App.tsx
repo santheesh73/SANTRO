@@ -30,6 +30,7 @@ import { SettingsPage } from "./features/settings/SettingsPage";
 import { ApprovalsPage } from "./features/approvals/ApprovalsPage";
 import { ApprovalModal } from "./features/approvals/ApprovalModal";
 import { ActivityPage } from "./features/activity/ActivityPage";
+import { Onboarding } from "./features/onboarding/Onboarding";
 import { startConnection, useConnection } from "./stores/connection";
 import { useVoice } from "./stores/voice";
 
@@ -182,7 +183,10 @@ export default function App() {
   const [theme, setTheme] = useState(initialTheme);
   const [commandOpen, setCommandOpen] = useState(false);
   const [killResult, setKillResult] = useState("");
-  const { phase, pendingApprovals } = useConnection();
+  const [onboardingDone, setOnboardingDone] = useState(
+    () => localStorage.getItem("santro.onboarding.done") === "yes",
+  );
+  const { phase, pendingApprovals, health } = useConnection();
   const navigate = useNavigate();
 
   const killAll = useCallback(async () => {
@@ -338,6 +342,16 @@ export default function App() {
             </div>
           )}
           <ApprovalModal token={override} />
+          {phase === "online" && !onboardingDone && (
+            <Onboarding
+              token={override}
+              health={health}
+              onComplete={() => {
+                localStorage.setItem("santro.onboarding.done", "yes");
+                setOnboardingDone(true);
+              }}
+            />
+          )}
         </div>
       </div>
       <CommandDialog open={commandOpen && phase !== "mismatch"} onOpenChange={setCommandOpen}>
