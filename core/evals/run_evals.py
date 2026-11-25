@@ -72,6 +72,7 @@ from santro.brain.fastpath import FAST_PATH_TOOLS
 from santro.brain.llm import model_pulled, ollama_models
 from santro.config import get_paths
 from santro.config.profiles import ROUTER_RULES_ONLY
+from santro.observability.console import utf8_stdio
 from santro.tools.local import LocalTools
 from santro.tools.sdk import ToolServer
 from santro.tools.types import ToolArgsError, ToolResult, ToolSpec, llm_name
@@ -834,6 +835,7 @@ def _split(value: str) -> frozenset[str]:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    utf8_stdio()
     args = build_parser().parse_args(argv)
     options = EvalOptions(
         golden=tuple(args.golden) if args.golden else DEFAULT_SUITES,

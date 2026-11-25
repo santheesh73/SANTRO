@@ -16,6 +16,7 @@ from santro.api.schemas import CONTRACT_VERSION
 from santro.config import CoreEnv, SettingsError, SettingsStore, get_paths
 from santro.config.token import ensure_token
 from santro.observability import configure_logging
+from santro.observability.console import utf8_stdio
 from santro.storage import open_database
 
 HOST = "127.0.0.1"
@@ -136,6 +137,7 @@ def _auth(args: argparse.Namespace) -> int:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    utf8_stdio()
     args = build_parser().parse_args(argv)
     env = CoreEnv()
     if args.command == "init":

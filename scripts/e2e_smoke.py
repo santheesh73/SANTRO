@@ -43,6 +43,8 @@ from typing import Any
 import httpx
 import websockets
 
+from santro.observability.console import utf8_stdio
+
 REPO = Path(__file__).resolve().parent.parent
 SMOKE_TEXT = "hello from santro"
 SLOW_COMMAND = ["python", "-c", "import time; time.sleep(120)"]
@@ -503,6 +505,7 @@ async def serve(*, keep_home: bool, port: int | None) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    utf8_stdio()
     parser = argparse.ArgumentParser(prog="e2e_smoke", description=__doc__.split("\n\n")[0])
     parser.add_argument("--fake", action="store_true", help="scripted model (no Ollama)")
     parser.add_argument("--serve", action="store_true", help="only start a scripted smoke core")
