@@ -1356,3 +1356,89 @@ dd {
     grid-column: 1 / -1;
   }
 }
+.onboarding-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  overflow-y: auto;
+  background: #000b;
+}
+.onboarding-card {
+  width: min(720px, 100%);
+  max-height: 94vh;
+  padding: 1.5rem;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--surface);
+  box-shadow: 0 20px 90px #0009;
+}
+.onboarding-card h1 {
+  margin: 0.2rem 0;
+  font-family: "Space Grotesk", sans-serif;
+}
+.onboarding-card > p {
+  color: var(--muted);
+}
+.eyebrow {
+  color: var(--accent) !important;
+  font-size: 0.75rem;
+  letter-spacing: 0.15em;
+}
+.onboarding-profile {
+  display: grid;
+  grid-template-columns: minmax(120px, 0.6fr) 1fr;
+  gap: 0.55rem;
+  margin: 1rem 0;
+  padding: 0.9rem;
+  border-radius: 10px;
+  background: var(--surface-high);
+}
+.onboarding-profile span {
+  color: var(--muted);
+}
+.onboarding-form {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.75rem;
+  align-items: end;
+}
+.onboarding-form label {
+  display: grid;
+  gap: 0.35rem;
+}
+.onboarding-voice {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin: 1rem 0;
+  padding: 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.onboarding-voice .orb {
+  width: 90px;
+  height: 90px;
+  flex: 0 0 90px;
+}
+.onboarding-voice p {
+  color: var(--muted);
+}
+.onboarding-voice button {
+  margin-left: 0.7rem;
+}
+.onboarding-done {
+  width: 100%;
+  margin-top: 0.5rem;
+}
+@media (max-width: 650px) {
+  .onboarding-form {
+    grid-template-columns: 1fr;
+  }
+  .onboarding-voice {
+    align-items: flex-start;
+  }
+}
