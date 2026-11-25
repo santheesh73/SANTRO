@@ -757,6 +757,52 @@ dd {
   font-size: 13px;
   line-height: 1.65;
 }
+
+.markdown-content p {
+  margin: 0 0 0.7rem;
+  white-space: pre-wrap;
+}
+.markdown-content p:last-child {
+  margin-bottom: 0;
+}
+.markdown-content code,
+.code-block pre {
+  font-family: var(--font-mono);
+}
+.markdown-content p code {
+  padding: 0.1rem 0.3rem;
+  border-radius: 4px;
+  background: var(--surface-raised);
+}
+.code-block {
+  margin: 0.75rem 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-raised);
+}
+.code-block-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.4rem 0.65rem;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+.code-block-header button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.code-block pre {
+  margin: 0;
+  padding: 0.75rem;
+  overflow: auto;
+  white-space: pre;
+  font-size: 0.82rem;
+}
 .stream-cursor {
   display: inline-block;
   width: 6px;
