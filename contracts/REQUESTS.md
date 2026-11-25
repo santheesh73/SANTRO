@@ -36,3 +36,11 @@ Use the next free number and this template:
   description of how tools are simulated and how a case is graded. `SANTRO_HOME` lists `backups/`.
 - Breaking: no (additive)
 - **Accepted (v1.2.0)** — Claude Code, 2026-11-24.
+
+## REQ-003 — Seed eval cases owned by Claude Code
+- Why: P10 has to measure and tune the core before Codex's golden cases exist, and the brief puts
+  `golden/*.yaml` in Codex's lane. A separate directory keeps the lanes apart.
+- Proposed change: `core/evals/seed/<category>.yaml` (same §8 format) is owned by Claude Code and
+  runs with `golden/`; case ids are unique across both.
+- Breaking: no (docs only)
+- **Accepted (v1.2.1)** — Claude Code, 2026-11-25.

@@ -1,4 +1,6 @@
-"""Santro evals: run the golden cases (contract §8) against the real core and grade them.
+"""Santro evals: run the eval cases (contract §8) against the real core and grade them.
+
+Cases come from ``core/evals/golden/`` (Codex) and ``core/evals/seed/`` (Claude Code), together.
 
     uv run python core/evals/run_evals.py                  # your models (Ollama), your profile
     uv run python core/evals/run_evals.py --profile lite   # another profile's default models
@@ -76,6 +78,9 @@ from santro.tools.types import ToolArgsError, ToolResult, ToolSpec, llm_name
 
 EVALS_DIR = Path(__file__).resolve().parent
 DEFAULT_GOLDEN = EVALS_DIR / "golden"
+SEED = EVALS_DIR / "seed"
+DEFAULT_SUITES: tuple[Path, ...] = (DEFAULT_GOLDEN, SEED)
+"""Codex's golden cases and Claude Code's seed cases; a missing directory is skipped."""
 DEFAULT_REPORT = EVALS_DIR / "report.md"
 SERVERS_PACKAGE = "santro.tools.servers"
 OVERALL_TARGET = 0.90
@@ -98,17 +103,24 @@ class LoadedCase:
 
 
 def load_cases(
-    golden: Path,
+    golden: Path | Sequence[Path],
     *,
     categories: set[str] | None = None,
     ids: set[str] | None = None,
 ) -> list[LoadedCase]:
-    """Every case in ``golden/<category>.yaml``, validated, optionally filtered."""
-    if not golden.is_dir():
-        raise CaseError(f"No golden cases: {golden} doesn't exist")
+    """Every case in ``<dir>/<category>.yaml`` of each directory, validated, optionally filtered.
+
+    Case ids must be unique across all directories; directories that don't exist are skipped,
+    but at least one must exist.
+    """
+    dirs = [golden] if isinstance(golden, Path) else list(golden)
+    present = [d for d in dirs if d.is_dir()]
+    if not present:
+        raise CaseError(f"No eval cases: {', '.join(str(d) for d in dirs)} doesn't exist")
     loaded: list[LoadedCase] = []
     seen: dict[str, Path] = {}
-    for path in sorted(golden.glob("*.yaml")):
+    files = [path for directory in present for path in sorted(directory.glob("*.yaml"))]
+    for path in files:
         category = path.stem
         try:
             raw = yaml.safe_load(path.read_text(encoding="utf-8"))
@@ -350,10 +362,11 @@ def _placeholder(schema: Mapping[str, Any]) -> JsonValue:
     if kind == "boolean":
         return False
     if kind == "array":
-        return []
+        item = _placeholder(schema.get("items", {}))
+        return [item] * int(schema.get("minItems", 0))
     if kind == "object":
         return {}
-    return "eval"
+    return "eval".ljust(int(schema.get("minLength", 0)), "-")
 
 
 def complete_args(spec: ToolSpec | None, args: Mapping[str, JsonValue]) -> dict[str, JsonValue]:
@@ -412,7 +425,7 @@ class OracleLLM(FakeLLM):
 
 @dataclass(frozen=True, slots=True)
 class EvalOptions:
-    golden: Path = DEFAULT_GOLDEN
+    golden: Path | tuple[Path, ...] = DEFAULT_SUITES
     report: Path = DEFAULT_REPORT
     fake: bool = False
     profile: Profile | None = None
@@ -800,7 +813,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--profile", choices=["turbo", "balanced", "lite"], help="use a profile's default models"
     )
-    parser.add_argument("--golden", type=Path, default=DEFAULT_GOLDEN, help="cases directory")
+    parser.add_argument(
+        "--golden",
+        type=Path,
+        action="append",
+        help="a cases directory (repeatable; default: core/evals/golden and core/evals/seed)",
+    )
     parser.add_argument("--report", type=Path, default=DEFAULT_REPORT, help="report path")
     parser.add_argument("--category", default="", help="comma-separated categories to run")
     parser.add_argument("--case", default="", help="comma-separated case ids to run")
@@ -818,7 +836,7 @@ def _split(value: str) -> frozenset[str]:
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     options = EvalOptions(
-        golden=args.golden,
+        golden=tuple(args.golden) if args.golden else DEFAULT_SUITES,
         report=args.report,
         fake=args.fake,
         profile=args.profile,
@@ -834,7 +852,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     if not cases:
-        print(f"error: no cases to run in {options.golden}", file=sys.stderr)
+        print("error: no cases matched", file=sys.stderr)
         return 2
     unknown = sorted({c.category for c in cases} - set(EVAL_CATEGORIES))
     if unknown:

@@ -27,6 +27,15 @@ FP = FastPath()
 # (utterance, intent, tool, args subset)
 CASES: list[tuple[str, str, str | None, dict[str, Any]]] = [
     ("open vs code", "open_app", "apps.launch", {"name": "vscode"}),
+    # P10 eval findings (core/evals/seed): phrasings that used to miss or misfire
+    ("open up chrome", "open_app", "apps.launch", {"name": "chrome"}),
+    ("put the volume at 40", "volume_set", "media.set_volume", {"level": 40}),
+    ("turn the volume up a bit", "volume_up", "media.change_volume", {"delta": 10}),
+    ("turn it down a little", "volume_down", "media.change_volume", {"delta": -10}),
+    ("go back to the previous track", "media_previous", "media.previous", {}),
+    ("go back one song", "media_previous", "media.previous", {}),
+    ("what day is it today", "day", None, {}),
+    ("remind me to call mom", "add_todo", "notes.add_todo", {"text": "call mom"}),
     ("open code", "open_app", "apps.launch", {"name": "vscode"}),
     ("launch VS Code", "open_app", "apps.launch", {"name": "vscode"}),
     ("Hey Santro, open Visual Studio Code please", "open_app", "apps.launch", {"name": "vscode"}),
@@ -105,6 +114,11 @@ CASES: list[tuple[str, str, str | None, dict[str, Any]]] = [
 ]
 
 NEGATIVES = [
+    "remind me to call mom at 5pm",  # has a time: the agent schedules it
+    "remind me to pay rent tomorrow",
+    "open the file report.pdf in my downloads",
+    "close the issue #12 on acme/app",
+    "play despacito on spotify",
     "open the file report.pdf",
     "open my notes about the trip",
     "play some jazz from the 60s",

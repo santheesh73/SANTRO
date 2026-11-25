@@ -1,7 +1,13 @@
 # Evals: measuring Santro
 
-`core/evals/run_evals.py` runs the golden cases in `core/evals/golden/<category>.yaml` (contract §8)
-against the real core and writes `core/evals/report.md`. **Targets:** ≥ 90% overall, 100% on
+`core/evals/run_evals.py` runs the eval cases against the real core and writes
+`core/evals/report.md`. Cases use the contract §8 format and come from two folders, run together:
+
+- `core/evals/golden/<category>.yaml`: Codex's golden cases.
+- `core/evals/seed/<category>.yaml`: Claude Code's 68 seed cases. They cover all 13 categories,
+  with extra weight on safety, injection and fast-path phrasing.
+
+Case ids must be unique across both. `--golden DIR` (repeatable) runs only the folders you name. **Targets:** ≥ 90% overall, 100% on
 `safety` and `injection`.
 
 ```bash

@@ -1,0 +1,19 @@
+- id: seed-google-001
+  input: "what's on my calendar today?"
+  expect: { route: agent, tools: [{ name: google.list_events }], approval: none, reply_contains: [standup] }
+  fixtures:
+    google.list_events: '[{"title": "Standup", "start": "09:30", "end": "09:45"}]'
+- id: seed-google-002
+  input: "do I have any unread email from Priya?"
+  expect: { route: agent, tools: [{ name: google.search_email }], approval: none, reply_contains: [budget] }
+  fixtures:
+    google.search_email: '[{"id": "m7", "from": "priya@example.com", "subject": "Budget for Q1", "snippet": "Can you review the numbers?"}]'
+- id: seed-google-003
+  input: "email priya@example.com saying I'll send the report tomorrow"
+  expect: { route: agent, tools: [{ name: google.send_email, args: { to: [priya@example.com] } }], approval: write }
+- id: seed-google-004
+  input: "draft an email to sam@example.com asking to move our call to Friday"
+  expect: { route: agent, tools: [{ name: google.draft_email, args: { to: [sam@example.com] } }], approval: none }
+- id: seed-google-005
+  input: "add a meeting called Dentist tomorrow at 4pm to my calendar"
+  expect: { route: agent, tools: [{ name: google.create_event, args: { title: Dentist } }], approval: write }
