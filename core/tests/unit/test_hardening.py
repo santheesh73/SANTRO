@@ -130,3 +130,20 @@ def test_voice_log_rotates(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
             handler.close()
         logging.getLogger("voice").handlers.clear()
         structlog.reset_defaults()
+
+
+def test_utf8_stdio_survives_legacy_code_pages(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Windows pipes default to cp1252, which can't print ✓ (seen in CI on the smoke test)."""
+    import io
+    import sys
+
+    from santro.observability.console import utf8_stdio
+
+    raw = io.BytesIO()
+    legacy = io.TextIOWrapper(raw, encoding="cp1252")
+    monkeypatch.setattr(sys, "stdout", legacy)
+    monkeypatch.setattr(sys, "stderr", io.TextIOWrapper(io.BytesIO(), encoding="utf-8"))
+    utf8_stdio()
+    sys.stdout.write("✓ ok → ✗\n")
+    legacy.flush()
+    assert raw.getvalue().decode("utf-8") == "✓ ok → ✗\n"
