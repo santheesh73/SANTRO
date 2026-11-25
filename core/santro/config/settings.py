@@ -56,6 +56,8 @@ class CoreEnv(BaseSettings):
     """Also log human-readable lines to stderr (JSON always goes to ``logs/``)."""
     llm_provider: Literal["ollama", "fake"] = "ollama"
     """``fake`` runs the scripted offline model (tests, ``--fake`` evals, demos)."""
+    fake_script: Path | None = None
+    """With ``llm_provider=fake``: a JSON script of canned answers (``santro.brain.fake_llm``)."""
     ollama_url: str = "http://127.0.0.1:11434"
     voice_autostart: bool = True
     proactive: bool = True

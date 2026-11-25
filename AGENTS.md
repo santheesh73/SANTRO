@@ -98,6 +98,14 @@ cd core && uv run pytest tests/tools -k <server>   # your tool servers
   new case with `uv run python core/evals/run_evals.py --fake`: in fake mode, every failure is a
   problem in the case. CI runs that on each push. `santro doctor --json` prints the self-check as
   `[{name, status: ok|warn|fail, detail, fix}]` if the app wants to show it.
+- **P11: the app was checked against the real core** (`docs/integration/README.md`). It found no
+  mismatches. Two things to do after rebasing:
+  - Run `pnpm gen:types` (contract 1.2.1 only adds things).
+  - Update `tests/e2e/connection.spec.ts`, which expects `"1.0.0"`.
+
+  For e2e tests against a real scripted core, run
+  `uv run python scripts/e2e_smoke.py --fake --serve --port 17777`. It prints the token, and
+  `slow please` gives you a run to cancel.
 - **Fast-path tool names.** Santro's fast path (no LLM, under 300 ms) calls these exact tools. Your
   servers must expose them with these names and arguments (`santro.brain.fastpath.FAST_PATH_TOOLS`).
   All are `safe` tier except `notes.list_todos` (`read`):

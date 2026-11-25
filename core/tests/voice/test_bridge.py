@@ -301,3 +301,70 @@ async def test_a_crash_looping_voice_process_is_given_up_on(
         # Starting it again by hand gives it a fresh budget.
         assert (await api.post("/voice/start")).status_code == 200
         assert bridge._restarts == 0
+
+
+class RepoArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    repo: str
+
+
+def ci_tools(called: list[str]) -> LocalTools:
+    """Stand-ins with the github server's names and tiers (no network in tests)."""
+
+    async def status(args: BaseModel) -> ToolResult:
+        called.append("ci_status")
+        return ToolResult(
+            content='[{"id": 9, "name": "ci", "branch": "main", "conclusion": "failure"}]',
+            summary="1 run: ci failed on main",
+        )
+
+    async def logs(args: BaseModel) -> ToolResult:
+        called.append("ci_logs")
+        return ToolResult(content="FAILED tests/test_auth.py::test_login - 401 != 200")
+
+    tools = LocalTools()
+    tools.register(
+        "github.ci_status", description="CI runs.", tier="read", model=RepoArgs, fn=status
+    )
+    tools.register(
+        "github.ci_logs",
+        description="Failed job logs.",
+        tier="read",
+        model=RepoArgs,
+        fn=logs,
+        untrusted_output=True,
+    )
+    return tools
+
+
+async def test_full_flow_what_failed_in_my_last_ci_run(open_core: Callable[..., Any]) -> None:
+    """P11's target flow, offline: wake word → STT → agent with two GitHub tools → spoken
+    answer, with every action visible to the app (events + /actions)."""
+    called: list[str] = []
+    fake = FakeLLM()
+    fake.push(
+        FakeTurn(tool_calls=[("github__ci_status", {"repo": "acme/app"})]),
+        FakeTurn(tool_calls=[("github__ci_logs", {"repo": "acme/app"})]),
+        FakeTurn(text="The ci run on main failed: test_login got a 401 instead of 200."),
+    )
+    command = voice_command("what failed in my last ci run", wavs=("wake_then_command",))
+    async with open_core(fake, command, tools=ci_tools(called)) as api, api.events() as stream:
+        assert (await api.post("/voice/start")).status_code == 200
+        final = data(await stream.wait_type("stt.final", timeout=30))
+        assert final["text"] == "what failed in my last ci run"
+        run = data(await stream.wait_type("run.started", timeout=10))
+        assert run["channel"] == "voice"
+        await stream.run_finished(run["run_id"], timeout=30)
+        await wait_state(stream, "speaking")
+        await wait_state(stream, "idle")
+        events = stream.for_run(run["run_id"])
+        finished = [data(e)["action"] for e in events if e.type == "tool.finished"]
+        assert [(a["tool"], a["status"]) for a in finished] == [
+            ("github.ci_status", "succeeded"),
+            ("github.ci_logs", "succeeded"),
+        ]
+        done = next(data(e)["message"] for e in events if e.type == "assistant.done")
+        assert "test_login" in done["content"]
+        actions = (await api.get("/actions", params={"run_id": run["run_id"]})).json()["items"]
+        assert {a["tool"] for a in actions} == {"github.ci_status", "github.ci_logs"}
+    assert called == ["ci_status", "ci_logs"]

@@ -1,0 +1,89 @@
+# Troubleshooting
+
+**Start here:** `uv run santro doctor`. It checks Ollama and the models, the keyring, port 7777,
+the microphone, the database, disk space and the voice models, and prints the fix for each
+problem.
+
+**Logs** are in `SANTRO_HOME/logs/` (default `~/.santro/logs/`):
+
+| File | Contents |
+|---|---|
+| `santro.log` | the core and the tool servers, as JSON lines |
+| `voice.jsonl` | the voice process, including per-turn latency |
+
+All of them rotate. Secrets are redacted, so a log is safe to attach to an issue.
+
+## The app says "Core offline"
+
+| Cause | Fix |
+|---|---|
+| The core isn't running | `uv run santro` (or `uv run python -m santro`). |
+| Wrong token (the app shows "Core rejected the access token") | The app reads `~/.santro/auth_token`. If you set `SANTRO_HOME`, the app must see the same value, or paste the token in Settings. |
+| Port 7777 is taken | `santro doctor` says by what. Close that program. |
+| "Core/App version mismatch" | The app and core are on different contract majors. Update both to the same release. |
+
+## Replies fail or are slow
+
+- **`/health` says `degraded` and messages fail with `unavailable`.** Ollama isn't reachable.
+  Start it (`ollama serve`) and check `santro doctor`. Fast-path commands ("open vs code",
+  "what's the time") keep working without it.
+- **"model not found".** Pull the models `santro doctor` lists, for example
+  `ollama pull qwen3:8b`.
+- **Slow first reply.** Ollama loads the model into memory on first use, which can take 10–30 s
+  from a cold disk. Later replies are faster.
+- **Always slow.** The profile is too big for this PC. Run `uv run python scripts/benchmark.py`,
+  or set `profile = "lite"` in `santro.toml`. CPU-only machines should use `lite`.
+- **Wrong routing** ("open X" goes to the model, or the reverse). Run the evals
+  (`docs/EVALS.md`); the report's routing table shows the pattern.
+
+## Voice
+
+| Symptom | Fix |
+|---|---|
+| "Voice needs the voice extra" | `uv sync --extra voice`, then restart Santro. |
+| "Voice models missing: …" | `uv run python -m voice setup`. |
+| `PortAudio library not found` (Linux) | `sudo apt install libportaudio2`. |
+| No microphone, or the wrong one | `uv run python -m voice devices`, then pick one in Settings → Voice (`[voice] input_device`). On Windows/macOS, allow microphone access for the terminal or the app. |
+| The wake word never triggers | Until you train "hey santro" (`models/wakeword/README.md`), say **"hey jarvis"**. Raise `[voice] sensitivity` (0–1), or use push-to-talk (`ptt_only = true`). |
+| It wakes up by itself | Lower `sensitivity`, or retrain with your own negatives (`--negatives-dir`). |
+| "The voice process keeps exiting" | It crashed 3 times quickly and Santro gave up. Read the end of `logs/voice.jsonl`, fix the cause, then start voice again from the app. |
+| Slow spoken answers | `uv run python -m voice latency` shows where the time goes (STT, model, TTS). |
+
+## GitHub, Google, keyring
+
+- **Keyring errors** (`NoKeyringError`, "can't store secrets"). On Linux, install and unlock a
+  Secret Service keyring (GNOME Keyring or KWallet). Windows and macOS have one built in.
+- **"GitHub isn't connected" / "Google isn't connected".** Run `uv run santro auth github` or
+  `uv run santro auth google`, then `uv run santro auth status`.
+- **401 or 403 from GitHub.** The token expired or lacks access to that repository. Make a new
+  fine-grained token (`docs/INTEGRATIONS.md`).
+- **Google "access blocked".** Add yourself as a test user on the OAuth consent screen.
+
+## Notifications and briefs
+
+- **No CI or email notifications.**
+  - Check that the watcher is enabled and configured (`[watchers.github_ci] repos`,
+    `[watchers.email_vip] senders`).
+  - On its first run a watcher only records what already exists, so only new items notify.
+- **Briefs say "Nothing new to report."** The brief sections are Codex's plug-ins; they appear
+  once installed.
+- **Nothing spoken at night.** That's quiet hours (`[quiet_hours]`); only high-priority
+  notifications speak then.
+
+## Data
+
+- **"database disk image is malformed", or `santro doctor` reports database integrity errors.**
+  1. Stop Santro.
+  2. Copy the newest file in `~/.santro/backups/` over `~/.santro/santro.db`.
+  3. Delete `santro.db-wal` and `santro.db-shm`.
+- **Start fresh.** Stop Santro and move `~/.santro` away. Secrets stay in the keyring; remove them
+  with `uv run santro auth logout github|google`.
+
+## Check the whole system
+
+```bash
+uv run python scripts/e2e_smoke.py   # your models: chat, an approval, the kill switch, a brief
+```
+
+Add `--fake` to check everything except the model. Each failing step prints what happened
+instead.

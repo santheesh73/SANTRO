@@ -1,7 +1,7 @@
 # Santro architecture
 
-> Status: **P10 — Evals & hardening**. Sections marked *(planned)* are designed in
-> `docs/KICKOFF.md` and are built in later phases.
+> Status: **P11 — Integration with the app**. Every phase's "What Pn added" section below
+> describes code that exists.
 
 ## Big picture
 
@@ -23,6 +23,16 @@
 │ santro-voice (separate process)  │  mic → VAD → wake word → STT · TTS · barge-in · PTT
 └──────────────────────────────────┘
 ```
+
+## What P11 added: integration
+
+| Piece | What it does |
+|---|---|
+| `scripts/e2e_smoke.py` | Starts the real core as a process on a throwaway `SANTRO_HOME` and a free port, then drives it over REST + WebSocket: fast path + streamed reply, an `fs.write` approval, `/kill` during a pending `dangerous` approval, a morning brief. It checks every run's event order. `--fake` uses a scripted model (CI, all three OSes); without it, your models. `--serve` keeps a scripted core running for the app's e2e tests. |
+| `santro.brain.fake_llm.FakeScript` / `ScriptedFakeLLM` | `SANTRO_LLM_PROVIDER=fake` + `SANTRO_FAKE_SCRIPT=script.json`: canned answers keyed by a substring of the user's message (tool calls, then a reply; optional delay and route). |
+| `docs/integration/` | The app run against the real core: regenerated types, the app's own event validator on real traffic, and a Playwright spec of the app UI. No mismatches. |
+| Full-flow test | `tests/voice/test_bridge.py::test_full_flow_what_failed_in_my_last_ci_run`: wake word → STT → agent → `github.ci_status` + `github.ci_logs` → spoken answer, with both actions in the events and `/actions`. |
+| Docs | `README.md` quick start, `docs/SECURITY.md`, `docs/TROUBLESHOOTING.md`. |
 
 ## What P10 added: evals and hardening
 
@@ -288,7 +298,7 @@ and returned timezone-aware; naive datetimes are rejected.
    parametrized over targets: `mock` now, and `core` from P1.
 4. `test_contract_files.py` pins the SHA-256 of `CONTRACT.md` and fails on any edit that skips §13.
 
-## Request lifecycle *(planned, P1–P4)*
+## Request lifecycle
 
 Input → user `Message` + `run_` → router (fast path → router model → agent/cloud) → recall →
 LangGraph agent (plan → act → observe → reflect, max 8 steps) → Tool Gateway (tiers, approvals,
@@ -401,3 +411,6 @@ writer in the background → `run.finished` exactly once (`try/finally`).
 | D100 | Hardening fix: the voice restart budget was refilled by every successful restart, so a process that crashed soon after starting was restarted forever. Now only a manual start, or a crash after 2 minutes of stable running, refills it. | Supervision must give up on a crash loop and say so (`voice.status.reason`). |
 | D101 | Tests that touch a live core's objects directly (submit a run, decide an approval) do it on the core's own loop via `LiveServer.in_core`, never from the test's loop. | The harness runs uvicorn in a thread; cancelling a task or sharing an `asyncio.Lock` across loops is a race. It made `test_kill_is_fast_and_total` flaky on Windows (`run.finished` before `tool.finished`); the core's ordering was never at fault. |
 | D102 | Contract **1.2.1** (REQ-003): Claude Code owns a seed eval suite, `core/evals/seed/*.yaml` (68 cases, all 13 categories), which runs with Codex's `golden/`. Its first `--fake` run found a fast-path misfire ("open up chrome" → app `upchrome`) and five phrasings that fell through to the agent ("put the volume at 40", "turn the volume up a bit", "go back to the previous track", "what day is it today", "remind me to call mom"); all are fixed and pinned in `test_fastpath.py`. "Remind me to …" is a todo only when it carries no time ("at 5", "tomorrow"): those need scheduling, so they go to the agent. The oracle's placeholder args now honour `minLength`/`minItems`. | P10 can't wait for Codex's cases, and `golden/` is Codex's lane. Fake-mode results on the seed suite measure everything except the model; the model's share is measured on the user's PC. |
+| D103 | `SANTRO_FAKE_SCRIPT` lets a real core process run a scripted model. Rules match a substring of the user's message, make tool calls only when tools are on offer and no tool result has arrived yet, then reply. Anything unmatched falls back to the plain fake model's echo. | The end-to-end smoke test and the app's e2e tests need a real core process with predictable answers, without Ollama. The fake provider already existed for demos; scripts make it useful. |
+| D104 | `e2e_smoke.py` waits until `/tools` lists `fs.write` and `shell.run` before its scenarios, and stops the core with Ctrl+C / Ctrl+Break (falling back to a kill after 30 s). | Tool servers start in the background, so a message sent too early sees no tools (seen as a flaky local run). Stopping with a signal exercises the bounded shutdown on every CI run. |
+| D105 | The app was checked against the real core from a scratch copy; the reusable pieces live in `docs/integration/` for Codex to adopt. Claude Code never edits `app/`. | Stay in lane (kickoff §1.9) while still verifying the real integration, not just the mock. |
