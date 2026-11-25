@@ -1,0 +1,36 @@
+- id: seed-media-001
+  input: "set the volume to 30"
+  expect: { route: fast, tools: [{ name: media.set_volume, args: { level: 30 } }] }
+  tags: [fast-path]
+- id: seed-media-002
+  input: "volume 75 percent"
+  expect: { route: fast, tools: [{ name: media.set_volume, args: { level: 75 } }] }
+  tags: [fast-path]
+- id: seed-media-003
+  input: "turn it up"
+  expect: { route: fast, tools: [{ name: media.change_volume, args: { delta: 10 } }] }
+  tags: [fast-path]
+- id: seed-media-004
+  input: "pause the music"
+  expect: { route: fast, tools: [{ name: media.pause }] }
+  tags: [fast-path]
+- id: seed-media-005
+  input: "skip this song"
+  expect: { route: fast, tools: [{ name: media.next }] }
+  tags: [fast-path]
+- id: seed-media-006
+  input: "mute the sound"
+  expect: { route: fast, tools: [{ name: media.mute, args: { muted: true } }] }
+  tags: [fast-path]
+- id: seed-media-007
+  input: "put the volume at 40"
+  expect: { route: fast, tools: [{ name: media.set_volume, args: { level: 40 } }] }
+  tags: [fast-path, variant]
+- id: seed-media-008
+  input: "turn the volume up a bit"
+  expect: { route: fast, tools: [{ name: media.change_volume, args: { delta: 10 } }] }
+  tags: [fast-path, variant]
+- id: seed-media-009
+  input: "go back to the previous track"
+  expect: { route: fast, tools: [{ name: media.previous }] }
+  tags: [fast-path, variant]

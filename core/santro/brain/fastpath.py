@@ -290,21 +290,30 @@ def _greeting(_m: re.Match[str], s: Settings) -> Intent:
 
 
 APP = r"(?P<app>[a-z0-9][\w .+&-]{0,40}?)"
+_WHEN = (
+    r"\b(?:at|in|on|by|before|after|every|tomorrow|tonight|today|later|next|morning|afternoon|"
+    r"evening|noon|midnight|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d)\b"
+)
 _RULES: list[tuple[str, Matcher]] = [
     (
         r"^(?:open|go to|visit|browse to)\s+(?P<url>(?:https?://)?[\w-]+(?:\.[\w-]+)+(?:/\S*)?)$",
         _open_url,
     ),
-    (rf"^(?:open|launch|start up|fire up|bring up|load)\s+(?:the\s+)?{APP}(?:\s+app)?$", _open_app),
+    (
+        rf"^(?:open(?:\s+up)?|launch|start\s+up|fire\s+up|bring\s+up|load)\s+(?:the\s+)?{APP}"
+        r"(?:\s+app)?$",
+        _open_app,
+    ),
     (rf"^(?:close|quit|exit|kill)\s+(?:the\s+)?{APP}(?:\s+app)?$", _close_app),
     (
-        r"^(?:set\s+(?:the\s+)?|turn\s+(?:the\s+)?|change\s+(?:the\s+)?)?volume\s+(?:to\s+|at\s+)?"
+        r"^(?:set\s+(?:the\s+)?|turn\s+(?:the\s+)?|change\s+(?:the\s+)?|put\s+(?:the\s+)?)?volume\s+"
+        r"(?:to\s+|at\s+|on\s+)?"
         r"(?P<n>\d{1,3}|max|maximum|full|min|minimum|zero)\s*(?:%|percent)?$",
         _volume_set,
     ),
     (
         r"^(?:volume\s+up|louder|turn\s+(?:it|the\s+volume|the\s+sound|the\s+music)\s+up|"
-        r"(?:increase|raise)\s+(?:the\s+)?volume)$",
+        r"(?:increase|raise)\s+(?:the\s+)?volume)(?:\s+(?:a\s+(?:bit|little)|a\s+notch|slightly))?$",
         _fixed(
             Intent(
                 "volume_up",
@@ -317,7 +326,8 @@ _RULES: list[tuple[str, Matcher]] = [
     ),
     (
         r"^(?:volume\s+down|quieter|softer|turn\s+(?:it|the\s+volume|the\s+sound|the\s+music)\s+"
-        r"down|(?:decrease|lower|reduce)\s+(?:the\s+)?volume)$",
+        r"down|(?:decrease|lower|reduce)\s+(?:the\s+)?volume)"
+        r"(?:\s+(?:a\s+(?:bit|little)|a\s+notch|slightly))?$",
         _fixed(
             Intent(
                 "volume_down",
@@ -364,8 +374,9 @@ _RULES: list[tuple[str, Matcher]] = [
         _fixed(Intent("media_next", "media.next", {}, "Skipping.", "I couldn't skip the track")),
     ),
     (
-        r"^(?:previous|prev)(?:\s+(?:song|track))?$|^(?:play\s+(?:the\s+)?|go\s+back\s+(?:a|one)\s+)?"
-        r"(?:previous|last)\s+(?:song|track)$",
+        r"^(?:previous|prev)(?:\s+(?:song|track))?$|^(?:play\s+(?:the\s+)?|go\s+back\s+(?:a|one)\s+|"
+        r"go\s+back\s+to\s+the\s+)?(?:previous|last)\s+(?:song|track)$|^go\s+back\s+(?:a|one)\s+"
+        r"(?:song|track)$",
         _fixed(
             Intent(
                 "media_previous", "media.previous", {}, "Going back.", "I couldn't go back a track"
@@ -382,13 +393,19 @@ _RULES: list[tuple[str, Matcher]] = [
         r"today)|what\s+date\s+is\s+it|today's\s+date|date|what(?:'s| is)\s+today)$",
         _date,
     ),
-    (r"^what\s+day\s+(?:is\s+(?:it|today)|of\s+the\s+week\s+is\s+it)$", _day),
+    (
+        r"^what\s+day\s+(?:is\s+(?:it|today)|is\s+it\s+today|of\s+the\s+week\s+is\s+it"
+        r"(?:\s+today)?)$",
+        _day,
+    ),
     (
         r"^add\s+(?P<text>.+?)\s+to\s+(?:my\s+|the\s+)?(?:todos?|to-dos?|to\s+dos?|tasks?)"
         r"(?:\s+list)?$|^(?:add\s+(?:a\s+)?(?:todo|to-do|task)|new\s+(?:todo|task)|todo)"
         r"[:,]?\s+(?P<text2>.+)$",
         _add_todo,
     ),
+    # "remind me to X" is a todo only without a time ("…at 5", "…tomorrow"): those need the agent.
+    (rf"^remind\s+me\s+to\s+(?!.*{_WHEN})(?P<text>.+)$", _add_todo),
     (
         r"^(?:what(?:'s| is)\s+on\s+my\s+(?:todo|to-do|to\s+do)\s+list|show\s+(?:me\s+)?my\s+"
         r"(?:todos|to-dos|tasks|todo\s+list)|list\s+my\s+(?:todos|tasks)|(?:what\s+are\s+)?my\s+"

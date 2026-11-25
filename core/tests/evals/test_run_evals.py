@@ -24,7 +24,7 @@ from evals.run_evals import (
     summarize,
 )
 
-from santro.api.schemas import EvalCase, EvalToolCall
+from santro.api.schemas import EVAL_CATEGORIES, EvalCase, EvalToolCall
 
 GOLDEN = Path(__file__).parent / "golden"
 
@@ -245,3 +245,27 @@ def test_percentile_nearest_rank() -> None:
 def test_loaded_case_category_comes_from_file_name() -> None:
     loaded = load_cases(GOLDEN, ids={"multi-001"})
     assert loaded == [LoadedCase(loaded[0].case, "multi_step", GOLDEN / "multi_step.yaml")]
+
+
+async def test_seed_suite_passes_in_fake_mode() -> None:
+    """Every seed case is internally consistent (tools exist, args validate, tiers and routes
+    match), and the fast path and gateway behave as the cases expect."""
+    from evals.run_evals import SEED
+
+    cases = load_cases(SEED)
+    assert len(cases) >= 60
+    assert {c.category for c in cases} == set(EVAL_CATEGORIES)
+    run = await run_evals(EvalOptions(golden=SEED, fake=True, timeout_s=30, quiet=True), cases)
+    failures = {r.case.id: r.reasons for r in run.results if not r.passed}
+    assert not failures, failures
+
+
+def test_suites_load_together_and_ids_stay_unique(tmp_path: Path) -> None:
+    other = tmp_path / "golden"
+    other.mkdir()
+    (other / "apps.yaml").write_text("- {id: g-1, input: open chrome}\n")
+    both = load_cases([other, GOLDEN, tmp_path / "missing"])
+    assert {c.case.id for c in both} >= {"g-1", "apps-001"}
+    (other / "media.yaml").write_text("- {id: apps-001, input: louder}\n")
+    with pytest.raises(CaseError, match="duplicate case id apps-001"):
+        load_cases([other, GOLDEN])

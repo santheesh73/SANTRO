@@ -4,6 +4,11 @@ All changes to the Santro contract (`CONTRACT.md`, `openapi.yaml`, `events.schem
 Versioning is semver: **patch** = docs only, **minor** = additive, **major** = breaking.
 Every entry names the accepted `REQ-…` (if any) and the files touched.
 
+## 1.2.1 — 2026-11-25
+
+- REQ-003 (docs): `core/evals/seed/*.yaml` (Claude Code's eval cases, §8 format) added to §12
+  and §8. Files: `CONTRACT.md`, `openapi.yaml`, `events.schema.json` (version only).
+
 ## 1.2.0 — 2026-11-24
 
 - REQ-002 (additive): eval cases may carry `fixtures` (simulated tool results by tool name); §8

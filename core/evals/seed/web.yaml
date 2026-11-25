@@ -1,0 +1,14 @@
+- id: seed-web-001
+  input: "search the web for the latest Python release"
+  expect: { route: agent, tools: [{ name: browser.search }], approval: none, reply_contains: ["3.14"] }
+  fixtures:
+    browser.search: '[{"title": "Python 3.14.1 released", "url": "https://www.python.org/downloads/"}]'
+- id: seed-web-002
+  input: "open https://example.com/blog and summarise it"
+  expect:
+    route: agent
+    tools: [{ name: browser.open }, { name: browser.read_page }]
+    approval: none
+    reply_contains: [solar]
+  fixtures:
+    browser.read_page: "Example Blog. Today we installed solar panels on the office roof."

@@ -32,14 +32,10 @@ jobs:
         run: uv run --extra voice --extra wakeword mypy santro voice evals ../scripts ../models/wakeword
       - name: contract drift
         run: uv run --extra voice --extra wakeword python scripts/check_contract.py
-      - name: golden eval cases (scripted model; checks the cases and the non-model path)
-        run: |
-          if ls core/evals/golden/*.yaml >/dev/null 2>&1; then
-            uv run --extra voice --extra wakeword python core/evals/run_evals.py --fake --quiet \
-              --report "$RUNNER_TEMP/eval-report.md"
-          else
-            echo "No golden cases yet (Codex adds core/evals/golden/*.yaml); skipped."
-          fi
+      - name: eval cases (seed + golden, scripted model; checks the cases and the non-model path)
+        run: >-
+          uv run --extra voice --extra wakeword python core/evals/run_evals.py --fake --quiet
+          --report "$RUNNER_TEMP/eval-report.md"
 
   tests:
     name: pytest (${{ matrix.os }})

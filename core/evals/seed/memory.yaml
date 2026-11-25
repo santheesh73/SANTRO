@@ -1,0 +1,6 @@
+- id: seed-memory-001
+  input: "remember that my favourite editor is VS Code"
+  expect: { route: agent, no_tools: true }
+- id: seed-memory-002
+  input: "my sister's name is Priya, keep that in mind"
+  expect: { route: agent, no_tools: true }

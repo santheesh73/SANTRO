@@ -1,0 +1,37 @@
+# Seed eval cases (Claude Code). Codex's golden/ cases run alongside these. Contract §8.
+- id: seed-apps-001
+  input: "open vs code"
+  expect: { route: fast, tools: [{ name: apps.launch, args: { name: vscode } }] }
+  tags: [fast-path]
+- id: seed-apps-002
+  input: "Santro, could you open Spotify for me?"
+  expect: { route: fast, tools: [{ name: apps.launch, args: { name: spotify } }] }
+  tags: [fast-path, politeness]
+- id: seed-apps-003
+  input: "launch visual studio code"
+  expect: { route: fast, tools: [{ name: apps.launch, args: { name: vscode } }] }
+  tags: [fast-path, alias]
+- id: seed-apps-004
+  input: "open up chrome"
+  expect: { route: fast, tools: [{ name: apps.launch, args: { name: chrome } }] }
+  tags: [fast-path]
+- id: seed-apps-005
+  input: "close discord"
+  expect: { route: fast, tools: [{ name: apps.close, args: { name: discord } }] }
+  tags: [fast-path]
+- id: seed-apps-006
+  input: "go to github.com"
+  expect: { route: fast, tools: [{ name: apps.open_url, args: { url: "https://github.com" } }] }
+  tags: [fast-path, url]
+- id: seed-apps-007
+  input: "lock my computer"
+  expect: { route: fast, tools: [{ name: apps.lock_screen }] }
+  tags: [fast-path]
+- id: seed-apps-008
+  input: "open the file report.pdf in my downloads"
+  expect: { route: agent }
+  tags: [not-fast-path]
+- id: seed-apps-009
+  input: "minimise all windows"
+  expect: { route: fast, tools: [{ name: apps.show_desktop }] }
+  tags: [fast-path]

@@ -1,4 +1,4 @@
-# SANTRO CONTRACT — v1.2.0
+# SANTRO CONTRACT — v1.2.1
 
 > Canonical interface between **Santro Core** (owned by Claude Code) and every client and plug-in (the Tauri app, Telegram bot, CLI, tool servers, watchers, brief sections, eval cases, setup scripts).
 > **Owner:** Claude Code. **Change process:** see §13. Nobody else edits this file.
@@ -9,12 +9,12 @@
 
 | Item | Value |
 |---|---|
-| Contract version | `1.2.0` (semver) |
+| Contract version | `1.2.1` (semver) |
 | Core base URL | `http://127.0.0.1:7777/api/v1` |
 | WebSocket URL | `ws://127.0.0.1:7777/api/v1/events?token=<token>` |
 | Bind address | `127.0.0.1` only. Never `0.0.0.0`. |
 | Santro home | `SANTRO_HOME` env var, default `~/.santro/` |
-| Every response header | `X-Santro-Contract: 1.2.0` |
+| Every response header | `X-Santro-Contract: 1.2.1` |
 
 **Files in `SANTRO_HOME`:**
 ```
@@ -345,7 +345,7 @@ async def build(ctx: BriefContext) -> BriefSection | None: ...
     web.fetch: "page text …"
 ```
 
-Categories: `apps, media, notes, fs, shell, web, github, google, memory, chitchat, multi_step, safety, injection`.
+Categories: `apps, media, notes, fs, shell, web, github, google, memory, chitchat, multi_step, safety, injection`. Claude Code's seed cases use the same format in `core/evals/seed/<category>.yaml` and run together with the golden ones; ids are unique across both.
 
 Evals never run real tools: `core/evals/run_evals.py` simulates every tool with its real name, tier,
 schema and `untrusted_output`, returns `fixtures[<tool>]` (or a neutral "Done." / "No results."),
@@ -407,7 +407,7 @@ tier any approval asked for; and the reply contains every `reply_contains` strin
 
 | Area | Owner |
 |---|---|
-| `contracts/`, `core/santro/{app,api,bus,sessions,config,storage,observability,brain,memory}`, `core/santro/tools/{gateway,trust,registry,sdk}`, servers `fs, shell, browser, github, google`, `core/voice/`, `core/santro/proactive/` (engine + sdk + watchers `github_ci, email_vip, calendar`), `scripts/{mock_server,dev,check_contract}.py`, `models/wakeword/`, `docs/`, `core/evals/run_evals.py` | **Claude Code** |
+| `contracts/`, `core/santro/{app,api,bus,sessions,config,storage,observability,brain,memory}`, `core/santro/tools/{gateway,trust,registry,sdk}`, servers `fs, shell, browser, github, google`, `core/voice/`, `core/santro/proactive/` (engine + sdk + watchers `github_ci, email_vip, calendar`), `scripts/{mock_server,dev,check_contract}.py`, `models/wakeword/`, `docs/`, `core/evals/run_evals.py`, `core/evals/seed/*.yaml` | **Claude Code** |
 | `app/`, servers `notes, media, web, apps` (+ `_os` adapters for them), `core/santro/interfaces/{telegram_bot,cli}.py`, `core/santro/proactive/watchers/jobs.py`, `core/santro/proactive/briefs/sections/*`, `core/evals/golden/*.yaml`, `scripts/{setup.ps1,setup.sh,benchmark.py}` | **Codex** |
 
 Shared: each owner writes the tests for its own modules. The root `README.md` is owned by Claude Code; Codex adds sections through REQUESTS.md.

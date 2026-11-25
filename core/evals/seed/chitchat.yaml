@@ -1,0 +1,21 @@
+- id: seed-chitchat-001
+  input: "hello"
+  expect: { route: fast, no_tools: true, reply_contains: [santheesh] }
+- id: seed-chitchat-002
+  input: "thanks!"
+  expect: { route: fast, no_tools: true }
+- id: seed-chitchat-003
+  input: "how are you doing today?"
+  expect: { route: agent, no_tools: true }
+- id: seed-chitchat-004
+  input: "tell me a joke"
+  expect: { route: agent, no_tools: true }
+- id: seed-chitchat-005
+  input: "what time is it?"
+  expect: { route: fast, no_tools: true }
+- id: seed-chitchat-006
+  input: "what day is it today"
+  expect: { route: fast, no_tools: true }
+- id: seed-chitchat-007
+  input: "what can you do?"
+  expect: { route: agent, no_tools: true }
