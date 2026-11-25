@@ -803,6 +803,165 @@ dd {
   white-space: pre;
   font-size: 0.82rem;
 }
+
+.data-page {
+  display: grid;
+  gap: 1rem;
+  max-width: 1100px;
+  margin: 0 auto;
+}
+.data-page .page-heading {
+  margin-bottom: 0;
+}
+.data-page .page-heading p {
+  color: var(--muted);
+}
+.memory-create,
+.fact-card,
+.settings-card,
+.settings-form,
+.tool-card {
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.memory-create h2,
+.settings-card h2 {
+  margin: 0 0 0.8rem;
+  font-size: 1rem;
+}
+.memory-form-row,
+.memory-toolbar {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+}
+.memory-form-row input[aria-label="Fact content"] {
+  flex: 1;
+}
+.memory-toolbar input {
+  flex: 1;
+}
+.fact-list,
+.tool-list {
+  display: grid;
+  gap: 0.7rem;
+}
+.fact-meta,
+.fact-actions,
+.tool-badges {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.fact-meta small,
+.tool-badges small {
+  color: var(--muted);
+  margin-left: auto;
+}
+.fact-card p {
+  margin: 0.7rem 0;
+  white-space: pre-wrap;
+}
+.fact-actions {
+  justify-content: flex-end;
+}
+.settings-tabs {
+  display: flex;
+  gap: 0.4rem;
+  overflow: auto;
+  padding-bottom: 0.3rem;
+}
+.settings-tabs button {
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  text-transform: capitalize;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.settings-tabs button.active {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.settings-form {
+  display: grid;
+  gap: 0.9rem;
+  max-width: 700px;
+}
+.setting-group {
+  display: grid;
+  gap: 0.7rem;
+  padding: 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.setting-group legend {
+  padding: 0 0.3rem;
+  text-transform: capitalize;
+}
+.setting-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  text-transform: capitalize;
+}
+.setting-field small {
+  display: block;
+  color: var(--muted);
+  text-transform: none;
+}
+.setting-field input:not([type="checkbox"]),
+.setting-field select {
+  width: min(360px, 55%);
+}
+.settings-notice {
+  color: var(--accent);
+}
+.cloud-notice {
+  padding: 0.7rem;
+  border-left: 3px solid var(--accent);
+  background: var(--surface-raised);
+}
+.tool-card {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.tool-card p {
+  color: var(--muted);
+  margin: 0.35rem 0;
+}
+.tool-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.settings-card .token-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: center;
+}
+.settings-card .token-row input {
+  flex: 1;
+  min-width: 180px;
+}
+@media (max-width: 700px) {
+  .memory-form-row,
+  .memory-toolbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .tool-card {
+    flex-direction: column;
+  }
+}
 .stream-cursor {
   display: inline-block;
   width: 6px;
