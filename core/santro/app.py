@@ -21,7 +21,7 @@ from santro.api.schemas import CONTRACT_HEADER, CONTRACT_VERSION
 from santro.api.ws import IDLE_TIMEOUT_S
 from santro.api.ws import router as ws_router
 from santro.brain.brain import SantroBrain
-from santro.brain.fake_llm import FakeLLM
+from santro.brain.fake_llm import FakeLLM, FakeScript, ScriptedFakeLLM
 from santro.brain.llm import LLMClient
 from santro.brain.titles import Titler
 from santro.bus import EventBus
@@ -156,12 +156,15 @@ def create_app(options: CoreOptions | None = None) -> FastAPI:
             if opts.brain is not None:
                 brain = opts.brain
             else:
+                fake = opts.fake_llm
+                if fake is None and env.llm_provider == "fake" and env.fake_script is not None:
+                    fake = ScriptedFakeLLM(FakeScript.load(env.fake_script))
                 llm = LLMClient(
                     settings=lambda: settings_store.settings,
                     traces=traces,
-                    provider="fake" if opts.fake_llm is not None else env.llm_provider,
+                    provider="fake" if fake is not None else env.llm_provider,
                     ollama_url=env.ollama_url,
-                    fake=opts.fake_llm,
+                    fake=fake,
                 )
                 llm.start_warm_up()
                 base_embedder: Embedder = opts.embedder or (

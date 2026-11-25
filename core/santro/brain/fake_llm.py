@@ -19,7 +19,10 @@ import json
 from collections import deque
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
 
 from santro.api.errors import SantroError
 from santro.brain.llm import ChatMessage, Completion, LLMEvent, ModelRole, TextDelta, ToolCall
@@ -142,3 +145,83 @@ class FakeLLM:
             completion_tokens=max(1, len(words)),
             finish_reason="tool_calls" if calls else "stop",
         )
+
+
+# ----------------------------------------------------------------------------- scripts
+
+
+class ScriptRule(BaseModel):
+    """One rule of a fake-model script: what to answer when the user's message contains ``when``.
+
+    With ``tool_calls`` the model first calls those tools (``"server.tool"`` names), then, once
+    their results are back, answers ``text``. ``delay_s`` waits before the first answer (to have
+    something to cancel). ``route`` is what the router answers for this message.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    when: str = Field(min_length=1)
+    text: str = "Done."
+    tool_calls: list[tuple[str, dict[str, Any]]] = Field(default_factory=list)
+    delay_s: float = Field(default=0.0, ge=0, le=600)
+    route: Literal["chitchat", "agent", "cloud"] | None = None
+
+
+class FakeScript(BaseModel):
+    """``SANTRO_FAKE_SCRIPT``: a JSON file with ``{"rules": [...]}``, first match wins.
+
+    Messages no rule matches get the default fake behaviour (an echo).
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    rules: list[ScriptRule] = Field(default_factory=list)
+
+    @classmethod
+    def load(cls, path: Path) -> FakeScript:
+        return cls.model_validate_json(path.read_text(encoding="utf-8"))
+
+
+def _last_user(messages: Sequence[ChatMessage]) -> tuple[str, bool]:
+    """The latest user message, and whether tool results arrived after it."""
+    for index in range(len(messages) - 1, -1, -1):
+        if messages[index].get("role") == "user":
+            later = messages[index + 1 :]
+            return str(messages[index].get("content", "")), any(
+                m.get("role") == "tool" for m in later
+            )
+    return "", False
+
+
+class ScriptedFakeLLM(FakeLLM):
+    """A :class:`FakeLLM` driven by a :class:`FakeScript` (offline demos and smoke tests)."""
+
+    def __init__(self, script: FakeScript, *, token_delay_s: float = 0.0) -> None:
+        super().__init__(token_delay_s=token_delay_s)
+        self.script = script
+
+    def _rule(self, text: str) -> ScriptRule | None:
+        lowered = text.casefold()
+        return next((r for r in self.script.rules if r.when.casefold() in lowered), None)
+
+    def _next(
+        self,
+        queue_name: Queue,
+        messages: Sequence[ChatMessage],
+        tools: Sequence[Mapping[str, Any]] | None,
+    ) -> FakeTurn:
+        if self._queues[queue_name] or queue_name == "memory":
+            return super()._next(queue_name, messages, tools)
+        user_text, answered = _last_user(messages)
+        rule = self._rule(user_text)
+        if rule is None:
+            return super()._next(queue_name, messages, tools)
+        if queue_name == "router":
+            route = rule.route or ("agent" if rule.tool_calls else "chitchat")
+            return FakeTurn(text=json.dumps({"route": route}))
+        if rule.tool_calls and tools and not answered:
+            calls: list[tuple[str, dict[str, Any] | str]] = [
+                (name.replace(".", "__", 1), args) for name, args in rule.tool_calls
+            ]
+            return FakeTurn(tool_calls=calls, delay_s=rule.delay_s)
+        return FakeTurn(text=rule.text, delay_s=0.0 if answered else rule.delay_s)

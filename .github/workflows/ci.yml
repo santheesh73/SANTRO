@@ -63,6 +63,8 @@ jobs:
           SANTRO_VOICE_TEST_MODELS: ~/.santro-voice-test-models
           SANTRO_REQUIRE_VOICE_MODELS: "1"
         run: uv run --extra voice --extra wakeword pytest --cov --cov-report=term-missing:skip-covered
+      - name: end-to-end smoke (real core process, scripted model)
+        run: uv run --extra voice --extra wakeword python scripts/e2e_smoke.py --fake
 
   wakeword:
     name: wake-word training smoke (--smoke)
