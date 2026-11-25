@@ -18,13 +18,13 @@ import {
 } from "lucide-react";
 import { MotionConfig, motion } from "motion/react";
 import { useEffect, useState } from "react";
-import type { FormEvent } from "react";
 import { Link, NavLink, Route, Routes, useNavigate } from "react-router";
-import { coreOrigin } from "./api/client";
 import { contractVersion } from "./api/version";
 import { CommandDialog } from "./components/ui/Dialog";
 import { Orb } from "./features/orb/Orb";
 import { ChatPage } from "./features/chat/ChatPage";
+import { MemoryPage } from "./features/memory/MemoryPage";
+import { SettingsPage } from "./features/settings/SettingsPage";
 import { startConnection, useConnection } from "./stores/connection";
 import { useVoice } from "./stores/voice";
 
@@ -33,7 +33,7 @@ const sections = [
   { title: "Chat", icon: MessageSquare, path: "/chat" },
   { title: "Activity", icon: Activity },
   { title: "Approvals", icon: ShieldCheck },
-  { title: "Memory", icon: Database },
+  { title: "Memory", icon: Database, path: "/memory" },
   { title: "Notifications", icon: Bell },
   { title: "Settings", icon: Settings2, path: "/settings" },
 ];
@@ -142,83 +142,6 @@ function VoiceHome() {
             <dd className="capitalize">{health?.status ?? "—"}</dd>
           </div>
         </dl>
-      </section>
-    </>
-  );
-}
-
-function Settings({
-  overridden,
-  onTokenChange,
-}: {
-  overridden: boolean;
-  onTokenChange: (value: string | null) => void;
-}) {
-  const [token, setToken] = useState("");
-  const [saved, setSaved] = useState("");
-
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const value = token.trim();
-    if (!value) return;
-    onTokenChange(value);
-    setToken("");
-    setSaved("Token updated for this app session.");
-  }
-
-  return (
-    <>
-      <div className="page-heading">
-        <h1>Settings</h1>
-      </div>
-      <section className="settings-card">
-        <h2>Core connection</h2>
-        <dl className="settings-details">
-          <div>
-            <dt>Endpoint</dt>
-            <dd>
-              <code>{coreOrigin}/api/v1</code>
-            </dd>
-          </div>
-          <div>
-            <dt>App contract</dt>
-            <dd>
-              <code>{contractVersion}</code>
-            </dd>
-          </div>
-        </dl>
-        <form onSubmit={submit}>
-          <label htmlFor="access-token">Manual access token</label>
-          <p id="token-hint">
-            Override the token from <code>SANTRO_HOME/auth_token</code> for this app session.
-          </p>
-          <div className="token-row">
-            <input
-              id="access-token"
-              aria-describedby="token-hint"
-              type="password"
-              value={token}
-              onChange={(event) => setToken(event.target.value)}
-              autoComplete="off"
-            />
-            <button className="primary-button" disabled={!token.trim()}>
-              Connect
-            </button>
-            {overridden && (
-              <button
-                type="button"
-                className="secondary-button"
-                onClick={() => {
-                  onTokenChange(null);
-                  setSaved("Manual token cleared.");
-                }}
-              >
-                Clear override
-              </button>
-            )}
-          </div>
-          <p role="status">{saved}</p>
-        </form>
       </section>
     </>
   );
@@ -361,9 +284,16 @@ export default function App() {
               <Routes>
                 <Route index element={<VoiceHome />} />
                 <Route path="/chat" element={<ChatPage token={override} />} />
+                <Route path="/memory" element={<MemoryPage token={override} />} />
                 <Route
                   path="/settings"
-                  element={<Settings overridden={Boolean(override)} onTokenChange={changeToken} />}
+                  element={
+                    <SettingsPage
+                      token={override}
+                      overridden={Boolean(override)}
+                      onTokenChange={changeToken}
+                    />
+                  }
                 />
                 <Route path="*" element={<VoiceHome />} />
               </Routes>

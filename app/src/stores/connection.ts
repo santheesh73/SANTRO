@@ -31,6 +31,12 @@ let connectionSequence = 0;
 
 export function dispatchCoreEvent(event: SantroEvent) {
   useRuns.getState().dispatch(event);
+  if (event.type === "memory.updated") {
+    window.dispatchEvent(new CustomEvent("santro:memory.updated", { detail: event.data }));
+  }
+  if (event.type === "settings.updated") {
+    window.dispatchEvent(new CustomEvent("santro:settings.updated", { detail: event.data }));
+  }
   switch (event.type) {
     case "hello":
       useConnection.setState({
