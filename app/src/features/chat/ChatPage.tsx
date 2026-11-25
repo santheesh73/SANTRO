@@ -3,12 +3,65 @@ import { Bot, LoaderCircle, MessageSquarePlus, Pencil, Send, Trash2, User } from
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent } from "react";
 import { useLocation } from "react-router";
+import { Fragment } from "react";
 import { createCoreClient } from "../../api/client";
 import { useConnection } from "../../stores/connection";
 import { useRuns } from "../../stores/runs";
 
 const routes = ["auto", "fast", "agent", "cloud"] as const;
 type RouteChoice = (typeof routes)[number];
+
+function InlineMarkdown({ text }: { text: string }) {
+  const parts = text.split(/(`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*)/g);
+  return (
+    <>
+      {parts.map((part, index) => {
+        if (part.startsWith("`") && part.endsWith("`"))
+          return <code key={index}>{part.slice(1, -1)}</code>;
+        if (part.startsWith("**") && part.endsWith("**"))
+          return <strong key={index}>{part.slice(2, -2)}</strong>;
+        if (part.startsWith("*") && part.endsWith("*"))
+          return <em key={index}>{part.slice(1, -1)}</em>;
+        return <Fragment key={index}>{part}</Fragment>;
+      })}
+    </>
+  );
+}
+
+function MarkdownText({ text }: { text: string }) {
+  const blocks = text.split(/```([^\n]*)\n([\s\S]*?)```/g);
+  return (
+    <div className="markdown-content">
+      {blocks.map((block, index) => {
+        if (index % 3 === 1) return null;
+        if (index % 3 === 2) {
+          const code = block.replace(/\n$/, "");
+          return (
+            <div className="code-block" key={index}>
+              <div className="code-block-header">
+                <span>{blocks[index - 1] || "code"}</span>
+                <button type="button" onClick={() => void navigator.clipboard.writeText(code)}>
+                  Copy
+                </button>
+              </div>
+              <pre>
+                <code>{code}</code>
+              </pre>
+            </div>
+          );
+        }
+        return block.split("\n").map((line, lineIndex) =>
+          line.trim() ? (
+            <p key={`${index}-${lineIndex}`}>
+              <InlineMarkdown text={line} />
+            </p>
+          ) : null,
+        );
+      })}
+    </div>
+  );
+}
+
 export function ChatPage({ token }: { token: string | null }) {
   const queryClient = useQueryClient();
   const location = useLocation();
@@ -271,9 +324,10 @@ export function ChatPage({ token }: { token: string | null }) {
                     <div className="message-meta">
                       <b>{message.role === "user" ? "You" : "Santro"}</b>
                       {message.meta?.route && <span>{message.meta.route}</span>}
+                      {message.meta?.model && <span>{message.meta.model}</span>}
                     </div>
                     <div className="message-content">
-                      {message.content}
+                      <MarkdownText text={message.content} />
                       {sending &&
                         message.role === "assistant" &&
                         message.id === messages.at(-1)?.id && <i className="stream-cursor" />}
