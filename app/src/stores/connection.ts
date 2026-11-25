@@ -37,6 +37,9 @@ export function dispatchCoreEvent(event: SantroEvent) {
   if (event.type === "settings.updated") {
     window.dispatchEvent(new CustomEvent("santro:settings.updated", { detail: event.data }));
   }
+  if (event.type === "approval.requested" || event.type === "approval.resolved") {
+    window.dispatchEvent(new CustomEvent(`santro:${event.type}`, { detail: event.data.approval }));
+  }
   switch (event.type) {
     case "hello":
       useConnection.setState({

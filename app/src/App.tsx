@@ -7,6 +7,7 @@ import {
   CircleAlert,
   Command,
   Database,
+  OctagonX,
   House,
   MessageSquare,
   Moon,
@@ -17,22 +18,26 @@ import {
   WifiOff,
 } from "lucide-react";
 import { MotionConfig, motion } from "motion/react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link, NavLink, Route, Routes, useNavigate } from "react-router";
+import { createCoreClient } from "./api/client";
 import { contractVersion } from "./api/version";
 import { CommandDialog } from "./components/ui/Dialog";
 import { Orb } from "./features/orb/Orb";
 import { ChatPage } from "./features/chat/ChatPage";
 import { MemoryPage } from "./features/memory/MemoryPage";
 import { SettingsPage } from "./features/settings/SettingsPage";
+import { ApprovalsPage } from "./features/approvals/ApprovalsPage";
+import { ApprovalModal } from "./features/approvals/ApprovalModal";
+import { ActivityPage } from "./features/activity/ActivityPage";
 import { startConnection, useConnection } from "./stores/connection";
 import { useVoice } from "./stores/voice";
 
 const sections = [
   { title: "Home", icon: House, path: "/" },
   { title: "Chat", icon: MessageSquare, path: "/chat" },
-  { title: "Activity", icon: Activity },
-  { title: "Approvals", icon: ShieldCheck },
+  { title: "Activity", icon: Activity, path: "/activity" },
+  { title: "Approvals", icon: ShieldCheck, path: "/approvals" },
   { title: "Memory", icon: Database, path: "/memory" },
   { title: "Notifications", icon: Bell },
   { title: "Settings", icon: Settings2, path: "/settings" },
@@ -176,8 +181,18 @@ export default function App() {
   const [revision, setRevision] = useState(0);
   const [theme, setTheme] = useState(initialTheme);
   const [commandOpen, setCommandOpen] = useState(false);
+  const [killResult, setKillResult] = useState("");
   const { phase, pendingApprovals } = useConnection();
   const navigate = useNavigate();
+
+  const killAll = useCallback(async () => {
+    const { data, error } = await createCoreClient(() => override).POST("/api/v1/kill");
+    setKillResult(
+      error
+        ? error.error.message
+        : `Stopped ${data.cancelled_runs} runs and ${data.cancelled_actions} actions${data.voice_stopped ? "; voice stopped" : ""}.`,
+    );
+  }, [override]);
 
   useEffect(() => startConnection(queryClient, override), [queryClient, override, revision]);
   useEffect(() => {
@@ -186,6 +201,10 @@ export default function App() {
   }, [theme]);
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
+      if (event.ctrlKey && event.altKey && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        void killAll();
+      }
       if (
         (event.ctrlKey || event.metaKey) &&
         event.key.toLowerCase() === "k" &&
@@ -197,7 +216,7 @@ export default function App() {
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [phase]);
+  }, [killAll, phase]);
 
   function changeToken(value: string | null) {
     setOverride(value);
@@ -259,6 +278,15 @@ export default function App() {
                 {phaseLabels[phase]}
               </span>
               <button
+                className="kill-button"
+                onClick={() => void killAll()}
+                disabled={phase !== "online"}
+                aria-label="Kill switch"
+                title="Stop runs, actions, and speech"
+              >
+                <OctagonX size={16} /> Stop all
+              </button>
+              <button
                 className="icon-button command-button"
                 onClick={() => setCommandOpen(true)}
                 disabled={phase === "mismatch"}
@@ -285,6 +313,8 @@ export default function App() {
                 <Route index element={<VoiceHome />} />
                 <Route path="/chat" element={<ChatPage token={override} />} />
                 <Route path="/memory" element={<MemoryPage token={override} />} />
+                <Route path="/activity" element={<ActivityPage token={override} />} />
+                <Route path="/approvals" element={<ApprovalsPage token={override} />} />
                 <Route
                   path="/settings"
                   element={
@@ -299,6 +329,15 @@ export default function App() {
               </Routes>
             )}
           </main>
+          {killResult && (
+            <div role="status" className="kill-result">
+              {killResult}
+              <button aria-label="Dismiss" onClick={() => setKillResult("")}>
+                ×
+              </button>
+            </div>
+          )}
+          <ApprovalModal token={override} />
         </div>
       </div>
       <CommandDialog open={commandOpen && phase !== "mismatch"} onOpenChange={setCommandOpen}>

@@ -772,21 +772,21 @@ dd {
 .markdown-content p code {
   padding: 0.1rem 0.3rem;
   border-radius: 4px;
-  background: var(--surface-raised);
+  background: var(--surface-high);
 }
 .code-block {
   margin: 0.75rem 0;
   overflow: hidden;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: 8px;
-  background: var(--surface-raised);
+  background: var(--surface-high);
 }
 .code-block-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 0.4rem 0.65rem;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--line);
   color: var(--muted);
   font-size: 0.75rem;
 }
@@ -822,7 +822,7 @@ dd {
 .settings-form,
 .tool-card {
   padding: 1rem;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--surface);
 }
@@ -876,7 +876,7 @@ dd {
 }
 .settings-tabs button {
   padding: 0.5rem 0.75rem;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--surface);
   color: var(--text);
@@ -897,7 +897,7 @@ dd {
   display: grid;
   gap: 0.7rem;
   padding: 0.8rem;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: 8px;
 }
 .setting-group legend {
@@ -926,7 +926,7 @@ dd {
 .cloud-notice {
   padding: 0.7rem;
   border-left: 3px solid var(--accent);
-  background: var(--surface-raised);
+  background: var(--surface-high);
 }
 .tool-card {
   display: flex;
@@ -1228,5 +1228,131 @@ dd {
   .orb-core,
   .orb-ring {
     animation: none !important;
+  }
+}
+
+.approval-card,
+.activity-row {
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.approval-card p {
+  white-space: pre-wrap;
+}
+.approval-heading {
+  display: flex;
+  gap: 0.7rem;
+  align-items: center;
+}
+.approval-heading small {
+  margin-left: auto;
+  color: var(--muted);
+}
+.approval-preview {
+  padding: 0.8rem;
+  overflow: auto;
+  border-radius: 8px;
+  background: var(--surface-high);
+  white-space: pre-wrap;
+}
+.approval-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: #0009;
+}
+.approval-modal {
+  width: min(560px, 100%);
+  padding: 1.2rem;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: 0 20px 80px #0008;
+}
+.dangerous-note {
+  color: var(--danger, #ff5d64);
+  font-weight: 700;
+}
+.kill-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.45rem 0.65rem;
+  border: 1px solid #a8323d;
+  border-radius: 8px;
+  background: #461b22;
+  color: #ffd7d9;
+  cursor: pointer;
+}
+.kill-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.kill-result {
+  position: fixed;
+  right: 1rem;
+  bottom: 1rem;
+  z-index: 30;
+  display: flex;
+  gap: 1rem;
+  padding: 0.8rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 6px 22px #0004;
+}
+.activity-list {
+  display: grid;
+  gap: 0.4rem;
+}
+.activity-row {
+  display: grid;
+  grid-template-columns: minmax(120px, 1fr) auto auto minmax(150px, 2fr);
+  align-items: center;
+  gap: 0.8rem;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.activity-row > span:first-child {
+  display: grid;
+  gap: 0.25rem;
+}
+.activity-row small {
+  color: var(--muted);
+}
+.activity-detail {
+  position: fixed;
+  inset: 10% 8% auto auto;
+  z-index: 50;
+  width: min(540px, 84vw);
+  max-height: 80vh;
+  padding: 1.2rem;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 14px 60px #0008;
+}
+.activity-detail pre {
+  padding: 0.8rem;
+  overflow: auto;
+  border-radius: 8px;
+  background: var(--surface-high);
+}
+.dialog-close {
+  float: right;
+}
+@media (max-width: 700px) {
+  .activity-row {
+    grid-template-columns: 1fr auto;
+  }
+  .activity-row span:nth-child(n + 3) {
+    grid-column: 1 / -1;
   }
 }
