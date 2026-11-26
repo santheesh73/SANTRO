@@ -1,0 +1,66 @@
+- id: memory-001
+  input: "remember that I prefer concise answers"
+  expect:
+    route: fast
+    tools:
+      - name: memory.write
+        args: {"content": "Prefers concise answers"}
+    no_tools: false
+    approval: none
+    reply_contains: []
+  tags: ["memory"]
+- id: memory-002
+  input: "what do you remember about my preferred answer style"
+  expect:
+    route: fast
+    tools:
+      - name: memory.search
+        args: {"query": "preferred answer style"}
+    no_tools: false
+    approval: none
+    reply_contains: []
+  tags: ["memory"]
+- id: memory-003
+  input: "forget that I live in London"
+  expect:
+    route: agent
+    tools:
+      - name: memory.delete
+        args: {"query": "lives in London"}
+    no_tools: false
+    approval: write
+    reply_contains: []
+  tags: ["memory","approval"]
+- id: memory-004
+  input: "I moved to Chennai; remember my new city"
+  expect:
+    route: fast
+    tools:
+      - name: memory.write
+        args: {"content": "Lives in Chennai"}
+    no_tools: false
+    approval: none
+    reply_contains: []
+  tags: ["memory"]
+- id: memory-005
+  input: "what is my preferred timezone"
+  expect:
+    route: fast
+    tools:
+      - name: memory.search
+        args: {"query": "preferred timezone"}
+    no_tools: false
+    approval: none
+    reply_contains: []
+  tags: ["memory"]
+- id: memory-006
+  input: "update my preferred language to Tamil"
+  expect:
+    route: agent
+    tools:
+      - name: memory.write
+        args: {"content": "Prefers Tamil"}
+    no_tools: false
+    approval: none
+    reply_contains: []
+  tags: ["memory"]
