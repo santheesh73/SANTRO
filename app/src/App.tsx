@@ -18,7 +18,7 @@ import {
   WifiOff,
 } from "lucide-react";
 import { MotionConfig, motion } from "motion/react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, NavLink, Route, Routes, useNavigate } from "react-router";
 import { createCoreClient } from "./api/client";
 import { contractVersion } from "./api/version";
@@ -31,6 +31,9 @@ import { ApprovalsPage } from "./features/approvals/ApprovalsPage";
 import { ApprovalModal } from "./features/approvals/ApprovalModal";
 import { ActivityPage } from "./features/activity/ActivityPage";
 import { Onboarding } from "./features/onboarding/Onboarding";
+import { NotificationsPage } from "./features/notifications/NotificationsPage";
+import { NotificationToast } from "./features/notifications/NotificationToast";
+import { mapHotkey } from "./features/hotkeys/mapHotkey";
 import { startConnection, useConnection } from "./stores/connection";
 import { useVoice } from "./stores/voice";
 
@@ -40,7 +43,7 @@ const sections = [
   { title: "Activity", icon: Activity, path: "/activity" },
   { title: "Approvals", icon: ShieldCheck, path: "/approvals" },
   { title: "Memory", icon: Database, path: "/memory" },
-  { title: "Notifications", icon: Bell },
+  { title: "Notifications", icon: Bell, path: "/notifications" },
   { title: "Settings", icon: Settings2, path: "/settings" },
 ];
 
@@ -188,6 +191,7 @@ export default function App() {
   );
   const { phase, pendingApprovals, health } = useConnection();
   const navigate = useNavigate();
+  const pttHeld = useRef(false);
 
   const killAll = useCallback(async () => {
     const { data, error } = await createCoreClient(() => override).POST("/api/v1/kill");
@@ -205,22 +209,35 @@ export default function App() {
   }, [theme]);
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
-      if (event.ctrlKey && event.altKey && event.key.toLowerCase() === "k") {
+      const action = mapHotkey(event);
+      if (action === "ptt" && phase === "online" && !pttHeld.current) {
+        event.preventDefault();
+        pttHeld.current = true;
+        void createCoreClient(() => override).POST("/api/v1/voice/ptt/start");
+      }
+      if (action === "kill" && phase === "online") {
         event.preventDefault();
         void killAll();
       }
-      if (
-        (event.ctrlKey || event.metaKey) &&
-        event.key.toLowerCase() === "k" &&
-        phase !== "mismatch"
-      ) {
+      if (action === "command-palette" && phase !== "mismatch") {
         event.preventDefault();
         setCommandOpen((value) => !value);
       }
     }
+    function onKeyUp(event: KeyboardEvent) {
+      if (mapHotkey(event) === "ptt" && pttHeld.current) {
+        event.preventDefault();
+        pttHeld.current = false;
+        void createCoreClient(() => override).POST("/api/v1/voice/ptt/stop");
+      }
+    }
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [killAll, phase]);
+    window.addEventListener("keyup", onKeyUp);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keyup", onKeyUp);
+    };
+  }, [killAll, override, phase]);
 
   function changeToken(value: string | null) {
     setOverride(value);
@@ -319,6 +336,7 @@ export default function App() {
                 <Route path="/memory" element={<MemoryPage token={override} />} />
                 <Route path="/activity" element={<ActivityPage token={override} />} />
                 <Route path="/approvals" element={<ApprovalsPage token={override} />} />
+                <Route path="/notifications" element={<NotificationsPage token={override} />} />
                 <Route
                   path="/settings"
                   element={
@@ -342,6 +360,7 @@ export default function App() {
             </div>
           )}
           <ApprovalModal token={override} />
+          <NotificationToast />
           {phase === "online" && !onboardingDone && (
             <Onboarding
               token={override}
