@@ -1,10 +1,21 @@
 import { useMemo, useState } from "react";
 import type { FormEvent } from "react";
+import { invoke, isTauri } from "@tauri-apps/api/core";
+import { useEffect } from "react";
 import { createCoreClient } from "../../api/client";
 import type { Health } from "../../api/client";
 import type { components } from "../../api/schema";
 import { Orb } from "../orb/Orb";
 import { useVoice } from "../../stores/voice";
+
+type Benchmark = {
+  cpu: string;
+  cpu_cores: number;
+  ram_gb: number;
+  gpu: { name: string; vram_gb: number } | null;
+  ollama_tokens_per_s: number | null;
+  recommended_profile: string;
+};
 
 export function Onboarding({
   token,
@@ -24,6 +35,21 @@ export function Onboarding({
   );
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
+  const [benchmark, setBenchmark] = useState<Benchmark | null>(null);
+
+  useEffect(() => {
+    if (!isTauri()) return;
+    void invoke<string | null>("get_benchmark")
+      .then((raw) => {
+        if (!raw) return;
+        try {
+          setBenchmark(JSON.parse(raw) as Benchmark);
+        } catch {
+          setStatus("Could not read benchmark.json.");
+        }
+      })
+      .catch(() => setStatus("Hardware benchmark is unavailable."));
+  }, []);
 
   async function saveProfile(event: FormEvent) {
     event.preventDefault();
@@ -66,7 +92,23 @@ export function Onboarding({
           <span>Core status</span>
           <b>{health?.status ?? "Connecting"}</b>
           <span>Recommended profile</span>
-          <b>{health?.profile ?? "—"}</b>
+          <b>{benchmark?.recommended_profile ?? health?.profile ?? "—"}</b>
+          {benchmark && (
+            <>
+              <span>Hardware</span>
+              <b>
+                {benchmark.cpu} · {benchmark.cpu_cores} cores · {benchmark.ram_gb} GB RAM
+              </b>
+              <span>GPU</span>
+              <b>{benchmark.gpu?.name ?? "No GPU detected"}</b>
+              <span>Ollama speed</span>
+              <b>
+                {benchmark.ollama_tokens_per_s == null
+                  ? "Not measured"
+                  : `${benchmark.ollama_tokens_per_s} tokens/s`}
+              </b>
+            </>
+          )}
           <span>Models loaded</span>
           <b>
             {health?.models_loaded.length ? health.models_loaded.join(", ") : "Waiting for Core"}
