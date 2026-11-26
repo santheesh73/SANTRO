@@ -40,6 +40,11 @@ export function dispatchCoreEvent(event: SantroEvent) {
   if (event.type === "approval.requested" || event.type === "approval.resolved") {
     window.dispatchEvent(new CustomEvent(`santro:${event.type}`, { detail: event.data.approval }));
   }
+  if (event.type === "notification") {
+    window.dispatchEvent(
+      new CustomEvent("santro:notification", { detail: event.data.notification }),
+    );
+  }
   switch (event.type) {
     case "hello":
       useConnection.setState({
