@@ -31,6 +31,17 @@ pub fn get_token() -> Result<Option<String>, String> {
     }
 }
 
+#[tauri::command]
+pub fn get_benchmark() -> Result<Option<String>, String> {
+    let configured = env::var_os("SANTRO_HOME").map(PathBuf::from);
+    let home = santro_home(configured.as_deref(), dirs::home_dir().as_deref())?;
+    match fs::read_to_string(home.join("benchmark.json")) {
+        Ok(contents) => Ok(Some(contents)),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+        Err(_) => Err("Could not read the Santro hardware benchmark file.".into()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
