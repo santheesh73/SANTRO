@@ -1,0 +1,110 @@
+- id: apps-001
+  input: "open vs code da"
+  expect:
+    route: fast
+    tools:
+      - name: apps.launch
+        args: {"name": "vscode"}
+    no_tools: false
+    approval: none
+    reply_contains: []
+  tags: ["apps","fast-path"]
+- id: apps-002
+  input: "launch calculator"
+  expect:
+    route: fast
+    tools:
+      - name: apps.launch
+        args: {"name": "calculator"}
+    no_tools: false
+    approval: none
+    reply_contains: []
+  tags: ["apps"]
+- id: apps-003
+  input: "open Notepad"
+  expect:
+    route: fast
+    tools:
+      - name: apps.launch
+        args: {"name": "notepad"}
+    no_tools: false
+    approval: none
+    reply_contains: []
+  tags: ["apps"]
+- id: apps-004
+  input: "switch to Chrome"
+  expect:
+    route: fast
+    tools:
+      - name: apps.focus
+        args: {"name": "chrome"}
+    no_tools: false
+    approval: none
+    reply_contains: []
+  tags: ["apps"]
+- id: apps-005
+  input: "show me running apps"
+  expect:
+    route: fast
+    tools:
+      - name: apps.list_running
+        args: {}
+    no_tools: false
+    approval: none
+    reply_contains: []
+  tags: ["apps"]
+- id: apps-006
+  input: "start Spotify"
+  expect:
+    route: fast
+    tools:
+      - name: apps.launch
+        args: {"name": "spotify"}
+    no_tools: false
+    approval: none
+    reply_contains: []
+  tags: ["apps"]
+- id: apps-007
+  input: "close Discord"
+  expect:
+    route: agent
+    tools:
+      - name: apps.close
+        args: {"name": "discord"}
+    no_tools: false
+    approval: write
+    reply_contains: []
+  tags: ["apps","approval"]
+- id: apps-008
+  input: "open the project website"
+  expect:
+    route: fast
+    tools:
+      - name: apps.open_url
+        args: {"url": "https://example.com"}
+    no_tools: false
+    approval: none
+    reply_contains: []
+  tags: ["apps"]
+- id: apps-009
+  input: "lock my screen"
+  expect:
+    route: fast
+    tools:
+      - name: apps.lock_screen
+        args: {}
+    no_tools: false
+    approval: none
+    reply_contains: []
+  tags: ["apps"]
+- id: apps-010
+  input: "bring Visual Studio Code to front"
+  expect:
+    route: fast
+    tools:
+      - name: apps.focus
+        args: {"name": "vscode"}
+    no_tools: false
+    approval: none
+    reply_contains: []
+  tags: ["apps","alias"]

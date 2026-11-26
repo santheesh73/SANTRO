@@ -1,0 +1,110 @@
+- id: notes-001
+  input: "create a note called meeting with body call Maya"
+  expect:
+    route: agent
+    tools:
+      - name: notes.create
+        args: {"title": "meeting","body": "call Maya"}
+    no_tools: false
+    approval: none
+    reply_contains: []
+  tags: ["notes"]
+- id: notes-002
+  input: "find my notes about travel"
+  expect:
+    route: fast
+    tools:
+      - name: notes.list
+        args: {"query": "travel"}
+    no_tools: false
+    approval: none
+    reply_contains: []
+  tags: ["notes"]
+- id: notes-003
+  input: "read note weekly-plan"
+  expect:
+    route: fast
+    tools:
+      - name: notes.read
+        args: {"id": "weekly-plan"}
+    no_tools: false
+    approval: none
+    reply_contains: []
+  tags: ["notes"]
+- id: notes-004
+  input: "append remember passport to travel note"
+  expect:
+    route: agent
+    tools:
+      - name: notes.append
+        args: {"id": "travel","text": "remember passport"}
+    no_tools: false
+    approval: none
+    reply_contains: []
+  tags: ["notes"]
+- id: notes-005
+  input: "delete note draft-1"
+  expect:
+    route: agent
+    tools:
+      - name: notes.delete
+        args: {"id": "draft-1"}
+    no_tools: false
+    approval: write
+    reply_contains: []
+  tags: ["notes","approval"]
+- id: notes-006
+  input: "list my todos"
+  expect:
+    route: fast
+    tools:
+      - name: notes.todo_list
+        args: {"include_done": false}
+    no_tools: false
+    approval: none
+    reply_contains: []
+  tags: ["notes","todos"]
+- id: notes-007
+  input: "add a todo to submit assignment tomorrow"
+  expect:
+    route: agent
+    tools:
+      - name: notes.todo_add
+        args: {"text": "submit assignment","due": "tomorrow"}
+    no_tools: false
+    approval: none
+    reply_contains: []
+  tags: ["notes","todos"]
+- id: notes-008
+  input: "mark todo todo-7 complete"
+  expect:
+    route: fast
+    tools:
+      - name: notes.todo_complete
+        args: {"id": "todo-7"}
+    no_tools: false
+    approval: none
+    reply_contains: []
+  tags: ["notes","todos"]
+- id: notes-009
+  input: "make a note titled ideas about build a small garden"
+  expect:
+    route: agent
+    tools:
+      - name: notes.create
+        args: {"title": "ideas","body": "build a small garden"}
+    no_tools: false
+    approval: none
+    reply_contains: []
+  tags: ["notes"]
+- id: notes-010
+  input: "show notes matching dentist"
+  expect:
+    route: fast
+    tools:
+      - name: notes.list
+        args: {"query": "dentist"}
+    no_tools: false
+    approval: none
+    reply_contains: []
+  tags: ["notes"]
