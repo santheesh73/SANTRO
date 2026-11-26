@@ -62,10 +62,19 @@ async function stopMock() {
   await exited;
 }
 
-async function signIn(page: Page, token = mockToken) {
+async function signIn(
+  page: Page,
+  token = mockToken,
+  options: { completeOnboarding?: boolean } = {},
+) {
   await page.goto("/#/settings");
   await page.getByLabel("Manual access token").fill(token);
   await page.getByRole("button", { name: "Connect", exact: true }).click();
+  if (token === mockToken && options.completeOnboarding !== false) {
+    await expect(page.getByText("Core online", { exact: true })).toBeVisible();
+    const continueButton = page.getByRole("button", { name: "Continue to Santro" });
+    if (await continueButton.isVisible().catch(() => false)) await continueButton.click();
+  }
 }
 
 async function postMock(request: APIRequestContext, path: string) {
@@ -77,6 +86,17 @@ async function postMock(request: APIRequestContext, path: string) {
 
 test.beforeAll(startMock);
 test.afterAll(stopMock);
+
+test("shows first-run profile and voice setup before continuing", async ({ page }) => {
+  await signIn(page, mockToken, { completeOnboarding: false });
+  await expect(page.getByRole("dialog", { name: "Set up Santro" })).toBeVisible();
+  await expect(page.getByText("Recommended profile")).toBeVisible();
+  await page.getByLabel("City").fill("Chennai");
+  await page.getByRole("button", { name: "Save profile" }).click();
+  await expect(page.getByText("Profile saved.", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Continue to Santro" }).click();
+  await expect(page.getByRole("dialog", { name: "Set up Santro" })).toHaveCount(0);
+});
 
 test("reads the handshake and displays all six voice states", async ({ page, request }) => {
   await signIn(page);
