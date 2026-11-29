@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { createCoreClient } from "../../api/client";
+import { useCallback, useEffect, useState } from "react";
+import { useCoreClient } from "../../api/useCoreClient";
 import { useConnection } from "../../stores/connection";
 import type { components } from "../../api/schema";
 type Notice = components["schemas"]["Notification"];
 
-export function NotificationsPage({ token }: { token: string | null }) {
+export function NotificationsPage() {
   const online = useConnection((state) => state.phase === "online");
-  const client = useMemo(() => createCoreClient(() => token), [token]);
+  const client = useCoreClient();
   const [items, setItems] = useState<Notice[]>([]);
   const [unread, setUnread] = useState(false);
   const [cursor, setCursor] = useState<string | null>(null);

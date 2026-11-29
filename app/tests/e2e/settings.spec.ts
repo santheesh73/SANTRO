@@ -6,7 +6,7 @@ import { getJson, signIn, startMock, stopMock } from "./support";
 type Settings = components["schemas"]["Settings"];
 type Tool = components["schemas"]["Tool"];
 
-test.beforeAll(startMock);
+test.beforeAll(() => startMock());
 test.afterAll(stopMock);
 
 async function openSection(page: Page, name: string) {

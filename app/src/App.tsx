@@ -34,7 +34,8 @@ import { Onboarding } from "./features/onboarding/Onboarding";
 import { NotificationsPage } from "./features/notifications/NotificationsPage";
 import { NotificationToast } from "./features/notifications/NotificationToast";
 import { mapHotkey } from "./features/hotkeys/mapHotkey";
-import { startConnection, useConnection } from "./stores/connection";
+import { coreToken, startConnection, useConnection } from "./stores/connection";
+import { useApprovals } from "./stores/approvals";
 import { useVoice } from "./stores/voice";
 
 const sections = [
@@ -189,20 +190,29 @@ export default function App() {
   const [onboardingDone, setOnboardingDone] = useState(
     () => localStorage.getItem("santro.onboarding.done") === "yes",
   );
-  const { phase, pendingApprovals, health } = useConnection();
+  const { phase, health } = useConnection();
+  const pendingApprovals = useApprovals((state) => state.pending.length);
   const navigate = useNavigate();
   const pttHeld = useRef(false);
 
   const killAll = useCallback(async () => {
-    const { data, error } = await createCoreClient(() => override).POST("/api/v1/kill");
+    const { data, error } = await createCoreClient(coreToken).POST("/api/v1/kill");
     setKillResult(
       error
         ? error.error.message
         : `Stopped ${data.cancelled_runs} runs and ${data.cancelled_actions} actions${data.voice_stopped ? "; voice stopped" : ""}.`,
     );
-  }, [override]);
+  }, []);
 
   useEffect(() => startConnection(queryClient, override), [queryClient, override, revision]);
+  // No event replay after a reconnect (contract §5): reload what's waiting for the user.
+  useEffect(() => {
+    if (phase !== "online") return;
+    const since = Date.now();
+    void createCoreClient(coreToken)
+      .GET("/api/v1/approvals", { params: { query: { status: "pending", limit: 200 } } })
+      .then(({ data }) => data && useApprovals.getState().seed(data.items, since));
+  }, [phase]);
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem("santro.theme", theme);
@@ -213,7 +223,7 @@ export default function App() {
       if (action === "ptt" && phase === "online" && !pttHeld.current) {
         event.preventDefault();
         pttHeld.current = true;
-        void createCoreClient(() => override).POST("/api/v1/voice/ptt/start");
+        void createCoreClient(coreToken).POST("/api/v1/voice/ptt/start");
       }
       if (action === "kill" && phase === "online") {
         event.preventDefault();
@@ -228,7 +238,7 @@ export default function App() {
       if (mapHotkey(event) === "ptt" && pttHeld.current) {
         event.preventDefault();
         pttHeld.current = false;
-        void createCoreClient(() => override).POST("/api/v1/voice/ptt/stop");
+        void createCoreClient(coreToken).POST("/api/v1/voice/ptt/stop");
       }
     }
     window.addEventListener("keydown", onKey);
@@ -271,7 +281,9 @@ export default function App() {
                   <Icon size={18} />
                   <span>{title}</span>
                   {title === "Approvals" && pendingApprovals > 0 && (
-                    <span className="nav-count">{pendingApprovals}</span>
+                    <span className="nav-count" aria-label={`${pendingApprovals} waiting`}>
+                      {pendingApprovals}
+                    </span>
                   )}
                 </>
               );
@@ -332,19 +344,15 @@ export default function App() {
             ) : (
               <Routes>
                 <Route index element={<VoiceHome />} />
-                <Route path="/chat" element={<ChatPage token={override} />} />
-                <Route path="/memory" element={<MemoryPage token={override} />} />
-                <Route path="/activity" element={<ActivityPage token={override} />} />
-                <Route path="/approvals" element={<ApprovalsPage token={override} />} />
-                <Route path="/notifications" element={<NotificationsPage token={override} />} />
+                <Route path="/chat" element={<ChatPage />} />
+                <Route path="/memory" element={<MemoryPage />} />
+                <Route path="/activity" element={<ActivityPage />} />
+                <Route path="/approvals" element={<ApprovalsPage />} />
+                <Route path="/notifications" element={<NotificationsPage />} />
                 <Route
                   path="/settings"
                   element={
-                    <SettingsPage
-                      token={override}
-                      overridden={Boolean(override)}
-                      onTokenChange={changeToken}
-                    />
+                    <SettingsPage overridden={Boolean(override)} onTokenChange={changeToken} />
                   }
                 />
                 <Route path="*" element={<VoiceHome />} />
@@ -359,11 +367,10 @@ export default function App() {
               </button>
             </div>
           )}
-          <ApprovalModal token={override} />
+          <ApprovalModal />
           <NotificationToast />
           {phase === "online" && !onboardingDone && (
             <Onboarding
-              token={override}
               health={health}
               onComplete={() => {
                 localStorage.setItem("santro.onboarding.done", "yes");

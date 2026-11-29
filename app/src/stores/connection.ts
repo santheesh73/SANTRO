@@ -6,6 +6,7 @@ import type { Health } from "../api/client";
 import type { SantroEvent } from "../api/events";
 import { subscribeToCore } from "../api/ws";
 import { resetVoice, useVoice } from "./voice";
+import { useApprovals } from "./approvals";
 import { useRuns } from "./runs";
 
 type Connection = {
@@ -28,6 +29,14 @@ const initial: Connection = {
 
 export const useConnection = create<Connection>(() => initial);
 let connectionSequence = 0;
+// The token in use: the manual override, or the one Tauri read from SANTRO_HOME/auth_token.
+// Kept in memory only (never in React state, storage or logs).
+let activeToken: string | null = null;
+
+/** The token every REST call should send (see `useCoreClient`). */
+export function coreToken(): string | null {
+  return activeToken;
+}
 
 export function dispatchCoreEvent(event: SantroEvent) {
   useRuns.getState().dispatch(event);
@@ -37,8 +46,10 @@ export function dispatchCoreEvent(event: SantroEvent) {
   if (event.type === "settings.updated") {
     window.dispatchEvent(new CustomEvent("santro:settings.updated", { detail: event.data }));
   }
-  if (event.type === "approval.requested" || event.type === "approval.resolved") {
-    window.dispatchEvent(new CustomEvent(`santro:${event.type}`, { detail: event.data.approval }));
+  if (event.type === "approval.requested") useApprovals.getState().requested(event.data.approval);
+  if (event.type === "approval.resolved") useApprovals.getState().resolve(event.data.approval);
+  if (event.type === "tool.started" || event.type === "tool.finished") {
+    window.dispatchEvent(new CustomEvent("santro:action", { detail: event.data.action }));
   }
   if (event.type === "notification") {
     window.dispatchEvent(
@@ -87,6 +98,7 @@ export function startConnection(queryClient: QueryClient, override: string | nul
   const controller = new AbortController();
   const client = createCoreClient(() => override);
 
+  activeToken = override;
   useConnection.setState(initial);
   resetVoice();
 
@@ -130,6 +142,7 @@ export function startConnection(queryClient: QueryClient, override: string | nul
         throw new Error("Could not read the core access token. Enter it in Settings.");
       }
       if (!token) throw new Error("Add the core access token in Settings to connect.");
+      if (connectionId === connectionSequence) activeToken = token;
       return token;
     },
     onEvent: dispatchCoreEvent,

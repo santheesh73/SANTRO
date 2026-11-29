@@ -1,95 +1,273 @@
-import { useEffect, useMemo, useState } from "react";
-import { createCoreClient } from "../../api/client";
-import { useConnection } from "../../stores/connection";
+import * as Dialog from "@radix-ui/react-dialog";
+import { MessageSquare, TriangleAlert, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router";
 import type { components } from "../../api/schema";
+import { useCoreClient } from "../../api/useCoreClient";
+import { useConnection } from "../../stores/connection";
+
 type Action = components["schemas"]["Action"];
-export function ActivityPage({ token }: { token: string | null }) {
+type Status = Action["status"];
+type Session = components["schemas"]["Session"];
+const STATUSES: Status[] = ["running", "succeeded", "failed", "denied", "cancelled"];
+const PAGE = 50;
+
+function duration(ms: number | null): string {
+  if (ms == null) return "—";
+  return ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`;
+}
+
+function when(iso: string): string {
+  const date = new Date(iso);
+  const today = new Date().toDateString() === date.toDateString();
+  return today ? date.toLocaleTimeString() : date.toLocaleString();
+}
+
+function ActionDetail({ action, onClose }: { action: Action | null; onClose: () => void }) {
+  const navigate = useNavigate();
+  return (
+    <Dialog.Root open={action !== null} onOpenChange={(open) => !open && onClose()}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="dialog-overlay" />
+        <Dialog.Content className="drawer-content">
+          {action && (
+            <>
+              <header className="drawer-head">
+                <Dialog.Title>
+                  <code>{action.tool}</code>
+                </Dialog.Title>
+                <Dialog.Close className="icon-button" aria-label="Close details">
+                  <X size={18} />
+                </Dialog.Close>
+              </header>
+              <Dialog.Description className="sr-only">Details of this action.</Dialog.Description>
+              <dl className="detail-grid">
+                <dt>Status</dt>
+                <dd>
+                  <span className="status-chip" data-status={action.status}>
+                    {action.status}
+                  </span>
+                </dd>
+                <dt>Tier</dt>
+                <dd>
+                  <span className="tier-badge" data-tier={action.tier}>
+                    {action.tier}
+                  </span>
+                </dd>
+                <dt>Started</dt>
+                <dd>{new Date(action.started_at).toLocaleString()}</dd>
+                <dt>Took</dt>
+                <dd>{duration(action.duration_ms)}</dd>
+                {action.result_summary && (
+                  <>
+                    <dt>Result</dt>
+                    <dd>{action.result_summary}</dd>
+                  </>
+                )}
+                {action.error && (
+                  <>
+                    <dt>Error</dt>
+                    <dd className="detail-error">
+                      <code>{action.error.code}</code> {action.error.message}
+                    </dd>
+                  </>
+                )}
+                <dt>Run</dt>
+                <dd>
+                  <code>{action.run_id ?? "—"}</code>
+                </dd>
+              </dl>
+              {action.untrusted_origin && (
+                <p className="untrusted-banner" role="note">
+                  <TriangleAlert size={16} aria-hidden /> Triggered after reading outside content.
+                </p>
+              )}
+              <h3>Arguments</h3>
+              <pre className="detail-args">{JSON.stringify(action.args, null, 2)}</pre>
+              {action.session_id && (
+                <button
+                  className="secondary-button"
+                  onClick={() => navigate("/chat", { state: { sessionId: action.session_id } })}
+                >
+                  <MessageSquare size={14} /> Open conversation
+                </button>
+              )}
+            </>
+          )}
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
+export function ActivityPage() {
   const online = useConnection((state) => state.phase === "online");
-  const client = useMemo(() => createCoreClient(() => token), [token]);
+  const client = useCoreClient();
   const [items, setItems] = useState<Action[]>([]);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
   const [tool, setTool] = useState("");
-  const [status, setStatus] = useState("");
+  const [status, setStatus] = useState<Status | "">("");
   const [session, setSession] = useState("");
+  const [toolNames, setToolNames] = useState<string[]>([]);
+  const [sessions, setSessions] = useState<Session[]>([]);
   const [selected, setSelected] = useState<Action | null>(null);
-  useEffect(() => {
-    if (!online) return;
-    void client
-      .GET("/api/v1/actions", {
+  // Actions that arrive while a load is in flight are replayed on top of its result.
+  const loadingSince = useRef<Action[] | null>(null);
+
+  const load = useCallback(
+    async (after: string | null = null) => {
+      if (!online) return;
+      setLoading(true);
+      const seen: Action[] = [];
+      loadingSince.current = seen;
+      const { data } = await client.GET("/api/v1/actions", {
         params: {
           query: {
-            limit: 100,
+            limit: PAGE,
+            cursor: after ?? undefined,
             tool: tool || undefined,
-            status: (status || undefined) as Action["status"] | undefined,
+            status: status || undefined,
             session_id: session || undefined,
           },
         },
-      })
-      .then(({ data }) => {
-        if (data) setItems(data.items);
       });
-  }, [client, online, tool, status, session]);
+      setLoading(false);
+      if (loadingSince.current === seen) loadingSince.current = null;
+      if (!data) return;
+      setItems((current) => {
+        const base = after ? [...current, ...data.items] : data.items;
+        return seen.reduce(
+          (list, action) => [action, ...list.filter((item) => item.id !== action.id)],
+          base,
+        );
+      });
+      setCursor(data.next_cursor ?? null);
+    },
+    [client, online, tool, status, session],
+  );
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  useEffect(() => {
+    if (!online) return;
+    void client.GET("/api/v1/tools").then(({ data }) => {
+      if (data) setToolNames(data.map((t) => t.name).sort());
+    });
+    void client.GET("/api/v1/sessions", { params: { query: { limit: 100 } } }).then(({ data }) => {
+      if (data) setSessions(data.items);
+    });
+  }, [client, online]);
+
+  // Live: tool.started / tool.finished update the list (only rows matching the filters).
+  useEffect(() => {
+    function onAction(event: Event) {
+      const action = (event as CustomEvent<Action>).detail;
+      if (!action) return;
+      const matches =
+        (!tool || action.tool === tool) &&
+        (!status || action.status === status) &&
+        (!session || action.session_id === session);
+      if (matches) loadingSince.current?.push(action);
+      setItems((current) => {
+        const rest = current.filter((item) => item.id !== action.id);
+        if (!matches) return rest;
+        return current.some((item) => item.id === action.id)
+          ? current.map((item) => (item.id === action.id ? action : item))
+          : [action, ...rest];
+      });
+      setSelected((current) => (current?.id === action.id ? action : current));
+    }
+    window.addEventListener("santro:action", onAction);
+    return () => window.removeEventListener("santro:action", onAction);
+  }, [tool, status, session]);
+
   return (
     <section className="data-page">
       <header className="page-heading">
         <div>
           <h1>Activity</h1>
-          <p>Recent tool actions and their outcomes.</p>
+          <p>Every action Santro took, with its outcome. Newest first.</p>
         </div>
       </header>
-      <div className="memory-toolbar">
-        <input
-          aria-label="Filter by tool"
-          placeholder="Tool name"
-          value={tool}
-          onChange={(e) => setTool(e.target.value)}
-        />
+      <div className="memory-toolbar activity-filters">
+        <select aria-label="Filter by tool" value={tool} onChange={(e) => setTool(e.target.value)}>
+          <option value="">All tools</option>
+          {toolNames.map((name) => (
+            <option key={name}>{name}</option>
+          ))}
+        </select>
         <select
           aria-label="Filter by status"
           value={status}
-          onChange={(e) => setStatus(e.target.value)}
+          onChange={(e) => setStatus(e.target.value as Status | "")}
         >
-          <option value="">All statuses</option>
-          {["running", "succeeded", "failed", "denied", "cancelled"].map((x) => (
-            <option key={x}>{x}</option>
+          <option value="">All outcomes</option>
+          {STATUSES.map((value) => (
+            <option key={value}>{value}</option>
           ))}
         </select>
-        <input
-          aria-label="Filter by session"
-          placeholder="Session ID"
+        <select
+          aria-label="Filter by conversation"
           value={session}
           onChange={(e) => setSession(e.target.value)}
-        />
-      </div>
-      <div className="activity-list">
-        {items.map((item) => (
-          <button className="activity-row" key={item.id} onClick={() => setSelected(item)}>
-            <span>
-              <b>{item.tool}</b>
-              <small>{item.started_at}</small>
-            </span>
-            <span className="route-badge">{item.status}</span>
-            <span>{item.duration_ms == null ? "—" : `${item.duration_ms} ms`}</span>
-            <span>{item.result_summary ?? item.error?.message ?? ""}</span>
-          </button>
-        ))}
-      </div>
-      {selected && (
-        <div
-          className="activity-detail"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Action details"
         >
-          <button className="dialog-close" onClick={() => setSelected(null)}>
-            Close
-          </button>
-          <h2>{selected.tool}</h2>
-          <p>Run: {selected.run_id ?? "—"}</p>
-          <p>Session: {selected.session_id ?? "—"}</p>
-          <pre>{JSON.stringify(selected.args, null, 2)}</pre>
-          {selected.error && <pre>{JSON.stringify(selected.error, null, 2)}</pre>}
-        </div>
+          <option value="">All conversations</option>
+          {sessions.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.title}
+            </option>
+          ))}
+        </select>
+      </div>
+      <table className="activity-table" aria-busy={loading}>
+        <thead>
+          <tr>
+            <th scope="col">Tool</th>
+            <th scope="col">Outcome</th>
+            <th scope="col">When</th>
+            <th scope="col">Took</th>
+            <th scope="col">Result</th>
+          </tr>
+        </thead>
+        <tbody>
+          {items.map((item) => (
+            <tr key={item.id}>
+              <td>
+                <button className="link-button" onClick={() => setSelected(item)}>
+                  <code>{item.tool}</code>
+                </button>
+                {item.untrusted_origin && (
+                  <TriangleAlert size={13} aria-label="after outside content" />
+                )}
+              </td>
+              <td>
+                <span className="status-chip" data-status={item.status}>
+                  {item.status}
+                </span>
+              </td>
+              <td>{when(item.started_at)}</td>
+              <td>{duration(item.duration_ms)}</td>
+              <td className="activity-result">
+                {item.result_summary ?? item.error?.message ?? ""}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {!items.length && online && !loading && (
+        <p className="session-empty">
+          {tool || status || session ? "No actions match." : "Santro hasn't done anything yet."}
+        </p>
       )}
+      {cursor && (
+        <button className="secondary-button" disabled={loading} onClick={() => void load(cursor)}>
+          Load more
+        </button>
+      )}
+      <ActionDetail action={selected} onClose={() => setSelected(null)} />
     </section>
   );
 }

@@ -1,8 +1,8 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import type { FormEvent } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { useEffect } from "react";
-import { createCoreClient } from "../../api/client";
+import { useCoreClient } from "../../api/useCoreClient";
 import type { Health } from "../../api/client";
 import type { components } from "../../api/schema";
 import { Orb } from "../orb/Orb";
@@ -18,15 +18,13 @@ type Benchmark = {
 };
 
 export function Onboarding({
-  token,
   health,
   onComplete,
 }: {
-  token: string | null;
   health: Health | null;
   onComplete: () => void;
 }) {
-  const client = useMemo(() => createCoreClient(() => token), [token]);
+  const client = useCoreClient();
   const voice = useVoice((state) => state.status);
   const [name, setName] = useState("Santheesh");
   const [city, setCity] = useState("");

@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { contractVersion } from "../../src/api/version";
 import { healthUrl, mockToken, postMock, signIn, startMock, stopMock } from "./support";
 
-test.beforeAll(startMock);
+test.beforeAll(() => startMock());
 test.afterAll(stopMock);
 
 test("shows first-run profile and voice setup before continuing", async ({ page }) => {

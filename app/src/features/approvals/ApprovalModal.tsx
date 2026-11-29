@@ -1,65 +1,39 @@
-import { useEffect, useMemo, useState } from "react";
-import { createCoreClient } from "../../api/client";
-import type { components } from "../../api/schema";
-type Approval = components["schemas"]["Approval"];
-export function ApprovalModal({ token }: { token: string | null }) {
-  const client = useMemo(() => createCoreClient(() => token), [token]);
-  const [item, setItem] = useState<Approval | null>(null);
-  const [remaining, setRemaining] = useState(0);
-  useEffect(() => {
-    const requested = (event: Event) => setItem((event as CustomEvent<Approval>).detail);
-    const resolved = (event: Event) => {
-      const a = (event as CustomEvent<Approval>).detail;
-      setItem((current) => (current?.id === a?.id ? null : current));
-    };
-    window.addEventListener("santro:approval.requested", requested);
-    window.addEventListener("santro:approval.resolved", resolved);
-    return () => {
-      window.removeEventListener("santro:approval.requested", requested);
-      window.removeEventListener("santro:approval.resolved", resolved);
-    };
-  }, []);
-  useEffect(() => {
-    if (!item) return;
-    const tick = () =>
-      setRemaining(Math.max(0, Math.ceil((Date.parse(item.expires_at) - Date.now()) / 1000)));
-    tick();
-    const timer = window.setInterval(tick, 1000);
-    return () => window.clearInterval(timer);
-  }, [item]);
-  async function decide(decision: "approve" | "deny") {
-    if (!item) return;
-    const { error } = await client.POST("/api/v1/approvals/{approval_id}", {
-      params: { path: { approval_id: item.id } },
-      body: { decision },
-    });
-    if (!error) setItem(null);
-  }
-  if (!item) return null;
+import * as Dialog from "@radix-ui/react-dialog";
+import { useLocation } from "react-router";
+import { nextForModal, useApprovals } from "../../stores/approvals";
+import { ApprovalCard } from "./ApprovalCard";
+
+/** Pops up on any page when an approval is waiting (except the Approvals page, which lists them). */
+export function ApprovalModal() {
+  const location = useLocation();
+  const approval = useApprovals(nextForModal);
+  const waiting = useApprovals((state) => state.pending.length);
+  const defer = useApprovals((state) => state.defer);
+  const open = approval !== null && location.pathname !== "/approvals";
+
   return (
-    <div className="approval-scrim">
-      <section
-        role="alertdialog"
-        aria-modal="true"
-        aria-labelledby="approval-modal-title"
-        className="approval-modal"
-      >
-        <h2 id="approval-modal-title">Approval requested: {item.tool}</h2>
-        <p>{item.reason}</p>
-        {item.tier === "dangerous" && (
-          <p className="dangerous-note">Dangerous action · app-only approval required</p>
-        )}
-        <pre>{item.preview ?? JSON.stringify(item.args, null, 2)}</pre>
-        <p>Expires in {remaining}s</p>
-        <div className="fact-actions">
-          <button className="secondary-button" onClick={() => void decide("deny")}>
-            Deny
-          </button>
-          <button className="primary-button" onClick={() => void decide("approve")}>
-            Approve
-          </button>
-        </div>
-      </section>
-    </div>
+    <Dialog.Root open={open} onOpenChange={(next) => !next && approval && defer(approval.id)}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="dialog-overlay" />
+        <Dialog.Content className="dialog-content approval-dialog" role="alertdialog">
+          <Dialog.Title className="sr-only">Approval needed</Dialog.Title>
+          <Dialog.Description className="sr-only">
+            Santro is waiting for you to approve or deny an action.
+          </Dialog.Description>
+          {waiting > 1 && <p className="approval-queue">1 of {waiting} waiting</p>}
+          {approval && (
+            <ApprovalCard
+              key={approval.id}
+              approval={approval}
+              extraActions={
+                <button type="button" className="text-button" onClick={() => defer(approval.id)}>
+                  Review later
+                </button>
+              }
+            />
+          )}
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }

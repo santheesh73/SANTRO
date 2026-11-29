@@ -1,6 +1,7 @@
 import { CloudAlert } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { coreOrigin, createCoreClient } from "../../api/client";
+import { useCallback, useEffect, useState } from "react";
+import { coreOrigin } from "../../api/client";
+import { useCoreClient } from "../../api/useCoreClient";
 import type { components } from "../../api/schema";
 import { useConnection } from "../../stores/connection";
 import { SectionForm } from "./SectionForm";
@@ -77,16 +78,14 @@ function ToolsTab({
 }
 
 export function SettingsPage({
-  token,
   overridden,
   onTokenChange,
 }: {
-  token: string | null;
   overridden: boolean;
   onTokenChange: (value: string | null) => void;
 }) {
   const online = useConnection((state) => state.phase === "online");
-  const client = useMemo(() => createCoreClient(() => token), [token]);
+  const client = useCoreClient();
   const [settings, setSettings] = useState<Settings | null>(null);
   const [tools, setTools] = useState<Tool[]>([]);
   const [devices, setDevices] = useState<{ input: Device[]; output: Device[] } | null>(null);

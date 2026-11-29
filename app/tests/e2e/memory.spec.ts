@@ -4,7 +4,7 @@ import { api, auth, getJson, signIn, startMock, stopMock } from "./support";
 type Fact = { id: string; kind: string; key: string | null; content: string };
 type Page<T> = { items: T[] };
 
-test.beforeAll(startMock);
+test.beforeAll(() => startMock());
 test.afterAll(stopMock);
 
 test.beforeEach(async ({ page }) => {
