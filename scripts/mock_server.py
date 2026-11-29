@@ -14,7 +14,8 @@ Scripted runs, chosen by the posted message's content (case-insensitive):
 
 * ``approve``  → steps → ``tool.started`` → ``approval.requested`` (waits for
   ``POST /approvals/{id}``) → ``tool.finished`` → tokens → done. Add ``shell`` or ``dangerous``
-  to get an app-only ``dangerous`` approval instead of a ``write`` one.
+  to get an app-only ``dangerous`` approval instead of a ``write`` one, ``email`` for a
+  ``google.send_email`` approval, and ``untrusted`` to mark it as triggered by outside content.
 * ``fail``     → ``run.finished`` with status ``failed``.
 * ``slow``     → 10 s of steps (to test cancel).
 * otherwise    → recall step, 1–2 tool calls, ~40 streamed tokens, done.
@@ -917,7 +918,13 @@ class MockCore:
         await self.sleep(delay)
 
     def _start_action(
-        self, run: MockRun, tool: str, args: dict[str, JsonValue], tier: Tier
+        self,
+        run: MockRun,
+        tool: str,
+        args: dict[str, JsonValue],
+        tier: Tier,
+        *,
+        untrusted_origin: bool = False,
     ) -> Action:
         action = Action(
             id=new_id("act"),
@@ -926,7 +933,7 @@ class MockCore:
             tool=tool,
             args=args,
             tier=tier,
-            untrusted_origin=False,
+            untrusted_origin=untrusted_origin,
             status="running",
             started_at=utcnow(),
             finished_at=None,
@@ -1072,12 +1079,22 @@ class MockCore:
     async def script_approval(self, run: MockRun, content: str) -> None:
         lowered = content.lower()
         dangerous = "shell" in lowered or "dangerous" in lowered
+        untrusted = "untrusted" in lowered
         tier: ApprovalTier
         if dangerous:
             tool, tier = "shell.run", "dangerous"
             args: dict[str, JsonValue] = {"argv": ["git", "status"], "cwd": "~/Documents/santro"}
             reason = "You asked me to run a command in your project folder."
             preview = "git status"
+        elif "email" in lowered:
+            tool, tier = "google.send_email", "write"
+            args = {
+                "to": ["landlord@example.com"],
+                "subject": "Rent for December",
+                "body": "Hi, I'll pay the rent on Friday. Thanks!",
+            }
+            reason = "You asked me to reply to your landlord."
+            preview = "Hi, I'll pay the rent on Friday. Thanks!"
         else:
             tool, tier = "github.create_issue", "write"
             args = {
@@ -1089,7 +1106,7 @@ class MockCore:
             preview = "santheesh73/SANTRO — “Follow up on router timeout”"
         await self.step(run, "recall", "Recalled your profile.")
         await self.step(run, "plan", f"I'll use {tool}; it needs your approval.")
-        action = self._start_action(run, tool, args, tier)
+        action = self._start_action(run, tool, args, tier, untrusted_origin=untrusted)
         now = utcnow()
         approval = Approval(
             id=new_id("apr"),
@@ -1099,10 +1116,14 @@ class MockCore:
             tool=tool,
             args=args,
             tier=tier,
-            untrusted_origin=False,
-            reason=reason,
+            untrusted_origin=untrusted,
+            reason=(
+                f"{reason} It follows content from an email I read — check that you asked for this."
+                if untrusted
+                else reason
+            ),
             preview=preview,
-            voice_allowed=not dangerous,
+            voice_allowed=not (dangerous or untrusted),
             status="pending",
             created_at=now,
             expires_at=now + timedelta(seconds=self.config.approval_ttl_s),
@@ -1127,13 +1148,14 @@ class MockCore:
 
         if resolved.status == "approved":
             await self.step(run, "tool", f"Running {tool}…", delay=0.3)
-            summary = "Created issue #42" if tool == "github.create_issue" else "Exit code 0"
+            summary, reply = {
+                "github.create_issue": (
+                    "Created issue #42",
+                    "Done — I filed issue #42 in santheesh73/SANTRO.",
+                ),
+                "google.send_email": ("Sent to landlord@example.com", "Sent."),
+            }.get(tool, ("Exit code 0", "Done. git status reports a clean working tree."))
             self._finish_action(run, action, "succeeded", summary)
-            reply = (
-                "Done — I filed issue #42 in santheesh73/SANTRO."
-                if not dangerous
-                else "Done. git status reports a clean working tree."
-            )
         elif resolved.status == "denied":
             self._finish_action(run, action, "denied", "Denied by you")
             reply = "Okay, I won't do that."

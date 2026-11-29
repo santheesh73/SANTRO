@@ -1,4 +1,4 @@
-# SANTRO CONTRACT — v1.2.2
+# SANTRO CONTRACT — v1.2.3
 
 > Canonical interface between **Santro Core** (owned by Claude Code) and every client and plug-in (the Tauri app, Telegram bot, CLI, tool servers, watchers, brief sections, eval cases, setup scripts).
 > **Owner:** Claude Code (sole agent; builds both the core track and the app track). **Change process:** see §13.
@@ -9,12 +9,12 @@
 
 | Item | Value |
 |---|---|
-| Contract version | `1.2.2` (semver) |
+| Contract version | `1.2.3` (semver) |
 | Core base URL | `http://127.0.0.1:7777/api/v1` |
 | WebSocket URL | `ws://127.0.0.1:7777/api/v1/events?token=<token>` |
 | Bind address | `127.0.0.1` only. Never `0.0.0.0`. |
 | Santro home | `SANTRO_HOME` env var, default `~/.santro/` |
-| Every response header | `X-Santro-Contract: 1.2.2` |
+| Every response header | `X-Santro-Contract: 1.2.3` |
 
 **Files in `SANTRO_HOME`:**
 ```
@@ -393,7 +393,7 @@ tier any approval asked for; and the reply contains every `reply_contains` strin
 - Runs on `127.0.0.1:7777`. Token: `dev-token`, also written to `~/.santro/auth_token` if that file is missing.
 - Seeded with 3 sessions, 10 messages, 5 facts, 4 notifications, 8 actions and default settings.
 - Posting a message plays a scripted run based on its content:
-  - contains `approve` → `agent.step`s → `tool.started` → `approval.requested` (waits for the REST decision) → `tool.finished` → tokens → done
+  - contains `approve` → `agent.step`s → `tool.started` → `approval.requested` (waits for the REST decision) → `tool.finished` → tokens → done. The approval is `github.create_issue` (`write`) by default; add `shell` or `dangerous` for `shell.run` (`dangerous`, app-only), `email` for `google.send_email` (`write`), and `untrusted` to set `untrusted_origin` (app-only). It expires after `--approval-ttl` seconds (default 300).
   - contains `fail` → `run.finished` with status `failed`
   - contains `slow` → 10 s of steps (to test cancel)
   - anything else → recall step, 1–2 tool calls, ~40 streamed tokens, done
