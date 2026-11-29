@@ -72,6 +72,9 @@ uv run python scripts/e2e_smoke.py
   uv run santro auth google --client-secrets client_secret.json
   ```
 
+- **Command line and Telegram.** `uv run santro chat` (or `ask`, `approvals`, `status`, `kill`…)
+  talks to the running core; `uv run santro auth telegram` then `uv run santro telegram` puts
+  Santro on your phone. See `docs/INTERFACES.md`.
 - **Notifications and briefs.** Turn on the watchers in `santro.toml`
   (`[watchers.github_ci] repos`, `[watchers.email_vip] senders`, `[watchers.calendar]`). The
   morning and evening briefs run at `[briefs] morning_time` and `evening_time`. See
@@ -144,6 +147,7 @@ uv run python core/evals/run_evals.py --fake
 | `docs/TROUBLESHOOTING.md` | Fixes by symptom |
 | `docs/TOOLS.md` | Writing tool servers; the built-in tools |
 | `docs/INTEGRATIONS.md` | Connecting GitHub and Google |
+| `docs/INTERFACES.md` | The `santro` command line and the Telegram bot |
 | `docs/VOICE.md` | The voice process, tuning, a manual latency test |
 | `docs/PROACTIVE.md` | Watchers, briefs, notification routing, writing plug-ins |
 | `docs/EVALS.md` | Running evals, grading rules, writing cases |

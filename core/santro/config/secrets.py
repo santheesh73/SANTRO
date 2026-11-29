@@ -7,6 +7,7 @@ Names in use:
 * ``google_oauth`` — JSON ``{client_id, client_secret, refresh_token, scopes, account}``
   (``santro auth google``)
 * ``gemini_api_key`` — optional cloud model key
+* ``telegram_token`` — the Telegram bot token (``santro auth telegram``)
 """
 
 from __future__ import annotations

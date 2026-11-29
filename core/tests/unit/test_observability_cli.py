@@ -99,6 +99,8 @@ def test_cli_init_reports_bad_config(tmp_path: Path, capsys: pytest.CaptureFixtu
 def test_cli_paths_and_help(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["paths"]) == 0
     assert "auth_token" in capsys.readouterr().out
-    with pytest.raises(SystemExit):
-        main(["--help"])
+    assert main(["--help"]) == 0
     assert "serve" in capsys.readouterr().out
+    assert main(["--version"]) == 0
+    assert "contract" in capsys.readouterr().out
+    assert main(["no-such-command"]) == 2

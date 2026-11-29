@@ -81,7 +81,7 @@ async def build(ctx: BriefContext) -> BriefSection | None:
 | normal | ✓ | briefs only, not in quiet hours, ≤ 1 per 10 min | only if you're away (no app open) and not in quiet hours |
 | low | ✓ | – | – |
 
-`Notification.delivered_via` lists the channels. **The Telegram bot (Codex) sends a
+`Notification.delivered_via` lists the channels. **The Telegram bot (`santro telegram`) sends a
 notification when it sees `"telegram"` in `delivered_via`** on the WebSocket `notification`
 event. The core never talks to Telegram itself.
 

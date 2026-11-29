@@ -1370,6 +1370,7 @@ class MockNotify(ContractModel):
     body: str = "This notification came from POST /mock/notify."
     priority: Priority = "normal"
     link: str | None = None
+    channels: list[Channel] | None = None  # delivered_via; default app + voice
 
 
 class MockErrorBody(ContractModel):
@@ -1758,6 +1759,7 @@ def create_mock_app(config: MockConfig | None = None) -> FastAPI:
             body=body.body,
             priority=body.priority,
             link=body.link,
+            channels=body.channels,
         )
 
     @mock.post("/voice-cycle", response_model=VoiceStatus)
