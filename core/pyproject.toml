@@ -40,6 +40,7 @@ dependencies = [
     "typer==0.29.3",
     "rich==15.0.0",
     "python-telegram-bot==21.11.1",
+    "feedparser==6.0.14",
 ]
 
 [project.optional-dependencies]
@@ -97,7 +98,7 @@ files = ["santro", "voice"]
 exclude = ["santro/storage/migrations/versions/"]
 
 [[tool.mypy.overrides]]
-module = ["ulid.*", "apscheduler.*", "pycaw.*", "comtypes.*", "ddgs.*", "trafilatura.*"]
+module = ["ulid.*", "apscheduler.*", "pycaw.*", "comtypes.*", "ddgs.*", "trafilatura.*", "feedparser.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]

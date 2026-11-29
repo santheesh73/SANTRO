@@ -48,7 +48,10 @@ morning_enabled = true
 morning_time = "08:00"
 evening_enabled = false
 evening_time = "21:00"
-sections = ["weather", "calendar", "email", "github", "jobs", "todos"]
+# Sections, in order. Each is skipped when its source isn't set up (weather needs [user] city or
+# latitude/longitude; calendar/email need `santro auth google`; github needs watcher repos).
+# "greeting" replaces the built-in opening line; "focus" suggests one task for a free slot.
+sections = ["greeting", "weather", "calendar", "email", "github", "jobs", "todos", "focus"]
 
 [telegram]
 enabled = false
@@ -70,9 +73,9 @@ lead_minutes = 10
 
 [watchers.jobs]
 enabled = false
-feeds = []
-keywords = []
-locations = []
+feeds = []                         # RSS, Atom or JSON Feed URLs, e.g. a job board's search feed
+keywords = ["AI engineer", "ML engineer", "full stack", "GenAI", "intern"]   # any, case-insensitive
+locations = ["Remote", "India", "Coimbatore", "Tamil Nadu"]                  # any ("Remote" ≈ WFH)
 interval_s = 3600
 
 [ingest]                           # folders indexed into semantic memory

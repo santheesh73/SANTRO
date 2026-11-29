@@ -13,7 +13,7 @@ APScheduler (SQLite job store: SANTRO_HOME/scheduler.db)
                          → app (always) · voice (spoken) · telegram (the bot sends it)
 ```
 
-## Writing a watcher (Codex: `watchers/jobs.py`)
+## Writing a watcher (example: `watchers/jobs.py`)
 
 ```python
 from santro.proactive.sdk import NotificationDraft, Watcher, WatcherContext
@@ -48,7 +48,7 @@ class JobsWatcher(Watcher):
 - **First run:** record what exists and notify only about new items, as the built-in watchers do
   with `watchers/_common.unseen`. Otherwise enabling a watcher floods the user.
 
-## Writing a brief section (Codex: `briefs/sections/<name>.py`)
+## Writing a brief section (`briefs/sections/<name>.py`)
 
 ```python
 from santro.proactive.sdk import BriefContext, BriefSection
@@ -73,6 +73,23 @@ async def build(ctx: BriefContext) -> BriefSection | None:
 - **Output:** the brief text is a greeting plus each section's title and lines. The spoken
   version is the greeting plus each section's `speakable`.
 
+### Built-in sections
+
+| Section | Shows | Needs (skipped otherwise) |
+|---|---|---|
+| `greeting` | "Good morning, Santheesh" and the date; replaces the built-in opening line | – |
+| `weather` | now, low–high, chance of rain (morning: today; evening: tomorrow), from Open-Meteo (free, no key) | `[user] city`, or `latitude` + `longitude` |
+| `calendar` | today's (evening: tomorrow's) events | `santro auth google` |
+| `email` | unread mail from the last day, VIP senders (`[watchers.email_vip] senders`) first with ★ | `santro auth google` |
+| `github` | latest CI result and open pull requests per repo | `[watchers.github_ci] repos` (+ `santro auth github`) |
+| `jobs` | matching postings new since the last brief | `[watchers.jobs] enabled` + `feeds` |
+| `todos` | open todos, overdue and due ones first | the `notes` tool server |
+| `focus` | one suggestion: the most urgent todo in your longest free slot (09:00–18:00) | open todos |
+
+Every built-in section is read-only (read-tier tools, or a plain GET) and makes no request at all
+when its source isn't set up. A sample morning brief, rendered from fake data, is in
+`core/tests/proactive/sample_morning_brief.md`.
+
 ## Delivery rules
 
 | Priority | App | Spoken (voice running) | Telegram (enabled + chat id) |
@@ -85,13 +102,14 @@ async def build(ctx: BriefContext) -> BriefSection | None:
 notification when it sees `"telegram"` in `delivered_via`** on the WebSocket `notification`
 event. The core never talks to Telegram itself.
 
-## Built-in watchers (Claude Code)
+## Built-in watchers
 
 | Watcher | Needs | Fires | Priority |
 |---|---|---|---|
 | `github_ci` | `santro auth github`, `[watchers.github_ci] repos` | a newly completed run that failed or timed out | high on main/master/trunk/develop, otherwise normal |
 | `email_vip` | `santro auth google`, `[watchers.email_vip] senders` | new unread mail from those senders (last 2 days) | high; only sender, subject and a 140-character snippet |
 | `calendar` | `santro auth google`, `[watchers.calendar] enabled` | `lead_minutes` before each timed event (checked every 60 s) | high |
+| `jobs` | `[watchers.jobs] feeds` (RSS, Atom or JSON Feed URLs) | a new posting matching any `keywords` and any `locations` ("Remote" also matches WFH); each URL once; the first check reports at most 5 | high if the title has 2+ keywords, otherwise normal |
 
 If an account isn't connected, the watcher logs that once and stays quiet.
 
