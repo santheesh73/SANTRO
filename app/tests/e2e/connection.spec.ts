@@ -1,11 +1,12 @@
 import { expect, test } from "@playwright/test";
 import { contractVersion } from "../../src/api/version";
-import { healthUrl, postMock, signIn, startMock, stopMock } from "./support";
+import { healthUrl, mockOnly, onReal, postMock, signIn, startMock, stopMock } from "./support";
 
 test.beforeAll(() => startMock());
 test.afterAll(stopMock);
 
 test("reads the handshake and displays all six voice states", async ({ page, request }) => {
+  mockOnly(test, "voice simulator (POST /mock/voice-cycle)");
   await signIn(page);
   await expect(page.getByText("Core online", { exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Home", exact: true }).click();
@@ -24,6 +25,7 @@ test("reads the handshake and displays all six voice states", async ({ page, req
 });
 
 test("recovers automatically after the mock process stops and restarts", async ({ page }) => {
+  mockOnly(test, "quick restart (the real core takes longer than the test allows)");
   await signIn(page);
   await expect(page.getByText("Core online", { exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Home", exact: true }).click();
@@ -74,15 +76,16 @@ test("streams replies and run steps, and cancels a slow run", async ({ page }) =
   await page.getByLabel("Message Santro").fill("hello from chat");
   await page.getByRole("button", { name: "Send" }).click();
   await expect(page.getByText("Here's what I found about", { exact: false })).toBeVisible();
-  await expect(page.getByLabel("Live run")).toContainText("Recalled 2 relevant memories");
+  await expect(page.getByLabel("Live run")).toContainText("Recall");
   await page.getByLabel("Message Santro").fill("slow please");
   await page.getByRole("button", { name: "Send" }).click();
   await expect(page.getByRole("button", { name: "Cancel run" })).toBeVisible();
-  await expect(page.getByLabel("Live run")).toContainText("step 1/10");
+  if (!onReal) await expect(page.getByLabel("Live run")).toContainText("step 1/10");
   await page.getByRole("button", { name: "Cancel run" }).click();
   await expect(page.getByText("cancelled", { exact: true })).toBeVisible();
   await page.getByLabel("Message Santro").fill("continue after cancellation");
   await expect(page.getByRole("button", { name: "Send" })).toBeEnabled();
+  if (onReal) return; // the scripted real model can't be told to fail a run
   await page.getByLabel("Message Santro").fill("fail this run");
   await page.getByRole("button", { name: "Send" }).click();
   await expect(page.getByLabel("Live run")).toContainText("failed");

@@ -326,10 +326,10 @@ export default function App() {
                 className="kill-button"
                 onClick={() => void killAll()}
                 disabled={phase !== "online"}
-                aria-label="Kill switch"
+                aria-label="Kill switch: Stop all"
                 title="Stop runs, actions, and speech"
               >
-                <OctagonX size={16} /> Stop all
+                <OctagonX size={16} aria-hidden="true" /> Stop all
               </button>
               <button
                 className="icon-button command-button"

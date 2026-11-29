@@ -1,4 +1,5 @@
 import { Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { SkeletonRows } from "../../components/ui/Skeleton";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useCoreClient } from "../../api/useCoreClient";
 import type { components } from "../../api/schema";
@@ -304,7 +305,7 @@ export function MemoryPage() {
           {problem}
         </p>
       )}
-      <div className="fact-list" aria-busy={loading} aria-label="Facts">
+      <section className="fact-list" aria-busy={loading} aria-label="Facts">
         {facts.map((fact) => (
           <FactCard
             key={fact.id}
@@ -314,12 +315,13 @@ export function MemoryPage() {
             onDelete={setPendingDelete}
           />
         ))}
-      </div>
+      </section>
       {cursor && (
         <button className="secondary-button" disabled={loading} onClick={() => void load(cursor)}>
           Load more
         </button>
       )}
+      {!facts.length && online && loading && <SkeletonRows label="Loading memories" />}
       {!facts.length && online && !loading && (
         <p className="session-empty">
           {query || kind !== "all" ? "No facts match." : "Nothing remembered yet."}

@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import { mockToken, postMock, signIn, startMock, stopMock } from "./support";
+import { mockOnly, mockToken, postMock, signIn, startMock, stopMock } from "./support";
 
 test.beforeAll(() => startMock());
 test.afterAll(stopMock);
@@ -48,6 +48,7 @@ test("notifications: toasts by priority, and clicking opens that item", async ({
   page,
   request,
 }) => {
+  mockOnly(test, "notification injector (POST /mock/notify)");
   await signIn(page);
   const toast = page.locator(".notification-toast");
   await notify(request, { title: "Low key", priority: "low" });
@@ -92,6 +93,7 @@ async function asDesktopWindow(page: Page) {
 }
 
 test("the mini orb shows live captions", async ({ page, request }) => {
+  mockOnly(test, "voice simulator (push-to-talk captions)");
   await asDesktopWindow(page);
   await page.goto("/#/mini");
   const mini = page.getByRole("main", { name: "Santro mini orb" });

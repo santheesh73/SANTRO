@@ -137,6 +137,10 @@ jobs:
       - run: pnpm exec playwright install --with-deps chromium
       - name: e2e against the mock server
         run: pnpm e2e
+      - name: e2e against the real core (scripted model; mock-only tests skip themselves)
+        run: pnpm e2e
+        env:
+          E2E_TARGET: real
       - run: pnpm build
 
   desktop-shell:

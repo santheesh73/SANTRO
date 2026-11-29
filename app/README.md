@@ -1,51 +1,104 @@
 # Santro Desktop
 
-This branch contains the C1 desktop shell, local core connection and voice visualization. Home and Settings are available. The other navigation entries are reserved for later phases.
+The desktop app for Santro: a Tauri 2 shell around a React 19 + TypeScript UI. It talks to Santro
+Core only through the contract (`contracts/CONTRACT.md`): REST on `http://127.0.0.1:7777/api/v1`
+and the event WebSocket, with the token from `SANTRO_HOME/auth_token`.
 
-## Run locally
+**What's in it:** Home with the voice orb, Chat with streamed replies and live run steps,
+Approvals (a global approval dialog, previews for email, shell and diffs), Activity, Memory,
+Notifications, Settings (generated from the contract, plus a Desktop tab), first-run onboarding,
+the tray menu, global hotkeys, native notifications, and a mini always-on-top orb.
 
-Use Node 24, pnpm 11, Python 3.12 or newer, and uv. From the repository root, start the contract mock.
+## Run it
 
-```sh
+You need Node 24, pnpm 11, Python 3.12+ and uv. On Linux, also the
+[Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) (WebKitGTK and friends).
+
+With the real core (from the repository root):
+
+```bash
 uv sync --locked
-uv run python scripts/mock_server.py
 ```
 
-In a second terminal, start the desktop app.
-
-```sh
-cd app
-pnpm install --frozen-lockfile
-pnpm tauri dev
+```bash
+uv run santro
 ```
 
-The desktop app reads `auth_token` from `SANTRO_HOME`, which defaults to `~/.santro`. Set the environment variable for both processes to use an isolated home. For browser development, run `pnpm dev` and enter `dev-token` in Settings. The manual override lives in memory and clears when the app restarts. The theme preference persists locally.
+Then the app, in a second terminal:
 
-The default core origin is `http://127.0.0.1:7777`. Set `VITE_SANTRO_CORE_ORIGIN` before launching or building to use a different loopback port. The core must authorize the frontend's origin via CORS and expose `X-Santro-Contract`.
-
-## Verify
-
-Run these commands from `app/` after `uv sync --locked` at the root.
-
-```sh
-pnpm gen:types
-pnpm typecheck
-pnpm lint
-pnpm format:check
-pnpm test
-pnpm exec playwright install chromium
-pnpm e2e
-pnpm build
+```bash
+cd app && pnpm install --frozen-lockfile && pnpm tauri dev
 ```
 
-The E2E suite starts and stops a separate mock process on port 17777. Set `SANTRO_TEST_BROWSER=chrome` or `msedge` to use an installed browser. Set `SANTRO_TEST_PYTHON` to the Python executable if the repository virtual environment lives outside `.venv`.
+The app reads `auth_token` from `SANTRO_HOME` (default `~/.santro`), so it connects on its own.
+Set `SANTRO_HOME` for both processes to use an isolated home.
 
-The frontend uses Rollup's official WebAssembly distribution so the build can run on Windows hosts that restrict the native Rollup module.
+**UI work without the core:** start the contract mock instead (`uv run python
+scripts/mock_server.py`, token `dev-token`), and either `pnpm tauri dev` or, for a plain browser,
+`pnpm dev` and enter `dev-token` in Settings → Core connection. The manual token lives in memory
+only. Mock-only debug endpoints (voice cycles, notifications, errors) are in contract §11.
 
-For a native package, install the [Tauri desktop prerequisites](https://v2.tauri.app/start/prerequisites/) for your OS and run `pnpm tauri build`. To lint Rust, run `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings` from `app/`.
+**Another port:** set `VITE_SANTRO_CORE_ORIGIN` (loopback only) before `pnpm dev`/`pnpm build`.
+The core must allow the frontend's origin via CORS and expose `X-Santro-Contract`; the real core
+allows `tauri://localhost`, `http://tauri.localhost` and `http://localhost:1420`.
 
-### Desktop smoke check
+## Build
 
-1. Start the mock and run `pnpm tauri dev`. Confirm Home shows **Core online**, contract `1.0.0`, and **Ready to listen** without entering a manual token.
-2. Stop the mock. Confirm the app shows **Core offline** and the start command. Restart the mock and confirm the app reconnects.
-3. Press Ctrl+K or Cmd+K to open navigation, then use the keyboard to open Settings. Switch themes and reopen the app to confirm the preference persists.
+```bash
+pnpm tauri build
+```
+
+This produces the installer for your OS under `src-tauri/target/release/bundle/` (no signing,
+no auto-update: Santro isn't distributed). `pnpm tauri build --no-bundle` builds just the binary.
+
+Tauri is pinned to the 2.12 line on both sides (Rust `~2.12`, `@tauri-apps/api`/`cli` `~2.12`):
+`tauri build` refuses mismatched minors, and newer releases wait for the repository's pnpm
+minimum-release-age rule. The frontend uses Rollup's WebAssembly build, so it also builds on
+Windows hosts that block the native Rollup module.
+
+## Checks (before every commit)
+
+From `app/`, after `uv sync --locked` at the root:
+
+```bash
+pnpm gen:types && pnpm typecheck && pnpm lint && pnpm format:check && pnpm test && pnpm e2e
+```
+
+- `pnpm gen:types` regenerates `src/api/*` from `contracts/` (never edit those files by hand).
+- `pnpm test` runs the Vitest unit tests (`tests/unit`): hotkeys, notifications, captions,
+  settings fields, approvals, memory, onboarding and more.
+- `pnpm e2e` runs Playwright (`tests/e2e`) against the **mock** on port 17777. It starts and stops
+  the mock itself.
+- `E2E_TARGET=real pnpm e2e` runs the same suite against the **real core** with a scripted model
+  (`scripts/e2e_smoke.py --fake --serve`). Tests that need the mock's debug endpoints or seeded
+  data skip themselves and say why.
+- `tests/e2e/a11y.spec.ts` runs axe-core (WCAG 2.1 AA) on every page in both themes, and a
+  keyboard-only walkthrough.
+- The desktop shell: `cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo
+test` in `src-tauri/`.
+
+Browser for Playwright: `SANTRO_TEST_CHROMIUM=/path/to/chrome` (a preinstalled Chromium) or
+`SANTRO_TEST_BROWSER=chrome|msedge`. `SANTRO_TEST_PYTHON` points at Python if the virtual
+environment isn't the repository's `.venv`.
+
+Things only a real desktop can check (tray, global shortcuts, native notifications, windows,
+autostart) are in **`QA.md`**: run it on each OS before relying on a build.
+
+## Layout
+
+```
+src/
+  api/            generated contract types + the REST client (openapi-fetch) and WebSocket
+  stores/         zustand stores: connection, voice, runs, approvals, captions
+  features/       one folder per page: chat, approvals, activity, memory, notifications,
+                  settings (incl. DesktopTab), onboarding, orb, hotkeys
+  desktop/        the Tauri bridge (tray, shortcuts, notifications, store, autostart),
+                  DesktopShell, the mini window (MiniApp), desktop actions
+  components/ui/  dialogs, confirm, skeletons
+src-tauri/        the Rust shell: tray, mini window, single instance, window state, plugins
+tests/unit/       Vitest
+tests/e2e/        Playwright (mock and real core)
+```
+
+Design notes and every judgement call: `docs/ARCHITECTURE.md` (Decisions, D109 onwards for the
+app).

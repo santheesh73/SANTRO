@@ -99,6 +99,28 @@ def fake_script(sandbox: Path, said: Prompts) -> dict[str, Any]:
                 "tool_calls": [["shell.run", {"argv": SLOW_COMMAND, "timeout_s": 600}]],
                 "text": "Done.",
             },
+            # The app's e2e tests against the real core (E2E_TARGET=real); after the smoke
+            # scenarios' own rules, so those always win.
+            {
+                "when": "please approve",
+                "tool_calls": [
+                    [
+                        "fs.write",
+                        {
+                            "path": (sandbox / "approved.txt").as_posix(),
+                            "content": "approved from the app",
+                        },
+                    ]
+                ],
+                "text": "Saved approved.txt.",
+            },
+            {
+                "when": "approve running this shell command",
+                "tool_calls": [["shell.run", {"argv": ["git", "--version"]}]],
+                "text": "Ran git --version.",
+            },
+            {"when": "hello from chat", "text": "Here's what I found about hello from chat."},
+            {"when": "slow", "text": "Finally done.", "delay_s": 60},
         ]
     }
 

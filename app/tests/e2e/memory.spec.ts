@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { api, auth, getJson, signIn, startMock, stopMock } from "./support";
+import { api, authHeaders, getJson, mockOnly, signIn, startMock, stopMock } from "./support";
 
 type Fact = { id: string; kind: string; key: string | null; content: string };
 type Page<T> = { items: T[] };
@@ -14,6 +14,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test("lists, filters and searches facts", async ({ page }) => {
+  mockOnly(test, "seeded facts");
   const facts = page.getByLabel("Facts");
   await expect(facts).toContainText("VS Code");
   await expect(facts).toContainText("Prefers concise answers");
@@ -72,12 +73,12 @@ test("creates, edits inline and deletes a fact (with confirmation)", async ({ pa
 
 test("shows facts added elsewhere live (memory.updated)", async ({ page, request }) => {
   const created = await request.post(`${api}/memory/facts`, {
-    headers: auth,
+    headers: authHeaders(),
     data: { kind: "semantic", content: "Prefers filter coffee in the morning" },
   });
   expect(created.status()).toBe(201);
   await expect(page.getByRole("article", { name: /filter coffee/ })).toBeVisible();
   const fact = (await created.json()) as Fact;
-  await request.delete(`${api}/memory/facts/${fact.id}`, { headers: auth });
+  await request.delete(`${api}/memory/facts/${fact.id}`, { headers: authHeaders() });
   await expect(page.getByRole("article", { name: /filter coffee/ })).toHaveCount(0);
 });

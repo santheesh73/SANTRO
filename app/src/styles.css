@@ -14,6 +14,8 @@
   --accent-ink: #04212b;
   --warning: #ffc588;
   --ring: #6de8f5;
+  --ok: #46d68b;
+  --danger: #ff7a7f;
 }
 
 :root[data-theme="light"] {
@@ -29,6 +31,8 @@
   --accent-ink: #fff;
   --warning: #8b460f;
   --ring: #007689;
+  --ok: #0b6b3a;
+  --danger: #b0202a;
 }
 
 body {
@@ -1439,8 +1443,12 @@ dd {
   text-align: left;
   cursor: pointer;
 }
+/* Read notices look quieter without fading the text (contrast stays at WCAG AA). */
 .notice-card[data-read="true"] {
-  opacity: 0.72;
+  background: transparent;
+}
+.notice-card[data-read="true"] b {
+  font-weight: 500;
 }
 .notice-copy {
   display: grid;
@@ -1892,10 +1900,10 @@ dd {
   white-space: pre-wrap;
 }
 .diff-preview span[data-kind="add"] {
-  color: #46d68b;
+  color: var(--ok);
 }
 .diff-preview span[data-kind="remove"] {
-  color: #ff7a7f;
+  color: var(--danger);
 }
 .diff-preview span[data-kind="hunk"] {
   color: var(--accent);
@@ -1974,7 +1982,7 @@ dd {
   margin-left: auto;
 }
 .decision-list li[data-status="approved"] svg {
-  color: #46d68b;
+  color: var(--ok);
 }
 .decision-list li[data-status="denied"] svg,
 .decision-list li[data-status="expired"] svg {
@@ -2024,11 +2032,11 @@ dd {
   font-size: 12px;
 }
 .status-chip[data-status="succeeded"] {
-  color: #46d68b;
+  color: var(--ok);
 }
 .status-chip[data-status="failed"],
 .status-chip[data-status="denied"] {
-  color: #ff7a7f;
+  color: var(--danger);
 }
 .status-chip[data-status="running"] {
   color: var(--accent);
@@ -2074,7 +2082,7 @@ dd {
   margin: 0;
 }
 .detail-error {
-  color: #ff7a7f;
+  color: var(--danger);
 }
 .detail-args {
   margin: 0;
@@ -2196,4 +2204,48 @@ body.mini-body {
 }
 .setting-toggle small {
   grid-column: 2;
+}
+
+/* ---------------------------------------------------------------- C11: performance */
+/* Long lists: the browser skips layout and paint for rows that are off screen. */
+.message-list > *,
+.activity-row,
+.notice-card,
+.fact-card,
+.session-item {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 72px;
+}
+
+/* ---------------------------------------------------------------- C11: loading skeletons */
+.skeleton-list {
+  display: grid;
+  gap: 0.6rem;
+  padding: 0.4rem 0;
+}
+.skeleton-row {
+  display: block;
+  height: 2.6rem;
+  border-radius: 10px;
+  background: linear-gradient(
+    90deg,
+    var(--surface-high) 25%,
+    var(--line) 50%,
+    var(--surface-high) 75%
+  );
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.4s ease-in-out infinite;
+}
+@keyframes skeleton-shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-row {
+    animation: none;
+  }
 }

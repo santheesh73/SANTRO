@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { contractVersion } from "../../src/api/version";
-import { getJson, mockToken, postMock, signIn, startMock, stopMock } from "./support";
+import { getJson, mockOnly, mockToken, postMock, signIn, startMock, stopMock } from "./support";
 
 test.beforeAll(() => startMock());
 test.afterAll(stopMock);
@@ -52,6 +52,7 @@ async function resetUser(request: Parameters<typeof getJson>[0]) {
 test.afterEach(async ({ request }) => resetUser(request));
 
 test("walks through the PC, details, voice and summary steps", async ({ page, request }) => {
+  mockOnly(test, "voice simulator and seeded profile");
   await asDesktopApp(page, JSON.stringify(benchmark));
   const setup = await openSetup(page);
 
@@ -115,6 +116,7 @@ test("walks through the PC, details, voice and summary steps", async ({ page, re
 });
 
 test("explains a missing benchmark and a silent microphone", async ({ page, request }) => {
+  mockOnly(test, "voice simulator");
   await asDesktopApp(page, null);
   const setup = await openSetup(page);
   await expect(setup.getByText("No hardware benchmark yet.")).toBeVisible();

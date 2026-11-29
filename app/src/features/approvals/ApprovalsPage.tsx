@@ -19,12 +19,16 @@ export function ApprovalsPage() {
   const pending = useApprovals((state) => state.pending);
   const resolvedLive = useApprovals((state) => state.resolved);
   const [history, setHistory] = useState<Approval[]>([]);
+  const [problem, setProblem] = useState("");
 
   useEffect(() => {
     if (!online) return;
     void client
       .GET("/api/v1/approvals", { params: { query: { limit: 30 } } })
-      .then(({ data }) => data && setHistory(data.items.filter((a) => a.status !== "pending")));
+      .then(({ data, error }) => {
+        setProblem(error ? `Couldn't load recent decisions: ${error.error.message}` : "");
+        if (data) setHistory(data.items.filter((a) => a.status !== "pending"));
+      });
   }, [client, online, resolvedLive]);
 
   const recent = [
@@ -42,6 +46,11 @@ export function ApprovalsPage() {
           <p>Actions waiting for your go-ahead. Nothing here runs until you approve it.</p>
         </div>
       </header>
+      {problem && (
+        <p role="alert" className="chat-error">
+          {problem}
+        </p>
+      )}
       <section aria-labelledby="pending-title" className="approval-list">
         <h2 id="pending-title" className="section-title">
           Waiting {pending.length > 0 && <span className="nav-count">{pending.length}</span>}

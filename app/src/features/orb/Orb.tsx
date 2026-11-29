@@ -25,9 +25,17 @@ export function Orb() {
     context.scale(scale, scale);
     let animation = 0;
     let level = 0;
+    let last = -Infinity;
+    // Idle needs no 60 fps: 20 is smooth enough for the slow drift and keeps CPU low (C11).
+    const frameMs = state === "idle" ? 1000 / 20 : 0;
 
     function animate(time: number) {
       if (!context) return;
+      if (time - last < frameMs) {
+        animation = requestAnimationFrame(animate);
+        return;
+      }
+      last = time;
       context.clearRect(0, 0, 256, 256);
       const reduced = motion.matches;
       const t = reduced ? 0 : time / 1000;
