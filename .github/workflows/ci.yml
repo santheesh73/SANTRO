@@ -30,6 +30,9 @@ jobs:
       - name: mypy (strict)
         working-directory: core
         run: uv run --extra voice --extra wakeword mypy santro voice evals ../scripts ../models/wakeword
+      - name: mypy (Windows code paths of the OS adapters)
+        working-directory: core
+        run: uv run --extra voice --extra wakeword mypy --platform win32 santro/tools/servers
       - name: contract drift
         run: uv run --extra voice --extra wakeword python scripts/check_contract.py
       - name: setup script and benchmark (dry run)

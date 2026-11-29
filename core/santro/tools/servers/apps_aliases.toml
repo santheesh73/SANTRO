@@ -1,0 +1,219 @@
+# App aliases for the `apps` tool server.
+#
+# Each table is one app; its key is the canonical id the fast path and the model use
+# ("open vs code" → vscode). `names` are other things people call it. Per OS:
+#   <os>     = things to try, in order, to start it (a command on PATH, a macOS app name,
+#              a Windows .exe from App Paths, a URI such as "spotify:", or a Linux .desktop id)
+#   <os>_proc = the process names it runs as (to focus, close or detect it)
+#
+# Add your own in ~/.santro/apps_aliases.toml with the same format; your entries win.
+
+[vscode]
+display = "VS Code"
+names = ["vs code", "code", "visual studio code", "vscode"]
+linux = ["code", "codium", "code.desktop"]
+linux_proc = ["code", "codium"]
+macos = ["Visual Studio Code"]
+macos_proc = ["Code", "Electron"]
+windows = ["code", "Code.exe"]
+windows_proc = ["Code.exe"]
+
+[chrome]
+display = "Chrome"
+names = ["chrome", "google chrome", "browser"]
+linux = ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser"]
+linux_proc = ["chrome", "chromium"]
+macos = ["Google Chrome"]
+macos_proc = ["Google Chrome"]
+windows = ["chrome.exe", "chrome"]
+windows_proc = ["chrome.exe"]
+
+[firefox]
+display = "Firefox"
+names = ["firefox", "mozilla firefox"]
+linux = ["firefox"]
+linux_proc = ["firefox", "firefox-bin"]
+macos = ["Firefox"]
+macos_proc = ["firefox"]
+windows = ["firefox.exe", "firefox"]
+windows_proc = ["firefox.exe"]
+
+[edge]
+display = "Edge"
+names = ["edge", "microsoft edge"]
+linux = ["microsoft-edge", "microsoft-edge-stable"]
+linux_proc = ["msedge"]
+macos = ["Microsoft Edge"]
+macos_proc = ["Microsoft Edge"]
+windows = ["msedge.exe", "microsoft-edge:"]
+windows_proc = ["msedge.exe"]
+
+[spotify]
+display = "Spotify"
+names = ["spotify", "music"]
+linux = ["spotify", "spotify.desktop"]
+linux_proc = ["spotify"]
+macos = ["Spotify"]
+macos_proc = ["Spotify"]
+windows = ["spotify:", "Spotify.exe"]
+windows_proc = ["Spotify.exe"]
+
+[terminal]
+display = "the terminal"
+names = ["terminal", "the terminal", "command prompt", "cmd", "powershell", "shell"]
+linux = ["x-terminal-emulator", "gnome-terminal", "konsole", "xterm"]
+linux_proc = ["gnome-terminal-server", "konsole", "xterm"]
+macos = ["Terminal"]
+macos_proc = ["Terminal"]
+windows = ["wt.exe", "powershell.exe", "cmd.exe"]
+windows_proc = ["WindowsTerminal.exe", "powershell.exe", "cmd.exe"]
+
+[explorer]
+display = "the file manager"
+names = ["file explorer", "explorer", "files", "file manager", "finder"]
+linux = ["nautilus", "dolphin", "thunar", "nemo"]
+linux_proc = ["nautilus", "dolphin", "thunar", "nemo"]
+macos = ["Finder"]
+macos_proc = ["Finder"]
+windows = ["explorer.exe"]
+windows_proc = ["explorer.exe"]
+
+[notepad]
+display = "a text editor"
+names = ["notepad", "text editor", "textedit", "gedit"]
+linux = ["gnome-text-editor", "gedit", "kate", "mousepad"]
+linux_proc = ["gnome-text-editor", "gedit", "kate", "mousepad"]
+macos = ["TextEdit"]
+macos_proc = ["TextEdit"]
+windows = ["notepad.exe"]
+windows_proc = ["Notepad.exe", "notepad.exe"]
+
+[calculator]
+display = "Calculator"
+names = ["calculator", "calc"]
+linux = ["gnome-calculator", "kcalc", "galculator"]
+linux_proc = ["gnome-calculator", "kcalc", "galculator"]
+macos = ["Calculator"]
+macos_proc = ["Calculator"]
+windows = ["calc.exe"]
+windows_proc = ["CalculatorApp.exe", "calc.exe"]
+
+[discord]
+display = "Discord"
+names = ["discord"]
+linux = ["discord", "discord.desktop"]
+linux_proc = ["Discord", "discord"]
+macos = ["Discord"]
+macos_proc = ["Discord"]
+windows = ["discord:", "Discord.exe"]
+windows_proc = ["Discord.exe"]
+
+[slack]
+display = "Slack"
+names = ["slack"]
+linux = ["slack"]
+linux_proc = ["slack"]
+macos = ["Slack"]
+macos_proc = ["Slack"]
+windows = ["slack:", "slack.exe"]
+windows_proc = ["slack.exe"]
+
+[whatsapp]
+display = "WhatsApp"
+names = ["whatsapp", "whats app"]
+linux = ["whatsapp-for-linux"]
+linux_proc = ["whatsapp-for-linux"]
+macos = ["WhatsApp"]
+macos_proc = ["WhatsApp"]
+windows = ["whatsapp:", "WhatsApp.exe"]
+windows_proc = ["WhatsApp.exe"]
+
+[telegram]
+display = "Telegram"
+names = ["telegram"]
+linux = ["telegram-desktop", "Telegram"]
+linux_proc = ["telegram-desktop", "Telegram"]
+macos = ["Telegram"]
+macos_proc = ["Telegram"]
+windows = ["tg:", "Telegram.exe"]
+windows_proc = ["Telegram.exe"]
+
+[word]
+display = "Word"
+names = ["word", "microsoft word", "ms word"]
+linux = ["libreoffice --writer"]
+linux_proc = ["soffice.bin"]
+macos = ["Microsoft Word"]
+macos_proc = ["Microsoft Word"]
+windows = ["winword.exe"]
+windows_proc = ["WINWORD.EXE"]
+
+[excel]
+display = "Excel"
+names = ["excel", "microsoft excel", "ms excel"]
+linux = ["libreoffice --calc"]
+linux_proc = ["soffice.bin"]
+macos = ["Microsoft Excel"]
+macos_proc = ["Microsoft Excel"]
+windows = ["excel.exe"]
+windows_proc = ["EXCEL.EXE"]
+
+[powerpoint]
+display = "PowerPoint"
+names = ["powerpoint", "power point", "microsoft powerpoint", "ppt"]
+linux = ["libreoffice --impress"]
+linux_proc = ["soffice.bin"]
+macos = ["Microsoft PowerPoint"]
+macos_proc = ["Microsoft PowerPoint"]
+windows = ["powerpnt.exe"]
+windows_proc = ["POWERPNT.EXE"]
+
+[outlook]
+display = "Outlook"
+names = ["outlook", "microsoft outlook"]
+linux = []
+linux_proc = []
+macos = ["Microsoft Outlook"]
+macos_proc = ["Microsoft Outlook"]
+windows = ["outlook.exe", "outlookmail:"]
+windows_proc = ["OUTLOOK.EXE", "olk.exe"]
+
+[settings]
+display = "Settings"
+names = ["settings", "system settings", "system preferences", "control panel"]
+linux = ["gnome-control-center", "systemsettings"]
+linux_proc = ["gnome-control-center", "systemsettings"]
+macos = ["System Settings", "System Preferences"]
+macos_proc = ["System Settings", "System Preferences"]
+windows = ["ms-settings:"]
+windows_proc = ["SystemSettings.exe"]
+
+[obsidian]
+display = "Obsidian"
+names = ["obsidian"]
+linux = ["obsidian", "obsidian.desktop"]
+linux_proc = ["obsidian"]
+macos = ["Obsidian"]
+macos_proc = ["Obsidian"]
+windows = ["obsidian:", "Obsidian.exe"]
+windows_proc = ["Obsidian.exe"]
+
+[zoom]
+display = "Zoom"
+names = ["zoom"]
+linux = ["zoom"]
+linux_proc = ["zoom"]
+macos = ["zoom.us"]
+macos_proc = ["zoom.us"]
+windows = ["zoommtg:", "Zoom.exe"]
+windows_proc = ["Zoom.exe"]
+
+[teams]
+display = "Teams"
+names = ["teams", "microsoft teams", "ms teams"]
+linux = ["teams-for-linux"]
+linux_proc = ["teams-for-linux"]
+macos = ["Microsoft Teams"]
+macos_proc = ["MSTeams", "Microsoft Teams"]
+windows = ["msteams:", "ms-teams.exe"]
+windows_proc = ["ms-teams.exe", "Teams.exe"]

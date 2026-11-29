@@ -453,7 +453,9 @@ async def test_fast_path_tool_failure_is_reported(brain_core: Callable[..., Any]
     async def broken(_args: BaseModel) -> ToolResult:
         raise SantroError("unavailable", "no audio device")
 
-    tools.register("media.pause", description="Pause.", tier="safe", model=Empty, fn=broken)
+    tools.register(
+        "media.play_pause", description="Play or pause.", tier="safe", model=Empty, fn=broken
+    )
     async with brain_core(FakeLLM(), tools=tools) as api, api.events() as stream:
         events = await run(api, stream, "pause")
     assert reply_of(events) == "I couldn't pause playback: no audio device."

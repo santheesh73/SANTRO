@@ -48,7 +48,7 @@ from typing import Any
 
 import httpx
 import yaml
-from pydantic import BaseModel, Field, JsonValue, ValidationError, create_model
+from pydantic import BaseModel, JsonValue, ValidationError
 
 from santro.api.schemas import (
     EVAL_CATEGORIES,
@@ -68,7 +68,6 @@ from santro.api.schemas.events import (
 )
 from santro.brain.context import load_prompt
 from santro.brain.fake_llm import FakeLLM, FakeTurn, Queue
-from santro.brain.fastpath import FAST_PATH_TOOLS
 from santro.brain.llm import model_pulled, ollama_models
 from santro.config import get_paths
 from santro.config.profiles import ROUTER_RULES_ONLY
@@ -254,26 +253,6 @@ def grade(case: EvalCase, observed: Observed) -> list[str]:
 
 # ============================================================================ simulated tools
 
-# Fast-path tools live in Codex's servers. Until those are installed, evals use stand-ins with
-# the names, tiers and arguments AGENTS.md specifies (santro.brain.fastpath.FAST_PATH_TOOLS).
-STAND_INS: dict[str, tuple[Tier, dict[str, Any]]] = {
-    "apps.launch": ("safe", {"name": (str, ...)}),
-    "apps.close": ("safe", {"name": (str, ...)}),
-    "apps.open_url": ("safe", {"url": (str, ...)}),
-    "apps.lock_screen": ("safe", {}),
-    "apps.show_desktop": ("safe", {}),
-    "media.set_volume": ("safe", {"level": (int, Field(ge=0, le=100))}),
-    "media.change_volume": ("safe", {"delta": (int, Field(ge=-100, le=100))}),
-    "media.mute": ("safe", {"muted": (bool, ...)}),
-    "media.play": ("safe", {}),
-    "media.pause": ("safe", {}),
-    "media.next": ("safe", {}),
-    "media.previous": ("safe", {}),
-    "notes.add_todo": ("safe", {"text": (str, ...)}),
-    "notes.list_todos": ("read", {}),
-    "notes.create": ("safe", {"title": (str, ...), "body": (str, ...)}),
-}
-
 
 def installed_servers(package: str = SERVERS_PACKAGE) -> list[ToolServer]:
     """The ``ToolServer`` objects of every ``*_server`` module (imported, never run)."""
@@ -310,16 +289,6 @@ class SimulatedTools:
                     fn=_never_called,
                     untrusted_output=definition.untrusted_output,
                     timeout_s=definition.timeout_s,
-                )
-        for name, (tier, fields) in STAND_INS.items():
-            if self._tools.spec(name) is None:
-                model = create_model(f"StandIn_{name.replace('.', '_')}", **fields)
-                self._tools.register(
-                    name,
-                    description=FAST_PATH_TOOLS[name],
-                    tier=tier,
-                    model=model,
-                    fn=_never_called,
                 )
         self.fixtures: dict[str, JsonValue] = {}
         self.rejected: list[str] = []

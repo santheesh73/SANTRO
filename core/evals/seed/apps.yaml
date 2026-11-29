@@ -17,7 +17,7 @@
   tags: [fast-path]
 - id: seed-apps-005
   input: "close discord"
-  expect: { route: fast, tools: [{ name: apps.close, args: { name: discord } }] }
+  expect: { route: fast, tools: [{ name: apps.close, args: { name: discord } }], approval: write }
   tags: [fast-path]
 - id: seed-apps-006
   input: "go to github.com"

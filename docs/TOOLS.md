@@ -154,3 +154,66 @@ GitHub and Google need `santro auth github` / `santro auth google` first; see
 settings. The browser needs Chromium once: `uv run playwright install chromium` (or set
 `SANTRO_BROWSER_EXECUTABLE` to an installed Chrome). Its cookies and logins persist in
 `~/.santro/browser/profile`.
+
+## Everyday servers: `notes`, `media`, `web`, `apps`
+
+| Tool | Tier | Untrusted | Notes |
+|---|---|---|---|
+| `notes.list` / `notes.read` | read | | Markdown files in `~/.santro/notes`, with `title`/`created`/`updated` front-matter. |
+| `notes.create` / `notes.append` | safe | | Ids are slugs of the title (`trip-to-ooty`, then `trip-to-ooty-2`). |
+| `notes.delete` | write | | Moves the note to `~/.santro/trash`. |
+| `notes.todo_list` / `notes.todo_add` / `notes.todo_complete` | read / safe / safe | | `notes/todos.md`, GFM checkboxes; lines you add by hand get ids on first read. |
+| `media.play_pause` / `next` / `previous` | safe | | The active player. |
+| `media.volume_get` / `volume_set` / `volume_change` / `mute` | read / safe / safe / safe | | System output volume, 0–100. |
+| `media.now_playing` | read | | Linux and macOS only. |
+| `web.search` | read | ✓ | DuckDuckGo via `ddgs`, no key. |
+| `web.fetch` | read | ✓ | Readable text via `trafilatura`. Refuses the local network (localhost, private and link-local addresses, `.local`), checks every redirect, 3 MB cap. |
+| `apps.launch` / `focus` / `open_url` / `lock_screen` / `show_desktop` | safe | | Names go through `apps_aliases.toml`. `open_url` takes http(s) and mailto only. |
+| `apps.list_running` | read | | |
+| `apps.close` | write | | Asks the app to quit (never force-kills), so it can lose unsaved work. |
+
+**App names.** `core/santro/tools/servers/apps_aliases.toml` maps spoken names ("vs code",
+"visual studio code") to a launch command and process names per OS. Add or override entries in
+`~/.santro/apps_aliases.toml`; your keys are merged over the built-in ones:
+
+```toml
+[vscode]
+linux = ["/opt/vscode/bin/code"]
+
+[tally]
+display = "Tally"
+names = ["tally prime"]
+linux = ["tally"]
+macos = ["Tally"]
+windows = ["tally.exe"]
+linux_proc = ["tally"]
+macos_proc = ["Tally"]
+windows_proc = ["tally.exe"]
+```
+
+### What each OS needs
+
+| | Linux | macOS | Windows |
+|---|---|---|---|
+| Media keys | `playerctl` (MPRIS) | Spotify or Music via `osascript` | Virtual media keys |
+| Volume | `wpctl` (PipeWire) or `pactl` (PulseAudio) | `osascript` | `pycaw` (installed automatically) |
+| Now playing | `playerctl` | Spotify or Music | not available |
+| Focus / show desktop | `wmctrl` (X11; most Wayland compositors refuse) | `osascript` (allow Accessibility for the terminal or Santro) | Win32 API / PowerShell |
+| Lock | `loginctl` or `xdg-screensaver` | `pmset displaysleepnow` (locks if a password is required after sleep) | `LockWorkStation` |
+
+On Debian/Ubuntu: `sudo apt install playerctl wmctrl`. Missing tools give an error that says what
+to install.
+
+### Manual checklist (run once per OS)
+
+The unit tests check the exact commands with a fake runner; these steps check they really work.
+Say or type each one to Santro:
+
+1. With a song playing: "pause", "play", "next song", "what's playing".
+2. "Set the volume to 30", "turn it up", "mute", "unmute". The system volume indicator follows.
+3. "Open VS Code", then "switch to Chrome", then "switch to VS Code".
+4. "Close Calculator" (opens an approval first; approve, and the app quits normally).
+5. "Open github.com" opens the default browser. "Lock the screen" locks it.
+6. "Take a note: buy a jacket for Ooty", then "show me my todos" after "add call mom to my todos".
+7. "Search the web for the Python 3.14 release notes", then ask it to read the first result.
+8. Ask it to fetch `http://localhost:8000` or `http://192.168.1.1`: it refuses.
