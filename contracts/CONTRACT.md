@@ -1,4 +1,4 @@
-# SANTRO CONTRACT — v1.2.3
+# SANTRO CONTRACT — v1.3.0
 
 > Canonical interface between **Santro Core** (owned by Claude Code) and every client and plug-in (the Tauri app, Telegram bot, CLI, tool servers, watchers, brief sections, eval cases, setup scripts).
 > **Owner:** Claude Code (sole agent; builds both the core track and the app track). **Change process:** see §13.
@@ -9,7 +9,7 @@
 
 | Item | Value |
 |---|---|
-| Contract version | `1.2.3` (semver) |
+| Contract version | `1.3.0` (semver) |
 | Core base URL | `http://127.0.0.1:7777/api/v1` |
 | WebSocket URL | `ws://127.0.0.1:7777/api/v1/events?token=<token>` |
 | Bind address | `127.0.0.1` only. Never `0.0.0.0`. |
@@ -373,7 +373,7 @@ tier any approval asked for; and the reply contains every `reply_contains` strin
   "recommended_profile": "balanced"
 }
 ```
-`gpu` is `null` if there is none. Profile rule: NVIDIA ≥ 8 GB VRAM → `turbo`; NVIDIA 4–7 GB or Apple Silicon ≥ 16 GB → `balanced`; anything else → `lite`. The core reads this file on startup if `profile` isn't set explicitly.
+Its schema is `components.schemas.Benchmark` in `openapi.yaml` (no endpoint returns it; the app reads the file through Tauri). Extra keys are allowed and ignored. `gpu` is `null` if there is none. Profile rule: NVIDIA ≥ 8 GB VRAM → `turbo`; NVIDIA 4–7 GB or Apple Silicon ≥ 16 GB → `balanced`; anything else → `lite`. The core reads this file on startup if `profile` isn't set explicitly.
 
 ---
 
