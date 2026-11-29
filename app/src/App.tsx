@@ -34,7 +34,11 @@ import { Onboarding } from "./features/onboarding/Onboarding";
 import { useOnboarding } from "./features/onboarding/setup";
 import { NotificationsPage } from "./features/notifications/NotificationsPage";
 import { NotificationToast } from "./features/notifications/NotificationToast";
-import { mapHotkey } from "./features/hotkeys/mapHotkey";
+import { mapHotkey, releasesAccelerator } from "./features/hotkeys/mapHotkey";
+import { DesktopShell, handledGlobally } from "./desktop/DesktopShell";
+import { killEverything, pttStart, pttStop } from "./desktop/actions";
+import { toggleMainWindow } from "./desktop/bridge";
+import { usePrefs } from "./desktop/prefs";
 import { coreToken, startConnection, useConnection } from "./stores/connection";
 import { useApprovals } from "./stores/approvals";
 import { useVoice } from "./stores/voice";
@@ -195,14 +199,14 @@ export default function App() {
   const navigate = useNavigate();
   const pttHeld = useRef(false);
 
+  const bindings = usePrefs((state) => state.bindings);
+
   const killAll = useCallback(async () => {
-    const { data, error } = await createCoreClient(coreToken).POST("/api/v1/kill");
-    setKillResult(
-      error
-        ? error.error.message
-        : `Stopped ${data.cancelled_runs} runs and ${data.cancelled_actions} actions${data.voice_stopped ? "; voice stopped" : ""}.`,
-    );
+    setKillResult(await killEverything());
   }, []);
+  const killFromShortcut = useCallback(() => {
+    void killAll();
+  }, [killAll]);
 
   useEffect(() => startConnection(queryClient, override), [queryClient, override, revision]);
   // No event replay after a reconnect (contract §5): reload what's waiting for the user.
@@ -218,16 +222,24 @@ export default function App() {
     localStorage.setItem("santro.theme", theme);
   }, [theme]);
   useEffect(() => {
+    // In-window keys. In the desktop app the bound actions are global shortcuts instead
+    // (unless the OS refused one), so they aren't handled twice.
     function onKey(event: KeyboardEvent) {
-      const action = mapHotkey(event);
-      if (action === "ptt" && phase === "online" && !pttHeld.current) {
+      const action = mapHotkey(event, bindings);
+      if (action === "ptt" && phase === "online" && !handledGlobally(bindings.ptt)) {
         event.preventDefault();
-        pttHeld.current = true;
-        void createCoreClient(coreToken).POST("/api/v1/voice/ptt/start");
+        if (!pttHeld.current) {
+          pttHeld.current = true;
+          void pttStart();
+        }
       }
-      if (action === "kill" && phase === "online") {
+      if (action === "kill" && phase === "online" && !handledGlobally(bindings.kill)) {
         event.preventDefault();
         void killAll();
+      }
+      if (action === "toggle-window" && !handledGlobally(bindings.toggleWindow)) {
+        event.preventDefault();
+        void toggleMainWindow();
       }
       if (action === "command-palette" && phase !== "mismatch") {
         event.preventDefault();
@@ -235,10 +247,10 @@ export default function App() {
       }
     }
     function onKeyUp(event: KeyboardEvent) {
-      if (mapHotkey(event) === "ptt" && pttHeld.current) {
+      if (pttHeld.current && releasesAccelerator(bindings.ptt, event)) {
         event.preventDefault();
         pttHeld.current = false;
-        void createCoreClient(coreToken).POST("/api/v1/voice/ptt/stop");
+        void pttStop();
       }
     }
     window.addEventListener("keydown", onKey);
@@ -247,7 +259,7 @@ export default function App() {
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("keyup", onKeyUp);
     };
-  }, [killAll, override, phase]);
+  }, [bindings, killAll, override, phase]);
 
   function changeToken(value: string | null) {
     setOverride(value);
@@ -369,6 +381,7 @@ export default function App() {
           )}
           <ApprovalModal />
           <NotificationToast />
+          <DesktopShell onKill={killFromShortcut} />
           {phase === "online" && !onboardingDone && (
             <Onboarding health={health} onComplete={finishOnboarding} />
           )}

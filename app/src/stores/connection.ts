@@ -8,6 +8,7 @@ import { subscribeToCore } from "../api/ws";
 import { resetVoice, useVoice } from "./voice";
 import { useApprovals } from "./approvals";
 import { useRuns } from "./runs";
+import { dispatchCaption } from "./captions";
 
 type Connection = {
   phase: "connecting" | "online" | "offline" | "mismatch";
@@ -40,6 +41,7 @@ export function coreToken(): string | null {
 
 export function dispatchCoreEvent(event: SantroEvent) {
   useRuns.getState().dispatch(event);
+  dispatchCaption(event);
   if (event.type === "memory.updated") {
     window.dispatchEvent(new CustomEvent("santro:memory.updated", { detail: event.data }));
   }

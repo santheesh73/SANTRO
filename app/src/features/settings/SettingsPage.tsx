@@ -5,13 +5,14 @@ import { useCoreClient } from "../../api/useCoreClient";
 import type { components } from "../../api/schema";
 import { useConnection } from "../../stores/connection";
 import { useOnboarding } from "../onboarding/setup";
+import { DesktopTab } from "./DesktopTab";
 import { SectionForm } from "./SectionForm";
 import type { Device, SaveResult } from "./SectionForm";
 import { SECTIONS, serverFieldErrors } from "./fields";
 import type { SectionKey, Settings } from "./fields";
 
 type Tool = components["schemas"]["Tool"];
-type Tab = SectionKey | "tools";
+type Tab = SectionKey | "tools" | "desktop";
 
 const TIER_HINT: Record<Tool["tier"], string> = {
   read: "Runs without asking",
@@ -159,6 +160,11 @@ export function SettingsPage({
   const tabs: { key: Tab; label: string; description: string }[] = [
     ...SECTIONS,
     { key: "tools", label: "Tools", description: "Turn individual tools on or off." },
+    {
+      key: "desktop",
+      label: "Desktop",
+      description: "Hotkeys, notifications and startup for this PC's app.",
+    },
   ];
   const current = tabs.find((tab) => tab.key === active);
   const reopenSetup = useOnboarding((state) => state.reopen);
@@ -253,7 +259,9 @@ export function SettingsPage({
               {notice}
             </p>
           )}
-          {active === "tools" ? (
+          {active === "desktop" ? (
+            <DesktopTab />
+          ) : active === "tools" ? (
             <ToolsTab tools={tools} online={online} onToggle={(tool) => void toggleTool(tool)} />
           ) : settings ? (
             <SectionForm
