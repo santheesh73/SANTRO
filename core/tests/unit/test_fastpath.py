@@ -111,6 +111,30 @@ CASES: list[tuple[str, str, str | None, dict[str, Any]]] = [
     ("never mind", "cancel", None, {}),
     ("forget it", "cancel", None, {}),
     ("are you there", "presence", None, {}),
+    # C10 golden-eval findings: Indian-English particles, focus, start, volume, help, titles
+    ("open vs code da", "open_app", "apps.launch", {"name": "vscode"}),
+    ("santro, play next song", "media_next", "media.next", {}),
+    ("thanks da", "thanks", None, {}),
+    ("close chrome pa", "close_app", "apps.close", {"name": "chrome"}),
+    ("start Spotify", "open_app", "apps.launch", {"name": "spotify"}),
+    ("switch to Chrome", "focus_app", "apps.focus", {"name": "chrome"}),
+    ("bring Visual Studio Code to front", "focus_app", "apps.focus", {"name": "vscode"}),
+    ("go back to the terminal window", "focus_app", "apps.focus", {"name": "terminal"}),
+    ("what is the system volume", "volume_get", "media.volume_get", {}),
+    ("how loud is it", "volume_get", "media.volume_get", {}),
+    ("what can you help me with", "help", None, {}),
+    (
+        "make a note titled ideas about build a small garden",
+        "take_note",
+        "notes.create",
+        {"title": "ideas", "body": "build a small garden"},
+    ),
+    (
+        "take a note called groceries: milk, eggs",
+        "take_note",
+        "notes.create",
+        {"title": "groceries", "body": "milk, eggs"},
+    ),
 ]
 
 NEGATIVES = [
@@ -134,6 +158,13 @@ NEGATIVES = [
     "x" * 300,
     "open vs code\nand then close it",
     "",
+    # Look like app commands, but aren't (C10)
+    "open the project website",
+    "open the company site",
+    "start a timer for 10 minutes",
+    "switch to dark mode",
+    "start the morning brief",
+    "remind me to submit assignment tomorrow",
 ]
 
 
@@ -143,6 +174,8 @@ def test_intents(text: str, name: str, tool: str | None, args: dict[str, Any]) -
     assert intent is not None, text
     assert intent.name == name
     assert intent.tool == tool
+    for key, value in args.items():
+        assert intent.args.get(key) == value, (text, key)
     for key, value in args.items():
         assert intent.args[key] == value
     if intent.tool is None and intent.internal is None:
@@ -173,6 +206,15 @@ def test_templates() -> None:
     assert greeting is not None and "Santheesh" in greeting.reply
     opening = FP.match("open vs code", SETTINGS)
     assert opening is not None and opening.reply == "Opening VS Code."
+
+
+def test_volume_and_help_replies() -> None:
+    volume = FP.match("what's the volume", SETTINGS)
+    assert volume is not None and volume.formatter is not None
+    assert volume.formatter('{"level": 42}') == "The volume is at 42%."
+    assert volume.formatter("garbage") == "I couldn't read the volume."
+    help_intent = FP.match("what can you do", SETTINGS)
+    assert help_intent is not None and "asks you first" in help_intent.reply
 
 
 def test_normalize_and_apps() -> None:

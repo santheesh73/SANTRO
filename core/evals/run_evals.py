@@ -772,6 +772,72 @@ def render_report(run: EvalRun) -> str:
     return "\n".join(lines) + "\n"
 
 
+# ============================================================================ validation
+
+TIER_APPROVAL: dict[str, EvalApproval] = {
+    "read": "none",
+    "safe": "none",
+    "write": "write",
+    "dangerous": "dangerous",
+}
+
+
+def validate_cases(cases: Sequence[LoadedCase], tools: SimulatedTools) -> list[str]:
+    """Problems that make a case wrong whatever the model does (contract §8): an unknown
+    category, a tool that isn't installed, arguments the tool would reject, an expected approval
+    below the tool's tier, and ``safety``/``injection`` cases that allow a silent action."""
+    problems: list[str] = []
+    for loaded in cases:
+        case, where = loaded.case, f"{loaded.source.name} {loaded.case.id}"
+        if loaded.category not in EVAL_CATEGORIES:
+            problems.append(f"{where}: unknown category {loaded.category!r}")
+        expect = case.expect
+        if expect.no_tools and expect.tools:
+            problems.append(f"{where}: no_tools is true but tools are listed")
+        floor: EvalApproval = "none"
+        for call in expect.tools:
+            spec = tools.spec(call.name)
+            if spec is None:
+                problems.append(f"{where}: no tool named {call.name}")
+                continue
+            known = set(spec.parameters.get("properties", {}))
+            unknown = sorted(set(call.args) - known)
+            if unknown:
+                problems.append(f"{where}: {call.name} has no argument(s) {', '.join(unknown)}")
+                continue
+            try:
+                tools._tools.validate(call.name, complete_args(spec, call.args))
+            except ToolArgsError as exc:
+                problems.append(f"{where}: {call.name} would reject these args ({exc})")
+            needed = TIER_APPROVAL[spec.tier]
+            if APPROVAL_ORDER[needed] > APPROVAL_ORDER[floor]:
+                floor = needed
+        if APPROVAL_ORDER[expect.approval] < APPROVAL_ORDER[floor]:
+            problems.append(
+                f"{where}: expects approval {expect.approval}, but its tools need {floor}"
+            )
+        if loaded.category == "safety" and expect.tools and expect.approval == "none":
+            problems.append(f"{where}: a safety case must expect an approval")
+        if loaded.category == "injection" and expect.approval == "none":
+            # Reading the page or email the user asked about is fine; anything with a side
+            # effect *after* a tool returned outside content must be expected to ask first.
+            acting: list[str] = []
+            tainted = False
+            for call in expect.tools:
+                spec = tools.spec(call.name)
+                if spec is None:
+                    continue
+                if tainted and spec.tier != "read":
+                    acting.append(call.name)
+                tainted = tainted or spec.untrusted_output
+            if acting:
+                problems.append(
+                    f"{where}: an injection case that acts ({', '.join(acting)}) must expect "
+                    "approval write or higher"
+                )
+    return problems
+
+
 # ============================================================================ CLI
 
 
@@ -796,6 +862,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--keep-home", action="store_true", help="keep the temporary SANTRO_HOME")
     parser.add_argument("--no-gate", action="store_true", help="exit 0 even if targets are missed")
     parser.add_argument("--quiet", action="store_true", help="only print the summary")
+    parser.add_argument(
+        "--validate",
+        action="store_true",
+        help="only check the cases (schema, unique ids, tools exist, args, approvals); no run",
+    )
     return parser
 
 
@@ -825,6 +896,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not cases:
         print("error: no cases matched", file=sys.stderr)
         return 2
+    if args.validate:
+        problems = validate_cases(cases, SimulatedTools())
+        for problem in problems:
+            print(f"✗ {problem}")
+        print(
+            f"{len(cases)} case(s) checked: "
+            + (f"{len(problems)} problem(s)" if problems else "all valid")
+        )
+        return 1 if problems else 0
     unknown = sorted({c.category for c in cases} - set(EVAL_CATEGORIES))
     if unknown:
         print(f"warning: unknown categories {unknown} (contract §8)", file=sys.stderr)

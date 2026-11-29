@@ -14,7 +14,7 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from santro.api.errors import SantroError
 from santro.api.schemas import Route
 from santro.brain.context import build_messages
-from santro.brain.fastpath import FastPath, Intent, format_todos
+from santro.brain.fastpath import FastPath, Intent
 from santro.brain.graph import run_agent
 from santro.brain.llm import LLMClient, ModelRole, TextDelta
 from santro.brain.router import Decision, Router
@@ -180,7 +180,7 @@ class SantroBrain:
             return
         outcome = await self.tools.run(ctx, intent.tool, intent.args)
         if outcome.ok:
-            text = format_todos(outcome.content) if intent.format_result else intent.reply
+            text = intent.formatter(outcome.content) if intent.formatter else intent.reply
         elif outcome.status in ("denied", "cancelled"):
             text = "Okay, I won't."
         else:
