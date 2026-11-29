@@ -4,6 +4,7 @@ pnpm-lock.yaml
 src/api/schema.d.ts
 src/api/events.d.ts
 src/api/events-validator.js
+src/api/settings-schema.ts
 src-tauri
 test-results
 playwright-report
