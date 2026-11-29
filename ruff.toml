@@ -15,6 +15,7 @@ ignore = [
 "core/tests/**" = ["S", "PTH", "ASYNC"]
 "scripts/**" = ["T20", "S311"]
 "core/santro/__main__.py" = ["T20"]
+"core/santro/interfaces/telegram_bot.py" = ["T20"]  # the bot's startup lines are terminal output
 "core/santro/observability/doctor.py" = ["T20"]
 "core/voice/__main__.py" = ["T20"]
 "core/voice/training/audio_io.py" = ["T20"]

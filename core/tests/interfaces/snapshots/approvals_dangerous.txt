@@ -1,0 +1,4 @@
+Approval needed (dangerous) shell.run apr_…
+  You asked me to run a command in your project folder.
+  git status
+  Approve this one in the Santro app.

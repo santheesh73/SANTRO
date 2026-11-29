@@ -5,11 +5,14 @@
 
 from __future__ import annotations
 
-import argparse
 import asyncio
 import sys
 from collections.abc import Sequence
+from enum import StrEnum
 from pathlib import Path
+from typing import Annotated
+
+import typer
 
 from santro import __version__
 from santro.api.schemas import CONTRACT_VERSION
@@ -90,67 +93,126 @@ def _paths(env: CoreEnv) -> int:
     return 0
 
 
-def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="santro", description="Santro Core")
-    parser.add_argument(
-        "--version", action="version", version=f"santro {__version__} (contract {CONTRACT_VERSION})"
+def register_core_commands(app: typer.Typer) -> None:
+    """Add the core-track commands to the ``santro`` Typer app (``santro.interfaces.cli``)."""
+
+    def done(code: int) -> None:
+        if code:
+            raise typer.Exit(code)
+
+    @app.command()
+    def serve(port: Annotated[int, typer.Option(hidden=True)] = DEFAULT_PORT) -> None:
+        """Run the core daemon (the default when no command is given)."""
+        done(_serve(port))
+
+    @app.command()
+    def init() -> None:
+        """Create SANTRO_HOME, config, auth token and database."""
+        done(asyncio.run(_init(CoreEnv())))
+
+    @app.command()
+    def paths() -> None:
+        """Print the files and folders Santro uses."""
+        done(_paths(CoreEnv()))
+
+    @app.command()
+    def doctor(
+        as_json: Annotated[bool, typer.Option("--json", help="machine-readable output")] = False,
+    ) -> None:
+        """Check Ollama, models, microphone, keyring, port and database."""
+        from santro.observability import doctor as checks
+
+        env = CoreEnv()
+        done(checks.main(get_paths(env.home), env, as_json=as_json))
+
+    auth = typer.Typer(
+        help="Connect GitHub or Google (secrets go to the OS keyring).", no_args_is_help=True
     )
-    sub = parser.add_subparsers(dest="command")
-    serve = sub.add_parser("serve", help="run the core daemon (default)")
-    serve.add_argument("--port", type=int, default=DEFAULT_PORT, help=argparse.SUPPRESS)
-    sub.add_parser("init", help="create SANTRO_HOME, config, auth token and database")
-    sub.add_parser("paths", help="print the files and folders Santro uses")
-    doctor = sub.add_parser(
-        "doctor", help="check Ollama, models, microphone, keyring, port and database"
-    )
-    doctor.add_argument("--json", action="store_true", help="machine-readable output")
-    auth = sub.add_parser("auth", help="connect GitHub or Google (secrets go to the OS keyring)")
-    auth_sub = auth.add_subparsers(dest="auth_command", required=True)
-    gh = auth_sub.add_parser("github", help="store a GitHub personal access token")
-    gh.add_argument(
-        "--token-stdin", action="store_true", help="read the token from stdin instead of a prompt"
-    )
-    google = auth_sub.add_parser("google", help="sign in to Google (Gmail + Calendar)")
-    google.add_argument(
-        "--client-secrets",
-        type=Path,
-        help="the Desktop-app OAuth client JSON from Google Cloud Console (first time only)",
-    )
-    auth_sub.add_parser("status", help="check the stored connections (read-only calls)")
-    out = auth_sub.add_parser("logout", help="remove a connection from the keyring")
-    out.add_argument("service", choices=["github", "google"])
-    return parser
+    app.add_typer(auth, name="auth")
+
+    @auth.command("github")
+    def auth_github(
+        token_stdin: Annotated[
+            bool, typer.Option("--token-stdin", help="read the token from stdin, not a prompt")
+        ] = False,
+    ) -> None:
+        """Store a GitHub personal access token."""
+        from santro.tools.integrations import auth as flows
+
+        token = sys.stdin.readline() if token_stdin else None
+        done(asyncio.run(flows.github_login(flows.AuthIO(), token)))
+
+    @auth.command("google")
+    def auth_google(
+        client_secrets: Annotated[
+            Path | None,
+            typer.Option(help="the Desktop-app OAuth client JSON (first time only)"),
+        ] = None,
+    ) -> None:
+        """Sign in to Google (Gmail + Calendar)."""
+        from santro.tools.integrations import auth as flows
+
+        done(asyncio.run(flows.google_login(flows.AuthIO(), client_secrets)))
+
+    @auth.command("telegram")
+    def auth_telegram(
+        token_stdin: Annotated[
+            bool, typer.Option("--token-stdin", help="read the token from stdin, not a prompt")
+        ] = False,
+    ) -> None:
+        """Store the Telegram bot token from @BotFather."""
+        from santro.interfaces import telegram_bot
+
+        done(telegram_bot.store_token(sys.stdin.readline() if token_stdin else None))
+
+    @auth.command("status")
+    def auth_status() -> None:
+        """Check the stored connections (read-only calls)."""
+        from santro.tools.integrations import auth as flows
+
+        done(asyncio.run(flows.status(flows.AuthIO())))
+
+    @auth.command("logout")
+    def auth_logout(service: Annotated[Service, typer.Argument()]) -> None:
+        """Remove a connection from the keyring."""
+        from santro.tools.integrations import auth as flows
+
+        done(asyncio.run(flows.logout(flows.AuthIO(), service.value)))
 
 
-def _auth(args: argparse.Namespace) -> int:
-    from santro.tools.integrations import auth
+class Service(StrEnum):
+    github = "github"
+    google = "google"
 
-    io = auth.AuthIO()
-    if args.auth_command == "github":
-        token = sys.stdin.readline() if args.token_stdin else None
-        return asyncio.run(auth.github_login(io, token))
-    if args.auth_command == "google":
-        return asyncio.run(auth.google_login(io, args.client_secrets))
-    if args.auth_command == "status":
-        return asyncio.run(auth.status(io))
-    return asyncio.run(auth.logout(io, args.service))
+
+def build_app() -> typer.Typer:
+    from santro.interfaces import cli
+
+    def default() -> None:
+        if code := _serve(DEFAULT_PORT):
+            raise typer.Exit(code)
+
+    app = cli.build_app(
+        default=default, version=f"santro {__version__} (contract {CONTRACT_VERSION})"
+    )
+    register_core_commands(app)
+    cli.register_bot_command(app)
+    return app
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     utf8_stdio()
-    args = build_parser().parse_args(argv)
-    env = CoreEnv()
-    if args.command == "init":
-        return asyncio.run(_init(env))
-    if args.command == "paths":
-        return _paths(env)
-    if args.command == "auth":
-        return _auth(args)
-    if args.command == "doctor":
-        from santro.observability import doctor
-
-        return doctor.main(get_paths(env.home), env, as_json=args.json)
-    return _serve(getattr(args, "port", DEFAULT_PORT))
+    app = build_app()
+    try:
+        result = app(args=list(argv) if argv is not None else None, standalone_mode=False)
+    except typer.Abort:
+        return 1
+    except typer.TyperException as exc:  # usage errors (unknown command, bad option…)
+        show = getattr(exc, "show", None)
+        if callable(show):
+            show()
+        return int(getattr(exc, "exit_code", 2))
+    return result if isinstance(result, int) else 0
 
 
 if __name__ == "__main__":
