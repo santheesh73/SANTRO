@@ -1,6 +1,6 @@
 # Santro architecture
 
-> Status: **P11 — Integration with the app**. Every phase's "What Pn added" section below
+> Status: **P0–P11 built; app track handed over (C1–C11, `docs/KICKOFF_APP.md`)**. Every phase's "What Pn added" section below
 > describes code that exists.
 
 ## Big picture
@@ -415,3 +415,5 @@ writer in the background → `run.finished` exactly once (`try/finally`).
 | D104 | `e2e_smoke.py` waits until `/tools` lists `fs.write` and `shell.run` before its scenarios, and stops the core with Ctrl+C / Ctrl+Break (falling back to a kill after 30 s). | Tool servers start in the background, so a message sent too early sees no tools (seen as a flaky local run). Stopping with a signal exercises the bounded shutdown on every CI run. |
 | D105 | The app was checked against the real core from a scratch copy; the reusable pieces live in `docs/integration/` for Codex to adopt. Claude Code never edits `app/`. | Stay in lane (kickoff §1.9) while still verifying the real integration, not just the mock. |
 | D106 | Every command that prints status symbols (`santro`, `santro doctor`, `run_evals.py`, `e2e_smoke.py`) switches stdout/stderr to UTF-8 first (`santro.observability.console.utf8_stdio`). | Found in CI: on Windows, piped output defaults to cp1252, and printing "✓" crashed the smoke test. The same would hit `santro doctor > report.txt` on a user's PC. |
+| D107 | App-track handover: Claude Code owns both tracks (contract **1.2.2**). Codex's branch (C1–C4, onboarding, setup scripts, benchmark, 86 golden cases) is merged as-is. Its two requests were renumbered REQ-004/005 and accepted: the `app` CI job, and required event-envelope fields, so the app's generator no longer patches the schema. `docs/KICKOFF_APP.md` keeps the plan but points to `contracts/CONTRACT.md` instead of repeating Part A. Work stays on this session's branch rather than `claude/C<n>-<slug>`, the one branch this session may push to. | One canonical contract, and one place for the history. |
+| D108 | Until C5's servers exist and C10 fixes the golden cases' tool names (e.g. `google.gmail_search` → `google.search_email`, `shell.run {command}` → `{argv}`, no `memory.*` tools), CI's eval step runs only the seed suite; the golden cases join it in C10. | Codex wrote the golden cases against tool names that didn't exist yet; failing CI on them now would block unrelated work. |

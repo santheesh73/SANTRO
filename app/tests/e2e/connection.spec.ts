@@ -5,6 +5,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
 import type { APIRequestContext, Page } from "@playwright/test";
+import { contractVersion } from "../../src/api/version";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const origin = "http://127.0.0.1:17777";
@@ -102,7 +103,7 @@ test("reads the handshake and displays all six voice states", async ({ page, req
   await signIn(page);
   await expect(page.getByText("Core online", { exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Home", exact: true }).click();
-  await expect(page.getByRole("region", { name: "Core details" })).toContainText("1.0.0");
+  await expect(page.getByRole("region", { name: "Core details" })).toContainText(contractVersion);
   await expect(page.getByText("Ready to listen")).toBeVisible();
   const orb = page.getByTestId("voice-orb");
   await postMock(request, "/mock/voice-cycle");

@@ -1,102 +1,152 @@
 #!/usr/bin/env python3
-"""Collect local hardware facts and recommend a Santro model profile (contract §9)."""
+"""Detect this PC's hardware, time a local model, and recommend a Santro profile (contract §9).
+
+    uv run python scripts/benchmark.py             # writes SANTRO_HOME/benchmark.json
+    uv run python scripts/benchmark.py --dry-run   # print only
+    uv run python scripts/benchmark.py --no-models # skip the Ollama speed test
+
+Profile rule (§9): NVIDIA ≥ 8 GB VRAM → turbo; NVIDIA 4–7 GB or Apple Silicon ≥ 16 GB RAM →
+balanced; anything else → lite. The core reads ``benchmark.json`` at startup unless ``profile`` is
+set in ``santro.toml``.
+"""
+
 from __future__ import annotations
 
 import argparse
+import contextlib
 import ctypes
 import json
 import os
 import platform
 import shutil
 import subprocess
+import sys
 import time
-import urllib.error
-import urllib.request
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import httpx
+
+OLLAMA = "http://127.0.0.1:11434"
+PROMPT = "Reply with one short word."
+
 
 def command(args: list[str], timeout: float = 5.0) -> str:
+    """stdout of a fixed system tool, or "" if it's missing or fails."""
     try:
-        result = subprocess.run(args, capture_output=True, text=True, timeout=timeout, check=False)
+        result = subprocess.run(  # noqa: S603 - fixed tool names, no user input
+            args, capture_output=True, text=True, timeout=timeout, check=False
+        )
     except (OSError, subprocess.TimeoutExpired):
         return ""
     return result.stdout.strip() if result.returncode == 0 else ""
 
 
+def _windows_memory_gb() -> float:
+    if sys.platform != "win32":
+        return 0.0
+
+    class MemoryStatus(ctypes.Structure):
+        _fields_ = [
+            ("dwLength", ctypes.c_ulong),
+            ("dwMemoryLoad", ctypes.c_ulong),
+            ("ullTotalPhys", ctypes.c_ulonglong),
+            ("ullAvailPhys", ctypes.c_ulonglong),
+            ("ullTotalPageFile", ctypes.c_ulonglong),
+            ("ullAvailPageFile", ctypes.c_ulonglong),
+            ("ullTotalVirtual", ctypes.c_ulonglong),
+            ("ullAvailVirtual", ctypes.c_ulonglong),
+            ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+        ]
+
+    status = MemoryStatus()
+    status.dwLength = ctypes.sizeof(status)
+    if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+        return round(float(status.ullTotalPhys) / 1024**3, 1)
+    return 0.0
+
+
 def memory_gb() -> float:
     system = platform.system()
     if system == "Windows":
-        class MemoryStatus(ctypes.Structure):
-            _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong), ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong), ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong), ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong), ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
-
-        status = MemoryStatus()
-        status.dwLength = ctypes.sizeof(status)
-        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
-            return round(status.ullTotalPhys / (1024**3), 1)
-        return 0.0
+        return _windows_memory_gb()
     if system == "Darwin":
-        output = command(["sysctl", "-n", "hw.memsize"])
         try:
-            return round(int(output) / (1024**3), 1)
+            return round(int(command(["sysctl", "-n", "hw.memsize"])) / 1024**3, 1)
         except ValueError:
             return 0.0
     try:
         for line in Path("/proc/meminfo").read_text(encoding="ascii").splitlines():
             if line.startswith("MemTotal:"):
-                return round(int(line.split()[1]) / (1024**2), 1)
+                return round(int(line.split()[1]) / 1024**2, 1)
     except (OSError, ValueError):
         pass
     return 0.0
 
 
 def detect_gpu() -> dict[str, Any] | None:
-    output = command(["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"])
+    output = command(
+        ["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"]
+    )
     if output:
         first = output.splitlines()[0]
         name, _, memory = first.rpartition(",")
         try:
-            return {"name": name.strip(), "vram_gb": round(float(memory.strip()) / 1024, 1), "vendor": "nvidia"}
+            vram = round(float(memory.strip()) / 1024, 1)
         except ValueError:
             return {"name": first.strip(), "vram_gb": 0, "vendor": "nvidia"}
+        return {"name": name.strip(), "vram_gb": vram, "vendor": "nvidia"}
     if platform.system() == "Darwin" and platform.machine().lower() in {"arm64", "aarch64"}:
         return {"name": "Apple Silicon integrated GPU", "vram_gb": 0, "vendor": "apple"}
     return None
 
 
-def model_size_gb(entry: dict[str, Any]) -> float:
-    size = float(entry.get("size", 0))
-    return size / (1024**3)
+def cpu_name() -> str:
+    fallback = platform.processor() or platform.machine() or "unknown"
+    if sys.platform == "win32":
+        import winreg
+
+        with contextlib.suppress(OSError):
+            key_path = r"HARDWARE\DESCRIPTION\System\CentralProcessor\0"
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, key_path) as key:
+                return str(winreg.QueryValueEx(key, "ProcessorNameString")[0]).strip() or fallback
+        return fallback
+    if sys.platform == "darwin":
+        return command(["sysctl", "-n", "machdep.cpu.brand_string"]) or fallback
+    with contextlib.suppress(OSError):
+        for line in Path("/proc/cpuinfo").read_text(errors="replace").splitlines():
+            if line.startswith("model name"):
+                return line.split(":", 1)[1].strip()
+    return fallback
 
 
 def ollama_probe(skip: bool) -> tuple[bool, float | None, str | None]:
-    if skip or shutil.which("ollama") is None:
-        return False, None, None
+    """(installed, tokens/s with the smallest pulled model, that model)."""
+    installed = shutil.which("ollama") is not None
+    if skip or not installed:
+        return installed, None, None
     try:
-        request = urllib.request.Request("http://127.0.0.1:11434/api/tags", timeout=2)
-        with urllib.request.urlopen(request) as response:
-            models = json.load(response).get("models", [])
-    except (OSError, urllib.error.URLError, json.JSONDecodeError):
+        with httpx.Client(timeout=2, trust_env=False) as http:  # Ollama is always local
+            models = http.get(f"{OLLAMA}/api/tags").json().get("models", [])
+    except (httpx.HTTPError, ValueError):
         return True, None, None
-    if not models:
+    named = [m for m in models if m.get("name")]
+    if not named:
         return True, None, None
-    model = min(models, key=model_size_gb).get("name")
-    if not model:
-        return True, None, None
-    body = json.dumps({"model": model, "prompt": "Reply with one short word.", "stream": False, "options": {"num_predict": 24}}).encode()
-    req = urllib.request.Request("http://127.0.0.1:11434/api/generate", data=body, headers={"Content-Type": "application/json"}, method="POST")
+    model = str(min(named, key=lambda m: float(m.get("size", 0)))["name"])
+    body = {"model": model, "prompt": PROMPT, "stream": False, "options": {"num_predict": 24}}
     started = time.perf_counter()
     try:
-        with urllib.request.urlopen(req, timeout=90) as response:
-            result = json.load(response)
-    except (OSError, urllib.error.URLError, json.JSONDecodeError):
+        with httpx.Client(timeout=90, trust_env=False) as http:
+            result = http.post(f"{OLLAMA}/api/generate", json=body).json()
+    except (httpx.HTTPError, ValueError):
         return True, None, model
     elapsed = max(time.perf_counter() - started, 0.001)
     tokens = int(result.get("eval_count", 0))
     duration_ns = int(result.get("eval_duration", 0))
-    tokens_per_second = tokens / (duration_ns / 1e9) if duration_ns > 0 else tokens / elapsed
-    return True, round(tokens_per_second, 2), model
+    speed = tokens / (duration_ns / 1e9) if duration_ns > 0 else tokens / elapsed
+    return True, round(speed, 2), model
 
 
 def recommend(gpu: dict[str, Any] | None, ram_gb: float) -> str:
@@ -109,53 +159,43 @@ def recommend(gpu: dict[str, Any] | None, ram_gb: float) -> str:
     return "lite"
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--dry-run", action="store_true", help="detect hardware without writing benchmark.json")
-    parser.add_argument("--no-models", action="store_true", help="skip local Ollama inference")
-    args = parser.parse_args()
+def collect(no_models: bool) -> tuple[dict[str, Any], str | None]:
     system = platform.system().lower()
-    os_name = {"darwin": "macos"}.get(system, system)
-    cpu = platform.processor() or platform.machine() or "unknown"
-    if system == "windows":
-        try:
-            import winreg
-
-            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0") as key:
-                cpu = str(winreg.QueryValueEx(key, "ProcessorNameString")[0]).strip() or cpu
-        except OSError:
-            pass
-    elif system == "darwin":
-        cpu = command(["sysctl", "-n", "machdep.cpu.brand_string"]) or cpu
-    else:
-        try:
-            cpu = next((line.split(":", 1)[1].strip() for line in Path("/proc/cpuinfo").read_text(errors="replace").splitlines() if line.startswith("model name")), cpu)
-        except OSError:
-            pass
     gpu, ram = detect_gpu(), memory_gb()
-    ollama, speed, probed_model = ollama_probe(args.no_models)
-    profile = recommend(gpu, ram)
+    installed, speed, model = ollama_probe(no_models)
     result = {
-        "created_at": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
-        "os": os_name,
+        "created_at": datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z"),
+        "os": {"darwin": "macos"}.get(system, system),
         "os_version": platform.release(),
-        "cpu": cpu,
+        "cpu": cpu_name(),
         "cpu_cores": max(os.cpu_count() or 1, 1),
         "ram_gb": ram,
         "gpu": gpu,
-        "ollama_installed": ollama,
+        "ollama_installed": installed,
         "ollama_tokens_per_s": speed,
-        "recommended_profile": profile,
-        "ollama_probe_model": probed_model,
+        "recommended_profile": recommend(gpu, ram),
     }
+    return result, model
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument(
+        "--dry-run", action="store_true", help="print the result without writing benchmark.json"
+    )
+    parser.add_argument("--no-models", action="store_true", help="skip the Ollama speed test")
+    args = parser.parse_args(argv)
+    result, model = collect(args.no_models)
     print(json.dumps(result, indent=2))
-    print(f"Recommended Santro profile: {profile}")
+    if model:
+        print(f"Timed with {model}: {result['ollama_tokens_per_s']} tokens/s")
+    print(f"Recommended Santro profile: {result['recommended_profile']}")
     if not args.dry_run:
-        home = Path(os.environ.get("SANTRO_HOME", "~/.santro")).expanduser()
+        home = Path(os.environ.get("SANTRO_HOME") or "~/.santro").expanduser()
         home.mkdir(parents=True, exist_ok=True)
         target = home / "benchmark.json"
         target.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
-        print(f"Saved benchmark to {target}")
+        print(f"Saved {target}")
     return 0
 
 

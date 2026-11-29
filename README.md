@@ -5,9 +5,9 @@ works offline by default, and has no telemetry.
 
 | Part | What it is | Status |
 |---|---|---|
-| **Santro Core** (`core/`) | Python daemon on `127.0.0.1:7777`: brain, memory, tools, voice, proactive engine | P11, integration |
-| **Santro App** (`app/`) | Tauri desktop app (Codex) | in progress |
-| **Contract** (`contracts/`) | The single interface between the two | v1.2.1 |
+| **Santro Core** (`core/`) | Python daemon on `127.0.0.1:7777`: brain, memory, tools, voice, proactive engine | P0–P11 built |
+| **Santro App** (`app/`) | Tauri 2 desktop app, plus plug-ins (`docs/KICKOFF_APP.md`) | C1–C4 built; C5–C11 next |
+| **Contract** (`contracts/`) | The single interface between the two | v1.2.2 |
 
 ## Quick start
 
