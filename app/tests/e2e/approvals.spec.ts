@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import { getJson, sendChat, signIn, startMock, stopMock } from "./support";
+import { getJson, mockOnly, onReal, sendChat, signIn, startMock, stopMock } from "./support";
 
 type Action = { tool: string; status: string; session_id: string | null };
 
@@ -15,23 +15,31 @@ test.beforeEach(async ({ page }) => {
 const modal = (page: Page) => page.getByRole("alertdialog");
 
 test("a write approval pops up on any page; approving runs it", async ({ page, request }) => {
+  // Mock: files a GitHub issue. Real core (scripted model): writes a file with fs.write.
+  const tool = onReal ? "fs.write" : "github.create_issue";
   await sendChat(page, "please approve this issue");
   const dialog = modal(page);
-  await expect(dialog).toContainText("github.create_issue");
-  await expect(dialog).toContainText("You asked me to file a GitHub issue.");
+  await expect(dialog).toContainText(tool);
+  if (!onReal) await expect(dialog).toContainText("You asked me to file a GitHub issue.");
   await expect(dialog.locator(".tier-badge")).toHaveText("write");
   await expect(dialog).not.toContainText("approve it here in the app");
 
   await dialog.getByRole("button", { name: "Approve", exact: true }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(page.getByLabel("Messages")).toContainText("I filed issue #42");
+  await expect(page.getByLabel("Messages")).toContainText(
+    onReal ? "Saved approved.txt." : "I filed issue #42",
+  );
   await expect(page.getByRole("link", { name: /Approvals/ })).not.toContainText("1");
   await expect
-    .poll(async () => (await getJson<{ items: Action[] }>(request, "/actions")).items[0])
-    .toMatchObject({ tool: "github.create_issue", status: "succeeded" });
+    .poll(async () => {
+      const { items } = await getJson<{ items: Action[] }>(request, "/actions");
+      return items.find((action) => action.tool === tool);
+    })
+    .toMatchObject({ tool, status: "succeeded" });
 });
 
 test("an email approval shows the email; denying stops it", async ({ page }) => {
+  mockOnly(test, "email approval script");
   await sendChat(page, "approve this email to my landlord");
   const dialog = modal(page);
   const email = dialog.getByLabel("Email preview");
@@ -54,15 +62,18 @@ test("a dangerous approval is app-only and shows the exact command", async ({ pa
   await expect(dialog.locator(".tier-badge")).toHaveText("dangerous");
   await expect(dialog).toContainText("Dangerous action: approve it here in the app.");
   const command = dialog.getByLabel("Command preview");
-  await expect(command).toContainText("$ git status");
-  await expect(command).toContainText("in ~/Documents/santro");
+  await expect(command).toContainText(onReal ? "$ git --version" : "$ git status");
+  if (!onReal) await expect(command).toContainText("in ~/Documents/santro");
   await dialog.getByText("Exact arguments").click();
   await expect(dialog).toContainText('"argv"');
   await dialog.getByRole("button", { name: "Approve", exact: true }).click();
-  await expect(page.getByLabel("Messages")).toContainText("clean working tree");
+  await expect(page.getByLabel("Messages")).toContainText(
+    onReal ? "Ran git --version." : "clean working tree",
+  );
 });
 
 test("outside content gets a warning banner and is app-only", async ({ page }) => {
+  mockOnly(test, "untrusted-origin approval script");
   await sendChat(page, "approve this email, untrusted");
   const dialog = modal(page);
   await expect(dialog.getByRole("note")).toContainText(
@@ -74,6 +85,7 @@ test("outside content gets a warning banner and is app-only", async ({ page }) =
 });
 
 test("several approvals queue; 'review later' moves on; the page lists them", async ({ page }) => {
+  mockOnly(test, "approval scripts");
   await sendChat(page, "approve this issue");
   await expect(modal(page)).toContainText("github.create_issue");
   await modal(page).getByRole("button", { name: "Review later" }).click();
@@ -102,6 +114,7 @@ test("several approvals queue; 'review later' moves on; the page lists them", as
 });
 
 test("activity lists actions live, filters them and opens details", async ({ page }) => {
+  mockOnly(test, "seeded actions and approval script");
   await sendChat(page, "approve this issue");
   await modal(page).getByRole("button", { name: "Approve", exact: true }).click();
   await expect(page.getByLabel("Messages")).toContainText("I filed issue #42");

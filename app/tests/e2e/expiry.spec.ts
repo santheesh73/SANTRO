@@ -1,11 +1,12 @@
 import { expect, test } from "@playwright/test";
-import { sendChat, signIn, startMock, stopMock } from "./support";
+import { mockOnly, sendChat, signIn, startMock, stopMock } from "./support";
 
 // A mock whose approvals expire after 4 seconds.
 test.beforeAll(() => startMock(["--approval-ttl", "4"]));
 test.afterAll(stopMock);
 
 test("an approval counts down, expires, and can't be approved afterwards", async ({ page }) => {
+  mockOnly(test, "short approval TTL (--approval-ttl)");
   await signIn(page);
   await page.getByRole("link", { name: "Chat", exact: true }).click();
   await sendChat(page, "approve this issue");

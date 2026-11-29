@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import type { components } from "../../src/api/schema";
-import { getJson, signIn, startMock, stopMock } from "./support";
+import { getJson, mockOnly, signIn, startMock, stopMock } from "./support";
 
 type Settings = components["schemas"]["Settings"];
 type Tool = components["schemas"]["Tool"];
@@ -47,8 +47,11 @@ test("you, profile and models round-trip", async ({ page, request }) => {
     .fill("Asia/Kolkata");
   await save(page, "You");
 
+  // Pick a profile other than the current one, so there is something to save.
+  const current = (await getJson<Settings>(request, "/settings")).profile;
+  const profile = current === "lite" ? "balanced" : "lite";
   await openSection(page, "Profile");
-  await page.getByRole("combobox", { name: "Profile", exact: true }).selectOption("lite");
+  await page.getByRole("combobox", { name: "Profile", exact: true }).selectOption(profile);
   await save(page, "Profile");
 
   await openSection(page, "Models");
@@ -62,7 +65,7 @@ test("you, profile and models round-trip", async ({ page, request }) => {
     longitude: 76.9558,
     timezone: "Asia/Kolkata",
   });
-  expect(stored.profile).toBe("lite");
+  expect(stored.profile).toBe(profile);
   expect(stored.models.main).toBe("qwen3:4b");
 
   await reopen(page, "You");
@@ -71,6 +74,7 @@ test("you, profile and models round-trip", async ({ page, request }) => {
 });
 
 test("voice, with devices from /voice/devices and validation", async ({ page, request }) => {
+  mockOnly(test, "audio devices (the real core needs the voice extra)");
   await openSection(page, "Voice");
   const sensitivity = page.getByLabel("Sensitivity", { exact: true });
   await sensitivity.fill("2");

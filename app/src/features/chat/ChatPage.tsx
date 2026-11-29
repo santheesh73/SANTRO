@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Bot, LoaderCircle, MessageSquarePlus, Pencil, Send, Trash2, User } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { SkeletonRows } from "../../components/ui/Skeleton";
 import type { FormEvent, KeyboardEvent } from "react";
 import { useLocation } from "react-router";
 import { Fragment } from "react";
@@ -80,6 +81,8 @@ export function ChatPage() {
   const [problem, setProblem] = useState<string | null>(null);
   const [sessionCursor, setSessionCursor] = useState<string | null>(null);
   const [messageCursor, setMessageCursor] = useState<string | null>(null);
+  const [sessionsLoaded, setSessionsLoaded] = useState(false);
+  const [messagesLoading, setMessagesLoading] = useState(false);
   const scroll = useRef<HTMLDivElement>(null);
   const client = useCoreClient();
   const activeSession = sessions.find((session) => session.id === selectedId);
@@ -94,9 +97,11 @@ export function ChatPage() {
       state.selectSession(id);
       setProblem(null);
       setMessageCursor(null);
+      setMessagesLoading(true);
       const { data, error } = await client.GET("/api/v1/sessions/{session_id}/messages", {
         params: { path: { session_id: id }, query: { limit: 100 } },
       });
+      setMessagesLoading(false);
       if (error) {
         setProblem(error.error.message);
         return;
@@ -119,12 +124,17 @@ export function ChatPage() {
   useEffect(() => {
     let cancelled = false;
     if (!online) return;
-    void client.GET("/api/v1/sessions", { params: { query: { limit: 50 } } }).then(({ data }) => {
-      if (cancelled || !data) return;
-      useRuns.getState().setSessions(data.items);
-      setSessionCursor(data.next_cursor ?? null);
-      if (!useRuns.getState().selectedSessionId && data.items[0]) void select(data.items[0].id);
-    });
+    void client
+      .GET("/api/v1/sessions", { params: { query: { limit: 50 } } })
+      .then(({ data, error }) => {
+        if (cancelled) return;
+        setSessionsLoaded(true);
+        if (error) setProblem(`Couldn't load conversations: ${error.error.message}`);
+        if (!data) return;
+        useRuns.getState().setSessions(data.items);
+        setSessionCursor(data.next_cursor ?? null);
+        if (!useRuns.getState().selectedSessionId && data.items[0]) void select(data.items[0].id);
+      });
     return () => {
       cancelled = true;
     };
@@ -285,7 +295,10 @@ export function ChatPage() {
               <small>{session.message_count} messages</small>
             </button>
           ))}
-          {sessions.length === 0 && (
+          {sessions.length === 0 && online && !sessionsLoaded && (
+            <SkeletonRows label="Loading conversations" />
+          )}
+          {sessions.length === 0 && (sessionsLoaded || !online) && (
             <p className="session-empty">Your conversations will appear here.</p>
           )}
         </div>
@@ -315,7 +328,10 @@ export function ChatPage() {
                   Load older messages
                 </button>
               )}
-              {messages.length === 0 && (
+              {messages.length === 0 && messagesLoading && (
+                <SkeletonRows label="Loading messages" rows={4} />
+              )}
+              {messages.length === 0 && !messagesLoading && (
                 <div className="chat-empty">
                   <Bot size={25} />
                   <p>What would you like to work on?</p>

@@ -1,4 +1,5 @@
 import * as Dialog from "@radix-ui/react-dialog";
+import { SkeletonRows } from "../../components/ui/Skeleton";
 import { MessageSquare, TriangleAlert, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
@@ -106,6 +107,7 @@ export function ActivityPage() {
   const [items, setItems] = useState<Action[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [problem, setProblem] = useState("");
   const [tool, setTool] = useState("");
   const [status, setStatus] = useState<Status | "">("");
   const [session, setSession] = useState("");
@@ -121,7 +123,7 @@ export function ActivityPage() {
       setLoading(true);
       const seen: Action[] = [];
       loadingSince.current = seen;
-      const { data } = await client.GET("/api/v1/actions", {
+      const { data, error } = await client.GET("/api/v1/actions", {
         params: {
           query: {
             limit: PAGE,
@@ -134,6 +136,7 @@ export function ActivityPage() {
       });
       setLoading(false);
       if (loadingSince.current === seen) loadingSince.current = null;
+      setProblem(error ? `Couldn't load activity: ${error.error.message}` : "");
       if (!data) return;
       setItems((current) => {
         const base = after ? [...current, ...data.items] : data.items;
@@ -257,7 +260,13 @@ export function ActivityPage() {
           ))}
         </tbody>
       </table>
-      {!items.length && online && !loading && (
+      {problem && (
+        <p role="alert" className="chat-error">
+          {problem}
+        </p>
+      )}
+      {!items.length && online && loading && <SkeletonRows label="Loading activity" />}
+      {!items.length && online && !loading && !problem && (
         <p className="session-empty">
           {tool || status || session ? "No actions match." : "Santro hasn't done anything yet."}
         </p>

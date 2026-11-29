@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
 import { requestNativeAlerts } from "../../desktop/bridge";
 import { usePrefs } from "../../desktop/prefs";
+import { SkeletonRows } from "../../components/ui/Skeleton";
 import { useCoreClient } from "../../api/useCoreClient";
 import { useConnection } from "../../stores/connection";
 import type { components } from "../../api/schema";
@@ -13,6 +14,7 @@ export function NotificationsPage() {
   const [items, setItems] = useState<Notice[]>([]);
   const [unread, setUnread] = useState(false);
   const [cursor, setCursor] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
   const [problem, setProblem] = useState("");
   const desktopAlerts = usePrefs((state) => state.nativeAlerts);
   const [params] = useSearchParams();
@@ -23,6 +25,7 @@ export function NotificationsPage() {
       const { data, error } = await client.GET("/api/v1/notifications", {
         params: { query: { unread: unread || undefined, limit: 50, cursor: next || undefined } },
       });
+      setLoaded(true);
       if (error) setProblem(error.error.message);
       else if (data) {
         setItems((current) => (append ? [...current, ...data.items] : data.items));
@@ -128,7 +131,8 @@ export function NotificationsPage() {
           Load more
         </button>
       )}
-      {online && !items.length && <p className="session-empty">No notifications.</p>}
+      {online && !items.length && !loaded && <SkeletonRows label="Loading notifications" />}
+      {online && !items.length && loaded && <p className="session-empty">No notifications.</p>}
     </section>
   );
 }
