@@ -81,7 +81,14 @@ class BriefRunner:
                 sections.append(section)
         if skipped:
             log.info("brief.sections_skipped", kind=kind, sections=skipped)
-        greeting = _greeting(kind, settings)
+        # A ``greeting`` section, when listed, replaces the built-in opening line.
+        opener = next((s for s in sections if s.name == "greeting"), None)
+        if opener is not None:
+            sections = [s for s in sections if s is not opener]
+            greeting = " · ".join([opener.title, *opener.lines])
+            spoken_greeting = opener.speakable or opener.title
+        else:
+            greeting = spoken_greeting = _greeting(kind, settings)
         body = "\n\n".join(
             f"**{s.title}**\n" + "\n".join(f"- {line}" for line in s.lines) for s in sections
         )
@@ -89,7 +96,9 @@ class BriefRunner:
         return Brief(
             kind=kind,
             text=f"{greeting}\n\n{body}" if body else f"{greeting} Nothing new to report.",
-            speakable=f"{greeting} {spoken}" if spoken else f"{greeting} Nothing new to report.",
+            speakable=f"{spoken_greeting} {spoken}"
+            if spoken
+            else f"{spoken_greeting} Nothing new to report.",
             sections=sections,
             skipped=skipped,
         )
