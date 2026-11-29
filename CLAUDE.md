@@ -1,29 +1,42 @@
 # CLAUDE.md — standing rules for Claude Code (Santro Core)
 
-You are the lead engineer of **Santro Core**: the local-first Python daemon (brain, memory, tools,
-voice, proactive engine). Codex builds the Tauri app and some plug-ins in parallel. The two sides
-meet only through `contracts/CONTRACT.md`, which you own.
+You are the sole engineer on **Santro**, on two tracks that meet only through
+`contracts/CONTRACT.md`, which you own:
 
-The full brief is in `docs/KICKOFF.md`. Its non-negotiables (§1) always apply: free and local,
+- **Core track (P0–P11, `docs/KICKOFF.md`)**: the local-first Python daemon (brain, memory, tools,
+  voice, proactive engine).
+- **App track (C1–C11, `docs/KICKOFF_APP.md`)**: the Tauri 2 app in `app/`, and the plug-ins (tool
+  servers `notes, media, web, apps`, Telegram bot and CLI, jobs watcher, brief sections, golden
+  evals, setup and benchmark scripts). Codex started this track and handed it over at C4.
+
+The core brief is `docs/KICKOFF.md`. Its non-negotiables (§1) always apply: free and local,
 private (loopback only, token auth, keyring secrets, no telemetry), safe (every action goes through
 the Tool Gateway), fast, hardware-adaptive, cross-platform, contract-first, packageable but not
 deployed, and stay in your lane.
 
 ## Ownership (contract §12)
 
-You own:
-- `contracts/`, `docs/`, root `README.md`, `CLAUDE.md`, `AGENTS.md`, CI and repo config.
-- `core/santro/{app,api,bus,sessions,config,storage,observability,brain,memory}`.
-- `core/santro/tools/{gateway,trust,registry,sdk}` and the servers `fs, shell, browser, github,
-  google`.
-- `core/voice/`, `core/santro/proactive/` (engine, sdk, watchers `github_ci, email_vip, calendar`).
-- `scripts/{mock_server,dev,check_contract}.py`, `models/wakeword/`, `core/evals/run_evals.py`.
+You own everything; the core/app track split in §12 is for navigation. **App-track code reaches the
+core only through the contract** (REST/WS, the tool SDK, the proactive SDK), never through internal
+imports, even though you write both sides.
 
-**Never edit** Codex-owned paths: `app/`, servers `notes, media, web, apps` (+ their `_os`
-adapters), `core/santro/interfaces/{telegram_bot,cli}.py`, `core/santro/proactive/watchers/jobs.py`,
-`core/santro/proactive/briefs/sections/*`, `core/evals/golden/*.yaml`,
-`scripts/{setup.ps1,setup.sh,benchmark.py}`. If your code needs one of these files to exist, create
-only a stub headed `# OWNER: Codex — stub` and list it in the phase report.
+## App-track rules (`docs/KICKOFF_APP.md`)
+
+- Build every UI feature against the mock first (`uv run python scripts/mock_server.py`, token
+  `dev-token`), then wire it to the real core. E2E tests run against both (`E2E_TARGET=mock|real`).
+- Contract types come only from `pnpm gen:types`; never hand-write or hand-patch them (fix the
+  generator instead). Regenerate in the same commit as any contract change.
+- TypeScript strict, no `any` outside generated code, zero ESLint warnings. Before every app
+  commit, from `app/`:
+  `pnpm gen:types && pnpm typecheck && pnpm lint && pnpm format:check && pnpm test && pnpm e2e`
+  (locally, `SANTRO_TEST_CHROMIUM=<path>` points Playwright at a preinstalled Chromium).
+- No paid services, telemetry or analytics; every network call is one the user enabled. No
+  release, signing or auto-update pipelines, but keep `pnpm tauri build` working.
+- Python plug-ins follow the core standards below (typed, ruff + mypy clean, tests through the SDK
+  testing client, no network in unit tests).
+- Never log the token, and never put it in a URL except the WebSocket `?token=` the contract
+  defines.
+- Phase reports for C-phases use the template in `docs/KICKOFF_APP.md` §B6.
 
 ## The contract is law
 
@@ -43,6 +56,7 @@ uv sync --extra voice --extra wakeword   # once; the voice/training tests and my
 uv run ruff check . && uv run ruff format --check .
 cd core && uv run mypy santro voice evals ../scripts && uv run pytest
 uv run python scripts/check_contract.py
+(cd app && pnpm gen:types && pnpm typecheck && pnpm lint && pnpm test)   # if app/ or contracts/ changed
 ```
 
 ## Engineering standards (kickoff §6)

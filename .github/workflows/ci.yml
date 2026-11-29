@@ -32,10 +32,14 @@ jobs:
         run: uv run --extra voice --extra wakeword mypy santro voice evals ../scripts ../models/wakeword
       - name: contract drift
         run: uv run --extra voice --extra wakeword python scripts/check_contract.py
-      - name: eval cases (seed + golden, scripted model; checks the cases and the non-model path)
+      - name: setup script and benchmark (dry run)
+        run: |
+          bash scripts/setup.sh --dry-run --no-models
+          uv run python scripts/benchmark.py --dry-run --no-models
+      - name: eval cases (seed; golden joins in C10 — scripted model; checks the cases and the non-model path)
         run: >-
           uv run --extra voice --extra wakeword python core/evals/run_evals.py --fake --quiet
-          --report "$RUNNER_TEMP/eval-report.md"
+          --golden core/evals/seed --report "$RUNNER_TEMP/eval-report.md"
 
   tests:
     name: pytest (${{ matrix.os }})
@@ -89,3 +93,37 @@ jobs:
           d = WakeWordDetector(resolve_models(Path(r'${{ runner.temp }}/voice-models'),
           Path(r'${{ runner.temp }}/wakeword'), 'hey_santro'));
           assert not d.files.fallback; print('loaded', d.files.model)"
+
+  app:
+    name: app (lint · types · unit · e2e on mock · build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+        working-directory: .
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: app/package.json
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: app/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - name: generated contract types are up to date
+        run: pnpm gen:types && git diff --exit-code -- src/api
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm format:check
+      - run: pnpm test
+      - run: pnpm exec playwright install --with-deps chromium
+      - name: e2e against the mock server
+        run: pnpm e2e
+      - run: pnpm build

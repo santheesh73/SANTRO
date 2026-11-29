@@ -8,6 +8,10 @@ export default defineConfig({
     ...devices["Desktop Chrome"],
     baseURL: "http://localhost:1420",
     channel: process.env.SANTRO_TEST_BROWSER,
+    // A Chromium build other than Playwright's own (e.g. a preinstalled one) for local runs.
+    launchOptions: process.env.SANTRO_TEST_CHROMIUM
+      ? { executablePath: process.env.SANTRO_TEST_CHROMIUM }
+      : {},
     trace: "retain-on-failure",
   },
   webServer: {

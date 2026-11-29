@@ -1,0 +1,40 @@
+"""``scripts/benchmark.py`` writes a contract §9 ``benchmark.json`` the core accepts."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from santro.api.schemas import Benchmark
+from tests.contract.harness import load_script
+
+
+@pytest.mark.parametrize(
+    ("gpu", "ram", "profile"),
+    [
+        ({"vendor": "nvidia", "vram_gb": 12}, 32, "turbo"),
+        ({"vendor": "nvidia", "vram_gb": 8}, 16, "turbo"),
+        ({"vendor": "nvidia", "vram_gb": 6}, 16, "balanced"),
+        ({"vendor": "nvidia", "vram_gb": 2}, 16, "lite"),
+        ({"vendor": "apple", "vram_gb": 0}, 16, "balanced"),
+        ({"vendor": "apple", "vram_gb": 0}, 8, "lite"),
+        (None, 64, "lite"),
+    ],
+)
+def test_profile_rule(gpu: dict[str, object] | None, ram: float, profile: str) -> None:
+    assert load_script("benchmark").recommend(gpu, ram) == profile
+
+
+def test_writes_a_valid_benchmark(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SANTRO_HOME", str(tmp_path))
+    assert load_script("benchmark").main(["--no-models"]) == 0
+    written = Benchmark.model_validate_json((tmp_path / "benchmark.json").read_text())
+    assert written.recommended_profile in ("turbo", "balanced", "lite")
+    assert written.ollama_tokens_per_s is None
+
+
+def test_dry_run_writes_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SANTRO_HOME", str(tmp_path))
+    assert load_script("benchmark").main(["--dry-run", "--no-models"]) == 0
+    assert not (tmp_path / "benchmark.json").exists()
