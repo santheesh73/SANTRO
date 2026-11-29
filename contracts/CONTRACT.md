@@ -1,7 +1,7 @@
-# SANTRO CONTRACT — v1.2.1
+# SANTRO CONTRACT — v1.2.2
 
 > Canonical interface between **Santro Core** (owned by Claude Code) and every client and plug-in (the Tauri app, Telegram bot, CLI, tool servers, watchers, brief sections, eval cases, setup scripts).
-> **Owner:** Claude Code. **Change process:** see §13. Nobody else edits this file.
+> **Owner:** Claude Code (sole agent; builds both the core track and the app track). **Change process:** see §13.
 
 ---
 
@@ -9,12 +9,12 @@
 
 | Item | Value |
 |---|---|
-| Contract version | `1.2.1` (semver) |
+| Contract version | `1.2.2` (semver) |
 | Core base URL | `http://127.0.0.1:7777/api/v1` |
 | WebSocket URL | `ws://127.0.0.1:7777/api/v1/events?token=<token>` |
 | Bind address | `127.0.0.1` only. Never `0.0.0.0`. |
 | Santro home | `SANTRO_HOME` env var, default `~/.santro/` |
-| Every response header | `X-Santro-Contract: 1.2.1` |
+| Every response header | `X-Santro-Contract: 1.2.2` |
 
 **Files in `SANTRO_HOME`:**
 ```
@@ -405,25 +405,21 @@ tier any approval asked for; and the reply contains every `reply_contains` strin
 
 ## §12. Ownership
 
-| Area | Owner |
-|---|---|
-| `contracts/`, `core/santro/{app,api,bus,sessions,config,storage,observability,brain,memory}`, `core/santro/tools/{gateway,trust,registry,sdk}`, servers `fs, shell, browser, github, google`, `core/voice/`, `core/santro/proactive/` (engine + sdk + watchers `github_ci, email_vip, calendar`), `scripts/{mock_server,dev,check_contract}.py`, `models/wakeword/`, `docs/`, `core/evals/run_evals.py`, `core/evals/seed/*.yaml` | **Claude Code** |
-| `app/`, servers `notes, media, web, apps` (+ `_os` adapters for them), `core/santro/interfaces/{telegram_bot,cli}.py`, `core/santro/proactive/watchers/jobs.py`, `core/santro/proactive/briefs/sections/*`, `core/evals/golden/*.yaml`, `scripts/{setup.ps1,setup.sh,benchmark.py}` | **Codex** |
+Claude Code owns everything. The two tracks below are for navigation and phase planning only (core phases P0–P11 in `docs/KICKOFF.md`, app phases C1–C11 in `docs/KICKOFF_APP.md`).
 
-Shared: each owner writes the tests for its own modules. The root `README.md` is owned by Claude Code; Codex adds sections through REQUESTS.md.
+| Track | Paths |
+|---|---|
+| **Core track (P0–P11)** | `contracts/`, `core/santro/{app,api,bus,sessions,config,storage,observability,brain,memory}`, `core/santro/tools/{gateway,trust,registry,sdk}`, servers `fs, shell, browser, github, google`, `core/voice/`, `core/santro/proactive/` (engine + sdk + watchers `github_ci, email_vip, calendar`), `scripts/{mock_server,dev,check_contract,e2e_smoke}.py`, `models/wakeword/`, `docs/`, `core/evals/run_evals.py`, `core/evals/seed/*.yaml` |
+| **App track (C1–C11)** | `app/`, servers `notes, media, web, apps` (+ their `_os` adapters), `core/santro/interfaces/{telegram_bot,cli}.py`, `core/santro/proactive/watchers/jobs.py`, `core/santro/proactive/briefs/sections/*`, `core/evals/golden/*.yaml`, `scripts/{setup.ps1,setup.sh,benchmark.py}` |
+
+Each module ships with its own tests. App-track code reaches the core only through this contract (REST/WS, tool SDK, proactive SDK), never through internal imports.
 
 ---
 
 ## §13. Versioning & change process
 
-1. Only Claude Code edits `contracts/`.
-2. Codex proposes changes by appending to `contracts/REQUESTS.md`:
-   ```
-   ## REQ-007 — <title>
-   - Why:
-   - Proposed change:
-   - Breaking: yes/no
-   ```
-3. Claude Code accepts or rejects it, bumps the version (patch = docs, minor = additive, major = breaking), updates `CONTRACT.md`, `openapi.yaml`, `events.schema.json` and the mock server, and logs it in `contracts/CHANGELOG.md`.
-4. CI runs `scripts/check_contract.py`, which fails if the core's generated OpenAPI or event schemas differ from `contracts/`.
+1. Only Claude Code edits `contracts/`, in a dedicated commit (`feat(contract): …`).
+2. Claude Code applies changes directly, following steps 3–5. (`contracts/REQUESTS.md` keeps the history of earlier requests.)
+3. Bump the version (patch = docs/ownership, minor = additive, major = breaking). In the same commit, update `CONTRACT.md`, the Pydantic models, `openapi.yaml`, `events.schema.json` and the mock server, regenerate the app types (`pnpm gen:types`), and log the change in `contracts/CHANGELOG.md`.
+4. CI runs `scripts/check_contract.py`, which fails if the core's generated OpenAPI or event schemas differ from `contracts/`. The app's `pnpm typecheck` fails if the generated types are stale.
 5. Clients check `X-Santro-Contract` and `hello.contract_version`. On a **major** mismatch they show a blocking "Core/App version mismatch" screen.

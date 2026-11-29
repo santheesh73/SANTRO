@@ -4,6 +4,16 @@ All changes to the Santro contract (`CONTRACT.md`, `openapi.yaml`, `events.schem
 Versioning is semver: **patch** = docs only, **minor** = additive, **major** = breaking.
 Every entry names the accepted `REQ-…` (if any) and the files touched.
 
+## 1.2.2 — 2026-11-29
+
+- Ownership: Claude Code owns both tracks (§0, §12 split into "core track" and "app track");
+  §13 drops the request step, and Claude Code applies changes directly. `REQUESTS.md` is closed.
+- REQ-005 (Codex's REQ-002): every event envelope field is required in `events.schema.json`.
+  This is no wire change; §5 already guaranteed them.
+- REQ-004 (Codex's REQ-001): the `app` CI job (no contract change).
+- Files: `CONTRACT.md`, `REQUESTS.md`, `events.schema.json`, `openapi.yaml` (version), the app's
+  generated types.
+
 ## 1.2.1 — 2026-11-25
 
 - REQ-003 (docs): `core/evals/seed/*.yaml` (Claude Code's eval cases, §8 format) added to §12

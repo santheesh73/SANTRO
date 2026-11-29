@@ -364,6 +364,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/voice/devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Voice Devices */
+        get: operations["voice_devices_api_v1_voice_devices_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/briefs/{kind}/run": {
         parameters: {
             query?: never;
@@ -511,6 +528,15 @@ export interface components {
             decision: "approve" | "deny";
             /** Note */
             note?: string | null;
+        };
+        /** AudioDevice */
+        AudioDevice: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Default */
+            default: boolean;
         };
         /** BriefSettings */
         BriefSettings: {
@@ -1134,6 +1160,13 @@ export interface components {
             /** Timezone */
             timezone?: string | null;
         };
+        /** VoiceDevices */
+        VoiceDevices: {
+            /** Input */
+            input: components["schemas"]["AudioDevice"][];
+            /** Output */
+            output: components["schemas"]["AudioDevice"][];
+        };
         /** VoiceSettings */
         VoiceSettings: {
             /**
@@ -1162,6 +1195,10 @@ export interface components {
              * @default false
              */
             ptt_only: boolean;
+            /** Input Device */
+            input_device?: string | null;
+            /** Output Device */
+            output_device?: string | null;
         };
         /** VoiceSettingsPatch */
         VoiceSettingsPatch: {
@@ -1175,6 +1212,10 @@ export interface components {
             barge_in?: boolean | null;
             /** Ptt Only */
             ptt_only?: boolean | null;
+            /** Input Device */
+            input_device?: string | null;
+            /** Output Device */
+            output_device?: string | null;
         };
         /** VoiceStatus */
         VoiceStatus: {
@@ -2331,6 +2372,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VoiceStatus"];
+                };
+            };
+            /** @description Client error (contract §3 ApiError) */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Server error (contract §3 ApiError) */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    voice_devices_api_v1_voice_devices_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VoiceDevices"];
                 };
             };
             /** @description Client error (contract §3 ApiError) */

@@ -225,6 +225,8 @@ export type Wakeword = "hey_santro";
 export type Sensitivity = number;
 export type BargeIn = boolean;
 export type PttOnly = boolean;
+export type InputDevice = string | null;
+export type OutputDevice = string | null;
 export type Enabled2 = boolean;
 export type Start = string;
 export type End = string;
@@ -624,6 +626,8 @@ export interface VoiceSettings {
   sensitivity?: Sensitivity;
   barge_in?: BargeIn;
   ptt_only?: PttOnly;
+  input_device?: InputDevice;
+  output_device?: OutputDevice;
 }
 export interface QuietHoursSettings {
   enabled?: Enabled2;
