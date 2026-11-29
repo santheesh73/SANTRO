@@ -25,7 +25,7 @@ from typing import Any
 
 import yaml
 
-from santro.api.schemas import CONTRACT_VERSION, EVENT_ADAPTER, ClientPing
+from santro.api.schemas import CONTRACT_VERSION, EVENT_ADAPTER, Benchmark, ClientPing
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CONTRACTS = REPO_ROOT / "contracts"
@@ -55,6 +55,14 @@ def generate_openapi(app: Any | None = None) -> dict[str, Any]:
     spec: dict[str, Any] = (app or _load_core_app()).openapi()
     spec["info"]["description"] = "Santro contract v1 — see contracts/CONTRACT.md."
     spec["info"]["x-contract-version"] = CONTRACT_VERSION
+    # Files the contract defines but no endpoint returns (§9 benchmark.json), so clients get
+    # generated types for them too.
+    schemas: dict[str, Any] = spec.setdefault("components", {}).setdefault("schemas", {})
+    file_schema = Benchmark.model_json_schema(
+        mode="serialization", ref_template="#/components/schemas/{model}"
+    )
+    schemas.update(file_schema.pop("$defs", {}))
+    schemas["Benchmark"] = file_schema
     return spec
 
 

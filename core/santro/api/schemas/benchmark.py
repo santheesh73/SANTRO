@@ -1,4 +1,4 @@
-"""Contract §9: ``~/.santro/benchmark.json`` (written by Codex's ``scripts/benchmark.py``)."""
+"""Contract §9: ``~/.santro/benchmark.json`` (written by ``scripts/benchmark.py``)."""
 
 from __future__ import annotations
 

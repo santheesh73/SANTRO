@@ -1245,6 +1245,46 @@ export interface components {
             calendar?: components["schemas"]["CalendarWatcherSettingsPatch"] | null;
             jobs?: components["schemas"]["JobsWatcherSettingsPatch"] | null;
         };
+        /** GpuInfo */
+        GpuInfo: {
+            /** Name */
+            name: string;
+            /** Vram Gb */
+            vram_gb: number;
+            /** Vendor */
+            vendor: string;
+        };
+        /** Benchmark */
+        Benchmark: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Os */
+            os: string;
+            /** Os Version */
+            os_version: string;
+            /** Cpu */
+            cpu: string;
+            /** Cpu Cores */
+            cpu_cores: number;
+            /** Ram Gb */
+            ram_gb: number;
+            gpu: components["schemas"]["GpuInfo"] | null;
+            /** Ollama Installed */
+            ollama_installed: boolean;
+            /**
+             * Ollama Tokens Per S
+             * @default null
+             */
+            ollama_tokens_per_s: number | null;
+            /**
+             * Recommended Profile
+             * @enum {string}
+             */
+            recommended_profile: "turbo" | "balanced" | "lite";
+        };
     };
     responses: never;
     parameters: never;

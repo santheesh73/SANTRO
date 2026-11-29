@@ -4,6 +4,14 @@ All changes to the Santro contract (`CONTRACT.md`, `openapi.yaml`, `events.schem
 Versioning is semver: **patch** = docs only, **minor** = additive, **major** = breaking.
 Every entry names the accepted `REQ-…` (if any) and the files touched.
 
+## 1.3.0 — 2026-11-29
+
+- Additive (§9): `openapi.yaml` now carries the `benchmark.json` schema as
+  `components.schemas.Benchmark` (+ `GpuInfo`), so the app's types for it are generated instead
+  of hand-written. No endpoint or event changed. Files: `CONTRACT.md`, `santro.api.schemas`
+  (version), `scripts/check_contract.py`, `openapi.yaml`, `events.schema.json` (version), the
+  app's generated types.
+
 ## 1.2.3 — 2026-11-29
 
 - Docs (§11): the mock's approval scenario can also produce a `google.send_email` approval
