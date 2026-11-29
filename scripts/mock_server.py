@@ -1188,8 +1188,18 @@ class MockCore:
             raise MockApiError("not_found", f"Approval {approval_id} not found")
         if approval.status != "pending":
             raise MockApiError("conflict", f"Approval is already {approval.status}")
-        status: ApprovalStatus = "approved" if decision.decision == "approve" else "denied"
-        return self._resolve_approval(approval_id, status, "app")
+        approve = decision.decision == "approve"
+        app_only = approval.tier == "dangerous" or approval.untrusted_origin
+        channel = decision.channel or "app"
+        if approve and app_only and channel != "app":
+            what = (
+                "Actions based on external content"
+                if approval.untrusted_origin
+                else (f"{approval.tier} actions")
+            )
+            raise MockApiError("permission", f"{what} can only be approved in the Santro app")
+        status: ApprovalStatus = "approved" if approve else "denied"
+        return self._resolve_approval(approval_id, status, channel)
 
     # ------------------------------------------------------------------ kill
 

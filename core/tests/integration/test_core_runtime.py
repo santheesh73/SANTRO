@@ -216,7 +216,7 @@ def test_approval_channel_rules() -> None:
     assert can_approve("dangerous", "app")
     for channel in ("voice", "telegram", "cli", "system"):
         assert not can_approve("dangerous", channel)  # type: ignore[arg-type]
-    for channel in ("app", "voice", "telegram"):
+    for channel in ("app", "voice", "telegram", "cli"):
         assert can_approve("write", channel)  # type: ignore[arg-type]
     assert not can_approve("write", "system")
 
@@ -266,6 +266,23 @@ async def test_dangerous_cannot_be_approved_from_voice(core: Callable[..., Any])
                 approvals.decide(requested["approval"]["id"], approve=False, channel="voice")
             )
             assert denied.status == "denied" and denied.resolved_by == "voice"
+
+
+async def test_rest_decisions_carry_their_channel(core: Callable[..., Any]) -> None:
+    async with core(brain=ApprovalBrain("dangerous", "shell.run")) as api:
+        session = await api.new_session()
+        async with api.events() as stream:
+            await api.send(session["id"], "run it")
+            requested = (await stream.wait_type("approval.requested")).data.model_dump()
+            url = f"/approvals/{requested['approval']['id']}"
+            for channel in ("telegram", "cli"):
+                refused = await api.post(url, json={"decision": "approve", "channel": channel})
+                assert refused.status_code == 403
+                assert refused.json()["error"]["code"] == "permission"
+            bad = await api.post(url, json={"decision": "approve", "channel": "voice"})
+            assert bad.status_code == 422, "voice decides in-process, never over REST"
+            denied = await api.post(url, json={"decision": "deny", "channel": "cli"})
+            assert denied.json()["resolved_by"] == "cli"
 
 
 async def test_write_can_be_approved_from_telegram(core: Callable[..., Any]) -> None:

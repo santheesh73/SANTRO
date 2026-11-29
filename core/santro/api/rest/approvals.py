@@ -26,9 +26,12 @@ async def list_approvals(
 async def decide_approval(
     approval_id: str, body: ApprovalDecision, services: ServicesDep
 ) -> Approval:
-    # REST callers are the app (the Telegram bot and voice resolve approvals in-process).
+    # Voice resolves approvals in-process; REST callers (app, Telegram bot, CLI) name themselves.
     return await services.approvals.decide(
-        approval_id, approve=body.decision == "approve", channel="app", note=body.note
+        approval_id,
+        approve=body.decision == "approve",
+        channel=body.channel or "app",
+        note=body.note,
     )
 
 
