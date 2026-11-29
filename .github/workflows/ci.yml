@@ -35,10 +35,8 @@ jobs:
         run: uv run --extra voice --extra wakeword mypy --platform win32 santro/tools/servers
       - name: contract drift
         run: uv run --extra voice --extra wakeword python scripts/check_contract.py
-      - name: setup script and benchmark (dry run)
-        run: |
-          bash scripts/setup.sh --dry-run --no-models
-          uv run python scripts/benchmark.py --dry-run --no-models
+      - name: benchmark (dry run)
+        run: uv run python scripts/benchmark.py --dry-run --no-models
       - name: eval cases (seed; golden joins in C10 — scripted model; checks the cases and the non-model path)
         run: >-
           uv run --extra voice --extra wakeword python core/evals/run_evals.py --fake --quiet
@@ -72,6 +70,14 @@ jobs:
         run: uv run --extra voice --extra wakeword pytest --cov --cov-report=term-missing:skip-covered
       - name: end-to-end smoke (real core process, scripted model)
         run: uv run --extra voice --extra wakeword python scripts/e2e_smoke.py --fake
+      - name: setup script (dry run)
+        if: runner.os != 'Windows'
+        run: bash scripts/setup.sh --dry-run --no-models
+      - name: setup script (dry run, PowerShell 7 and Windows PowerShell 5.1)
+        if: runner.os == 'Windows'
+        run: |
+          pwsh -NoProfile -File scripts/setup.ps1 -DryRun -NoModels
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/setup.ps1 -DryRun -NoModels
 
   wakeword:
     name: wake-word training smoke (--smoke)

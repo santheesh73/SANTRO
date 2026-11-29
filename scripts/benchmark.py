@@ -4,6 +4,7 @@
     uv run python scripts/benchmark.py             # writes SANTRO_HOME/benchmark.json
     uv run python scripts/benchmark.py --dry-run   # print only
     uv run python scripts/benchmark.py --no-models # skip the Ollama speed test
+    uv run python scripts/benchmark.py --models    # print the Ollama models Santro will use
 
 Profile rule (§9): NVIDIA ≥ 8 GB VRAM → turbo; NVIDIA 4–7 GB or Apple Silicon ≥ 16 GB RAM →
 balanced; anything else → lite. The core reads ``benchmark.json`` at startup unless ``profile`` is
@@ -22,6 +23,7 @@ import shutil
 import subprocess
 import sys
 import time
+import tomllib
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -148,6 +150,39 @@ def ollama_probe(skip: bool) -> tuple[bool, float | None, str | None]:
     return True, round(speed, 2), model
 
 
+# Contract §10: the Ollama models of each profile ("rules" means no router model).
+PROFILE_MODELS: dict[str, dict[str, str]] = {
+    "turbo": {"main": "qwen3:14b", "router": "qwen3:1.7b", "embed": "bge-m3"},
+    "balanced": {"main": "qwen3:8b", "router": "qwen3:1.7b", "embed": "bge-m3"},
+    "lite": {"main": "qwen3:4b", "router": "rules", "embed": "nomic-embed-text"},
+}
+
+
+def santro_home() -> Path:
+    return Path(os.environ.get("SANTRO_HOME") or "~/.santro").expanduser()
+
+
+def models_to_pull(home: Path) -> tuple[str, list[str]]:
+    """(profile, Ollama models) the core will use: ``profile`` and ``[models]`` from santro.toml
+    win, then benchmark.json's recommendation, then lite (the core's own order)."""
+    config: dict[str, Any] = {}
+    with contextlib.suppress(OSError, tomllib.TOMLDecodeError):
+        config = tomllib.loads((home / "santro.toml").read_text(encoding="utf-8"))
+    profile = config.get("profile")
+    if profile not in PROFILE_MODELS:
+        profile = "lite"
+        with contextlib.suppress(OSError, ValueError):
+            recommended = json.loads((home / "benchmark.json").read_text(encoding="utf-8"))
+            if recommended.get("recommended_profile") in PROFILE_MODELS:
+                profile = recommended["recommended_profile"]
+    chosen = dict(PROFILE_MODELS[profile])
+    overrides = config.get("models")
+    if isinstance(overrides, dict):
+        chosen.update({k: str(v) for k, v in overrides.items() if k in chosen and v})
+    names = [chosen[role] for role in ("main", "router", "embed") if chosen[role] != "rules"]
+    return profile, list(dict.fromkeys(names))
+
+
 def recommend(gpu: dict[str, Any] | None, ram_gb: float) -> str:
     if gpu and gpu["vendor"] == "nvidia" and gpu["vram_gb"] >= 8:
         return "turbo"
@@ -183,14 +218,23 @@ def main(argv: list[str] | None = None) -> int:
         "--dry-run", action="store_true", help="print the result without writing benchmark.json"
     )
     parser.add_argument("--no-models", action="store_true", help="skip the Ollama speed test")
+    parser.add_argument(
+        "--models",
+        action="store_true",
+        help="print the Ollama models for the configured or recommended profile, one per line",
+    )
     args = parser.parse_args(argv)
+    if args.models:
+        _profile, names = models_to_pull(santro_home())
+        print("\n".join(names))
+        return 0
     result, model = collect(args.no_models)
     print(json.dumps(result, indent=2))
     if model:
         print(f"Timed with {model}: {result['ollama_tokens_per_s']} tokens/s")
     print(f"Recommended Santro profile: {result['recommended_profile']}")
     if not args.dry_run:
-        home = Path(os.environ.get("SANTRO_HOME") or "~/.santro").expanduser()
+        home = santro_home()
         home.mkdir(parents=True, exist_ok=True)
         target = home / "benchmark.json"
         target.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
