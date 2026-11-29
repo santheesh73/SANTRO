@@ -136,3 +136,29 @@ jobs:
       - name: e2e against the mock server
         run: pnpm e2e
       - run: pnpm build
+
+  desktop-shell:
+    name: desktop shell (Rust · fmt · clippy · tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: app/src-tauri
+    steps:
+      - uses: actions/checkout@v7
+      - name: Tauri's Linux build dependencies
+        working-directory: .
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri
+      - name: the web bundle the shell embeds (an empty stand-in is enough to compile)
+        run: mkdir -p ../dist && touch ../dist/index.html
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test

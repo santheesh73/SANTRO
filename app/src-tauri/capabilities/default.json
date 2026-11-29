@@ -1,6 +1,21 @@
 {
   "identifier": "main",
-  "description": "Access to the main Santro desktop window",
-  "windows": ["main"],
-  "permissions": ["core:default"]
+  "description": "The Santro windows: core APIs, tray events, hotkeys, notifications, settings store, autostart",
+  "windows": [
+    "main",
+    "mini"
+  ],
+  "permissions": [
+    "core:default",
+    "core:window:allow-start-dragging",
+    "global-shortcut:allow-register",
+    "global-shortcut:allow-unregister",
+    "global-shortcut:allow-unregister-all",
+    "global-shortcut:allow-is-registered",
+    "notification:default",
+    "store:default",
+    "autostart:allow-enable",
+    "autostart:allow-disable",
+    "autostart:allow-is-enabled"
+  ]
 }

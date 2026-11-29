@@ -1,51 +1,73 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import type { components } from "../../api/schema";
-import { mapNotification } from "./notificationMapper";
+import { desktop, showMainWindow, showNative } from "../../desktop/bridge";
+import { usePrefs } from "../../desktop/prefs";
+import { deliveryFor, mapNotification, noticeRoute } from "./notificationMapper";
+
 type Notice = components["schemas"]["Notification"];
+
+// The desktop notification plugin doesn't report clicks, but clicking one brings Santro to the
+// front: if that happens soon after, open that notification.
+const FOCUS_WINDOW_MS = 60_000;
 
 export function NotificationToast() {
   const [notice, setNotice] = useState<Notice | null>(null);
   const navigate = useNavigate();
+  const lastNative = useRef<{ id: string; at: number } | null>(null);
+
   useEffect(() => {
     function show(event: Event) {
       const item = (event as CustomEvent<Notice>).detail;
       if (!item) return;
-      setNotice(item);
-      window.setTimeout(
-        () => setNotice((current) => (current?.id === item.id ? null : current)),
-        7000,
-      );
-      if (
-        localStorage.getItem("santro.desktop-notifications") === "enabled" &&
-        "Notification" in window &&
-        Notification.permission === "granted"
-      ) {
-        const mapped = mapNotification(item);
-        const { route, ...options } = mapped;
-        const nativeNotice = new Notification(mapped.title, options);
-        nativeNotice.onclick = () => {
-          window.focus();
+      const delivery = deliveryFor(item, {
+        focused: document.hasFocus(),
+        nativeEnabled: usePrefs.getState().nativeAlerts,
+      });
+      if (delivery.toast) {
+        setNotice(item);
+        window.setTimeout(
+          () => setNotice((current) => (current?.id === item.id ? null : current)),
+          item.priority === "high" ? 12_000 : 7000,
+        );
+      }
+      if (delivery.native) {
+        const { route, ...options } = mapNotification(item);
+        lastNative.current = { id: item.id, at: Date.now() };
+        void showNative(options, () => {
+          void showMainWindow();
           navigate(route);
-          nativeNotice.close();
-        };
+        });
       }
     }
+    function focused() {
+      const last = lastNative.current;
+      if (desktop() && last && Date.now() - last.at < FOCUS_WINDOW_MS) {
+        navigate(noticeRoute({ id: last.id }));
+      }
+      lastNative.current = null;
+    }
     window.addEventListener("santro:notification", show);
-    return () => window.removeEventListener("santro:notification", show);
+    window.addEventListener("focus", focused);
+    return () => {
+      window.removeEventListener("santro:notification", show);
+      window.removeEventListener("focus", focused);
+    };
   }, [navigate]);
+
   if (!notice) return null;
   return (
     <button
       className="notification-toast"
+      data-priority={notice.priority}
       onClick={() => {
-        navigate("/notifications");
+        navigate(noticeRoute(notice));
         setNotice(null);
       }}
     >
       <b>{notice.title}</b>
       <span>{notice.body}</span>
-      <small>{notice.priority} priority · Open notifications</small>
+      <small>{notice.priority} priority · Open</small>
     </button>
   );
 }

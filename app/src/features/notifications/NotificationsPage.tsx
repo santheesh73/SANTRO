@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "react-router";
+import { requestNativeAlerts } from "../../desktop/bridge";
+import { usePrefs } from "../../desktop/prefs";
 import { useCoreClient } from "../../api/useCoreClient";
 import { useConnection } from "../../stores/connection";
 import type { components } from "../../api/schema";
@@ -11,9 +14,9 @@ export function NotificationsPage() {
   const [unread, setUnread] = useState(false);
   const [cursor, setCursor] = useState<string | null>(null);
   const [problem, setProblem] = useState("");
-  const [desktopAlerts, setDesktopAlerts] = useState(
-    () => localStorage.getItem("santro.desktop-notifications") === "enabled",
-  );
+  const desktopAlerts = usePrefs((state) => state.nativeAlerts);
+  const [params] = useSearchParams();
+  const focusId = params.get("focus");
   const load = useCallback(
     async (append = false, next = "") => {
       if (!online) return;
@@ -49,15 +52,25 @@ export function NotificationsPage() {
     else if (data)
       setItems((current) => current.map((entry) => (entry.id === data.id ? data : entry)));
   }
-  async function enableDesktopAlerts() {
-    if (!("Notification" in window))
-      return setProblem("Desktop notifications are not supported in this webview.");
-    const permission = await Notification.requestPermission();
-    if (permission === "granted") {
-      setDesktopAlerts(true);
-      localStorage.setItem("santro.desktop-notifications", "enabled");
-    } else setProblem("Desktop notification permission was not granted.");
+  async function toggleDesktopAlerts() {
+    if (desktopAlerts) return usePrefs.getState().setNativeAlerts(false);
+    if (await requestNativeAlerts()) {
+      setProblem("");
+      await usePrefs.getState().setNativeAlerts(true);
+    } else
+      setProblem(
+        "Desktop notifications aren't allowed. Check your system's notification settings.",
+      );
   }
+  // Opened from a notification: show that item, and count it as read.
+  useEffect(() => {
+    if (!focusId) return;
+    const item = items.find((entry) => entry.id === focusId);
+    if (!item) return;
+    document.getElementById(`notice-${focusId}`)?.scrollIntoView({ block: "center" });
+    void markRead(item);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per focused item
+  }, [focusId, items.length]);
   return (
     <section className="data-page">
       <header className="page-heading">
@@ -77,10 +90,10 @@ export function NotificationsPage() {
         </label>
         <button
           className="secondary-button"
-          onClick={() => void enableDesktopAlerts()}
-          disabled={desktopAlerts}
+          aria-pressed={desktopAlerts}
+          onClick={() => void toggleDesktopAlerts()}
         >
-          {desktopAlerts ? "Desktop alerts enabled" : "Enable desktop alerts"}
+          {desktopAlerts ? "Desktop alerts on" : "Enable desktop alerts"}
         </button>
       </div>
       {problem && (
@@ -93,7 +106,9 @@ export function NotificationsPage() {
           <button
             className="notice-card"
             key={item.id}
+            id={`notice-${item.id}`}
             data-read={item.read}
+            data-focused={item.id === focusId || undefined}
             onClick={() => void markRead(item)}
           >
             <span className="route-badge">{item.priority}</span>

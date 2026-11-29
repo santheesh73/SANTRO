@@ -6,6 +6,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { HashRouter } from "react-router";
 import App from "./App";
+import { MiniApp } from "./desktop/MiniApp";
 import "./styles.css";
 
 const root = document.getElementById("root");
@@ -14,9 +15,13 @@ if (!root) throw new Error("Missing Santro app root.");
 createRoot(root).render(
   <StrictMode>
     <QueryClientProvider client={new QueryClient()}>
-      <HashRouter>
-        <App />
-      </HashRouter>
+      {window.location.hash.startsWith("#/mini") ? (
+        <MiniApp />
+      ) : (
+        <HashRouter>
+          <App />
+        </HashRouter>
+      )}
     </QueryClientProvider>
   </StrictMode>,
 );
