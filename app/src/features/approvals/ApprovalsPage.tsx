@@ -1,100 +1,77 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { createCoreClient } from "../../api/client";
+import { CheckCircle2, CircleSlash, Clock, XCircle } from "lucide-react";
+import { useEffect, useState } from "react";
+import { useCoreClient } from "../../api/useCoreClient";
+import type { Approval } from "../../stores/approvals";
+import { useApprovals } from "../../stores/approvals";
 import { useConnection } from "../../stores/connection";
-import type { components } from "../../api/schema";
-type Approval = components["schemas"]["Approval"];
+import { ApprovalCard } from "./ApprovalCard";
 
-function Preview({ approval }: { approval: Approval }) {
-  const args = approval.args as Record<string, unknown>;
-  if (approval.tool.includes("email"))
-    return (
-      <div className="approval-preview">
-        <b>To:</b> {String(args.to ?? "")}
-        <br />
-        <b>Subject:</b> {String(args.subject ?? "")}
-        <pre>{String(args.body ?? approval.preview ?? "")}</pre>
-      </div>
-    );
-  if (approval.tool.includes("shell"))
-    return (
-      <pre className="approval-preview">
-        {String(args.command ?? approval.preview ?? JSON.stringify(args, null, 2))}
-      </pre>
-    );
-  return (
-    <pre className="approval-preview">{approval.preview ?? JSON.stringify(args, null, 2)}</pre>
-  );
-}
+const OUTCOME = {
+  approved: { icon: CheckCircle2, label: "Approved" },
+  denied: { icon: XCircle, label: "Denied" },
+  expired: { icon: Clock, label: "Expired" },
+  pending: { icon: CircleSlash, label: "Pending" },
+} as const;
 
-export function ApprovalsPage({ token }: { token: string | null }) {
+export function ApprovalsPage() {
   const online = useConnection((state) => state.phase === "online");
-  const client = useMemo(() => createCoreClient(() => token), [token]);
-  const [items, setItems] = useState<Approval[]>([]);
-  const [problem, setProblem] = useState("");
-  const load = useCallback(async () => {
+  const client = useCoreClient();
+  const pending = useApprovals((state) => state.pending);
+  const resolvedLive = useApprovals((state) => state.resolved);
+  const [history, setHistory] = useState<Approval[]>([]);
+
+  useEffect(() => {
     if (!online) return;
-    const { data, error } = await client.GET("/api/v1/approvals", {
-      params: { query: { status: "pending", limit: 50 } },
-    });
-    if (error) setProblem(error.error.message);
-    else if (data) setItems(data.items);
-  }, [client, online]);
-  useEffect(() => {
-    void load();
-  }, [load]);
-  useEffect(() => {
-    const h = (event: Event) => {
-      const approval = (event as CustomEvent<Approval>).detail;
-      if (approval)
-        setItems((current) => [approval, ...current.filter((x) => x.id !== approval.id)]);
-    };
-    window.addEventListener("santro:approval.requested", h);
-    return () => window.removeEventListener("santro:approval.requested", h);
-  }, []);
-  async function decide(item: Approval, decision: "approve" | "deny") {
-    const { data, error } = await client.POST("/api/v1/approvals/{approval_id}", {
-      params: { path: { approval_id: item.id } },
-      body: { decision },
-    });
-    if (error) setProblem(error.error.message);
-    else if (data) setItems((current) => current.filter((x) => x.id !== data.id));
-  }
+    void client
+      .GET("/api/v1/approvals", { params: { query: { limit: 30 } } })
+      .then(({ data }) => data && setHistory(data.items.filter((a) => a.status !== "pending")));
+  }, [client, online, resolvedLive]);
+
+  const recent = [
+    ...resolvedLive,
+    ...history.filter((h) => !resolvedLive.some((r) => r.id === h.id)),
+  ]
+    .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
+    .slice(0, 20);
+
   return (
     <section className="data-page">
       <header className="page-heading">
         <div>
           <h1>Approvals</h1>
-          <p>Review actions that need your approval.</p>
+          <p>Actions waiting for your go-ahead. Nothing here runs until you approve it.</p>
         </div>
       </header>
-      {problem && (
-        <p role="alert" className="chat-error">
-          {problem}
-        </p>
+      <section aria-labelledby="pending-title" className="approval-list">
+        <h2 id="pending-title" className="section-title">
+          Waiting {pending.length > 0 && <span className="nav-count">{pending.length}</span>}
+        </h2>
+        {pending.map((approval) => (
+          <ApprovalCard key={approval.id} approval={approval} headingLevel={3} />
+        ))}
+        {!pending.length && online && <p className="session-empty">Nothing waiting for you.</p>}
+      </section>
+      {recent.length > 0 && (
+        <section aria-labelledby="recent-title">
+          <h2 id="recent-title" className="section-title">
+            Recent decisions
+          </h2>
+          <ul className="decision-list">
+            {recent.map((approval) => {
+              const { icon: Icon, label } = OUTCOME[approval.status];
+              return (
+                <li key={approval.id} data-status={approval.status}>
+                  <Icon size={16} aria-hidden />
+                  <code>{approval.tool}</code>
+                  <span>{label}</span>
+                  {approval.resolved_by && <small>via {approval.resolved_by}</small>}
+                  <small>{new Date(approval.created_at).toLocaleTimeString()}</small>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
       )}
-      {items.map((item) => (
-        <article className="approval-card" key={item.id}>
-          <div className="approval-heading">
-            <b>{item.tool}</b>
-            <span className="route-badge">
-              {item.tier}
-              {item.tier === "dangerous" ? " · app-only" : ""}
-            </span>
-            <small>Expires {new Date(item.expires_at).toLocaleTimeString()}</small>
-          </div>
-          <p>{item.reason}</p>
-          <Preview approval={item} />
-          <div className="fact-actions">
-            <button className="secondary-button" onClick={() => void decide(item, "deny")}>
-              Deny
-            </button>
-            <button className="primary-button" onClick={() => void decide(item, "approve")}>
-              Approve
-            </button>
-          </div>
-        </article>
-      ))}
-      {!items.length && online && <p className="session-empty">No pending approvals.</p>}
     </section>
   );
 }

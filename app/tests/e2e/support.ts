@@ -15,7 +15,7 @@ export const mockToken = "dev-token";
 export const auth = { Authorization: `Bearer ${mockToken}` };
 let server: ChildProcess | undefined;
 
-export async function startMock() {
+export async function startMock(extraArgs: string[] = []) {
   const alreadyBound = await fetch(healthUrl).then(
     () => true,
     () => false,
@@ -31,7 +31,15 @@ export async function startMock() {
         import.meta.url,
       ),
     );
-  const args = ["scripts/mock_server.py", "--port", "17777", "--speed", "0.75", "--no-token-file"];
+  const args = [
+    "scripts/mock_server.py",
+    "--port",
+    "17777",
+    "--speed",
+    "0.75",
+    "--no-token-file",
+    ...extraArgs,
+  ];
   const child = spawn(python, args, {
     cwd: root,
     windowsHide: true,
@@ -89,4 +97,10 @@ export async function getJson<T>(request: APIRequestContext, path: string): Prom
   const response = await request.get(`${api}${path}`, { headers: auth });
   expect(response.ok(), `${path}: ${response.status()}`).toBe(true);
   return (await response.json()) as T;
+}
+
+/** Send a chat message from the Chat page. */
+export async function sendChat(page: Page, text: string) {
+  await page.getByLabel("Message Santro").fill(text);
+  await page.getByRole("button", { name: "Send" }).click();
 }

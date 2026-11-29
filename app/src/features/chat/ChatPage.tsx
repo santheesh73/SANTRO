@@ -1,10 +1,10 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Bot, LoaderCircle, MessageSquarePlus, Pencil, Send, Trash2, User } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent } from "react";
 import { useLocation } from "react-router";
 import { Fragment } from "react";
-import { createCoreClient } from "../../api/client";
+import { useCoreClient } from "../../api/useCoreClient";
 import { useConnection } from "../../stores/connection";
 import { useRuns } from "../../stores/runs";
 
@@ -62,7 +62,7 @@ function MarkdownText({ text }: { text: string }) {
   );
 }
 
-export function ChatPage({ token }: { token: string | null }) {
+export function ChatPage() {
   const queryClient = useQueryClient();
   const location = useLocation();
   const online = useConnection((state) => state.phase === "online");
@@ -81,7 +81,7 @@ export function ChatPage({ token }: { token: string | null }) {
   const [sessionCursor, setSessionCursor] = useState<string | null>(null);
   const [messageCursor, setMessageCursor] = useState<string | null>(null);
   const scroll = useRef<HTMLDivElement>(null);
-  const client = useMemo(() => createCoreClient(() => token), [token]);
+  const client = useCoreClient();
   const activeSession = sessions.find((session) => session.id === selectedId);
   const sessionRuns = Object.values(runs).filter((run) => run.sessionId === selectedId);
   const currentRun =
@@ -109,6 +109,12 @@ export function ChatPage({ token }: { token: string | null }) {
     },
     [client],
   );
+
+  // "Open conversation" from Activity (or elsewhere) arrives as navigation state.
+  useEffect(() => {
+    const state = location.state as { sessionId?: string } | null;
+    if (online && state?.sessionId) void select(state.sessionId);
+  }, [location.state, online, select]);
 
   useEffect(() => {
     let cancelled = false;

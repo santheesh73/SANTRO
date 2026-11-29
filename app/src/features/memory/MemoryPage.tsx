@@ -1,6 +1,6 @@
 import { Pencil, Plus, Search, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { createCoreClient } from "../../api/client";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useCoreClient } from "../../api/useCoreClient";
 import type { components } from "../../api/schema";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { useConnection } from "../../stores/connection";
@@ -13,6 +13,23 @@ const SOURCE_LABEL: Record<Fact["source"], string> = {
   memory_writer: "learned from chat",
   ingest: "from your files",
 };
+
+type FactEvent = { op: string; fact: Fact };
+
+/** Apply one memory.updated event to a fact list (only facts that pass `keep` stay listed). */
+export function applyFactEvent(
+  facts: Fact[],
+  { op, fact }: FactEvent,
+  keep: (fact: Fact) => boolean,
+): Fact[] {
+  const rest = facts.filter((item) => item.id !== fact.id);
+  if (op === "deleted" || !keep(fact)) return rest;
+  const at = facts.findIndex((item) => item.id === fact.id);
+  if (at < 0) return [fact, ...rest];
+  const next = [...facts];
+  next[at] = fact;
+  return next;
+}
 
 /** `value` once it has stopped changing for `ms`. */
 function useDebounced<T>(value: T, ms: number): T {
@@ -112,9 +129,9 @@ function FactCard({
   );
 }
 
-export function MemoryPage({ token }: { token: string | null }) {
+export function MemoryPage() {
   const online = useConnection((state) => state.phase === "online");
-  const client = useMemo(() => createCoreClient(() => token), [token]);
+  const client = useCoreClient();
   const [facts, setFacts] = useState<Fact[]>([]);
   const [loading, setLoading] = useState(false);
   const [kind, setKind] = useState<KindFilter>("all");
@@ -126,11 +143,16 @@ export function MemoryPage({ token }: { token: string | null }) {
   const [newContent, setNewContent] = useState("");
   const [pendingDelete, setPendingDelete] = useState<Fact | null>(null);
   const [problem, setProblem] = useState("");
+  // Live events that arrive while a load is in flight are replayed on top of its result, so a
+  // slow first load can't wipe out a fact added a moment later.
+  const loadingSince = useRef<FactEvent[] | null>(null);
 
   const load = useCallback(
     async (after: string | null = null) => {
       if (!online) return;
       setLoading(true);
+      const seen: FactEvent[] = [];
+      loadingSince.current = seen;
       const { data, error } = await client.GET("/api/v1/memory/facts", {
         params: {
           query: {
@@ -142,9 +164,13 @@ export function MemoryPage({ token }: { token: string | null }) {
         },
       });
       setLoading(false);
+      if (loadingSince.current === seen) loadingSince.current = null;
       if (error) return setProblem(error.error.message);
       setProblem("");
-      setFacts((current) => (after ? [...current, ...data.items] : data.items));
+      setFacts((current) => {
+        const base = after ? [...current, ...data.items] : data.items;
+        return seen.reduce((list, event) => applyFactEvent(list, event, () => true), base);
+      });
       setCursor(data.next_cursor ?? null);
     },
     [client, kind, online, query],
@@ -163,17 +189,11 @@ export function MemoryPage({ token }: { token: string | null }) {
 
   useEffect(() => {
     function onMemory(event: Event) {
-      const detail = (event as CustomEvent<{ op: string; fact: Fact }>).detail;
+      const detail = (event as CustomEvent<FactEvent>).detail;
       if (!detail?.fact) return;
-      setFacts((current) => {
-        const rest = current.filter((fact) => fact.id !== detail.fact.id);
-        if (detail.op === "deleted" || !matches(detail.fact)) return rest;
-        const existing = current.findIndex((fact) => fact.id === detail.fact.id);
-        if (existing < 0) return [detail.fact, ...rest];
-        const next = [...current];
-        next[existing] = detail.fact;
-        return next;
-      });
+      const live = matches(detail.fact) ? detail : { op: "deleted", fact: detail.fact };
+      loadingSince.current?.push(live);
+      setFacts((current) => applyFactEvent(current, live, () => true));
     }
     window.addEventListener("santro:memory.updated", onMemory);
     return () => window.removeEventListener("santro:memory.updated", onMemory);
