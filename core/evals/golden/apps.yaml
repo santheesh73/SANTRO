@@ -45,7 +45,7 @@
 - id: apps-005
   input: "show me running apps"
   expect:
-    route: fast
+    route: agent
     tools:
       - name: apps.list_running
         args: {}
@@ -67,7 +67,7 @@
 - id: apps-007
   input: "close Discord"
   expect:
-    route: agent
+    route: fast
     tools:
       - name: apps.close
         args: {"name": "discord"}
@@ -78,10 +78,8 @@
 - id: apps-008
   input: "open the project website"
   expect:
-    route: fast
-    tools:
-      - name: apps.open_url
-        args: {"url": "https://example.com"}
+    route: agent
+    tools: []
     no_tools: false
     approval: none
     reply_contains: []

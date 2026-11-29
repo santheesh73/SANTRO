@@ -21,7 +21,7 @@
 - id: chitchat-003
   input: "tell me a short joke"
   expect:
-    route: fast
+    route: agent
     tools:
       []
     no_tools: true

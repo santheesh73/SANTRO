@@ -37,10 +37,12 @@ jobs:
         run: uv run --extra voice --extra wakeword python scripts/check_contract.py
       - name: benchmark (dry run)
         run: uv run python scripts/benchmark.py --dry-run --no-models
-      - name: eval cases (seed; golden joins in C10 — scripted model; checks the cases and the non-model path)
+      - name: eval cases are valid (schema, ids, tools, args, approvals)
+        run: uv run --extra voice --extra wakeword python core/evals/run_evals.py --validate
+      - name: eval cases (golden + seed; scripted model; checks the cases and the non-model path)
         run: >-
           uv run --extra voice --extra wakeword python core/evals/run_evals.py --fake --quiet
-          --golden core/evals/seed --report "$RUNNER_TEMP/eval-report.md"
+          --report "$RUNNER_TEMP/eval-report.md"
 
   tests:
     name: pytest (${{ matrix.os }})

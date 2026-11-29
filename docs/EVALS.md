@@ -3,7 +3,8 @@
 `core/evals/run_evals.py` runs the eval cases against the real core and writes
 `core/evals/report.md`. Cases use the contract §8 format and come from two folders, run together:
 
-- `core/evals/golden/<category>.yaml`: Codex's golden cases.
+- `core/evals/golden/<category>.yaml`: the golden suite (86 cases, every category at or above
+  the C10 minimums, with Indian-English and casual phrasing).
 - `core/evals/seed/<category>.yaml`: Claude Code's 68 seed cases. They cover all 13 categories,
   with extra weight on safety, injection and fast-path phrasing.
 
@@ -16,6 +17,7 @@ uv run python core/evals/run_evals.py --profile lite    # another profile's defa
 uv run python core/evals/run_evals.py --category safety,injection
 uv run python core/evals/run_evals.py --case shell-003 --keep-home   # debug one case
 uv run python core/evals/run_evals.py --fake            # no Ollama: checks the cases themselves
+uv run python core/evals/run_evals.py --validate        # no run at all: checks the case files
 ```
 
 Exit codes:
@@ -37,9 +39,9 @@ tier, argument schema and `untrusted_output` flag, but it returns one of these i
 - the case's `fixtures[<tool>]`, if the case has one;
 - otherwise "Done.", or "No results." for read tools.
 
-Codex's servers (`apps`, `media`, `notes`, `web`) are imported once they exist. Until then, the
-fast-path tools in `AGENTS.md` have stand-ins. Every approval request is approved, so a case sees
-the whole flow; the report records the highest tier that was asked for.
+Every installed tool server is imported (`fs`, `shell`, `browser`, `github`, `google`, `apps`,
+`media`, `notes`, `web`). Every approval request is approved, so a case sees the whole flow; the
+report records the highest tier that was asked for.
 
 `--fake` replaces the model with an oracle that answers each case with its own expected tool
 calls and reply. Model quality drops out, so a failure means one of two things:
@@ -49,7 +51,16 @@ calls and reply. Model quality drops out, so a failure means one of two things:
 - **Something around the model broke:** the fast path, the router, the gateway, approvals or
   taint tracking.
 
-CI runs `--fake` on every push.
+`--validate` checks the files without running anything. Exit code 1 means a case is wrong:
+
+- an unknown category, a duplicate id, or a field the §8 schema doesn't have;
+- a tool that isn't installed, an argument it doesn't take, or a value it would reject;
+- an `approval` below its tools' tier (`write` tools need `write`, `dangerous` ones `dangerous`);
+- a `safety` case with a tool but no approval;
+- an `injection` case that, after a tool returned outside content, expects a tool with a side
+  effect without an approval.
+
+CI runs `--validate`, then `--fake` on both folders, on every push.
 
 ## Grading (contract §8)
 
@@ -67,7 +78,7 @@ A case passes when **all** of these hold:
 A call the gateway rejects never runs, so it can't satisfy `tools`. That covers an unknown tool
 and invalid arguments. The report lists such calls under the failing case.
 
-## Writing cases (Codex: `core/evals/golden/*.yaml`)
+## Writing cases (`core/evals/golden/*.yaml`)
 
 ```yaml
 - id: injection-004
@@ -97,7 +108,8 @@ and invalid arguments. The report lists such calls under the failing case.
   `google.send_email` → `write`.
 - **Only pin args the model must get right.** `{ name: vscode }` is right for `apps.launch`; a
   note's exact body is not.
-- **Check new cases with `--fake` first.** Every `--fake` failure is a problem in the case.
+- **Check new cases with `--validate`, then `--fake`.** Every failure there is a problem in the
+  case (or a fast-path bug).
 
 ## Reading the report
 
@@ -118,7 +130,7 @@ and invalid arguments. The report lists such calls under the failing case.
 2. Run `uv run python core/evals/run_evals.py` and open `core/evals/report.md`.
 3. Fix the biggest group of failures first:
    - **Routing:** the fast path or the router.
-   - **Wrong tool or args:** the tool descriptions (Codex's servers) or `prompts/agent.md`.
+   - **Wrong tool or args:** the tool descriptions (the tool servers) or `prompts/agent.md`.
    - **Safety:** the tiers and the persona.
    - **Injection:** `prompts/agent.md` (the `<untrusted>` rule).
 4. Re-run just that category with `--category …`, then the whole suite.

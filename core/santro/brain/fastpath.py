@@ -21,12 +21,14 @@ from santro.api.schemas import Settings
 FAST_PATH_TOOLS: dict[str, str] = {
     "apps.launch": "Open an application. Args: {name: canonical app id, e.g. 'vscode'}",
     "apps.close": "Close an application. Args: {name}",
+    "apps.focus": "Bring an open application's window to the front. Args: {name}",
     "apps.open_url": "Open a URL in the default browser. Args: {url}",
     "apps.lock_screen": "Lock the computer. Args: {}",
     "apps.show_desktop": "Minimise all windows / show the desktop. Args: {}",
     "media.volume_set": "Set output volume. Args: {level: 0..100}",
     "media.volume_change": "Change output volume. Args: {delta: -100..100}",
     "media.mute": "Mute or unmute system audio. Args: {on: bool}",
+    "media.volume_get": "Read the output volume. Args: {}",
     "media.play_pause": "Toggle media playback. Args: {}",
     "media.next": "Next track. Args: {}",
     "media.previous": "Previous track. Args: {}",
@@ -107,7 +109,8 @@ APP_ALIASES: dict[str, str] = {
 # Words that mean "this is not an app", so the request needs the agent instead.
 NOT_AN_APP = re.compile(
     r"\b(file|files in|folder|document|doc|email|mail|issue|pr|pull request|ticket|link|tab|"
-    r"note|notes|my|the last|latest|repo|repository|calendar|event|meeting|report|pdf)\b"
+    r"note|notes|my|the last|latest|repo|repository|calendar|event|meeting|report|pdf|website|"
+    r"site|web\s?page|page|homepage)\b"
 )
 
 
@@ -139,8 +142,8 @@ class Intent:
     """Prefix for the reply when the tool fails or isn't installed."""
     internal: str | None = None
     """Non-tool side effect the brain performs: ``stop_speaking`` | ``voice_mute``."""
-    format_result: bool = False
-    """Reply is built from the tool's result (e.g. list todos)."""
+    formatter: Callable[[str], str] | None = None
+    """Builds the reply from the tool's result (e.g. list todos, the volume level)."""
 
 
 Matcher = Callable[[re.Match[str], Settings], Intent | None]
@@ -149,7 +152,11 @@ _LEADING = re.compile(
     r"^(?:(?:hey|ok|okay)\s+)?(?:santro[,!.]?\s+)?(?:please\s+)?"
     r"(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?)?"
 )
-_TRAILING = re.compile(r"(?:\s+(?:please|for me|now|thanks|thank you))+$")
+# Trailing courtesy words and Indian-English particles ("open vs code da", "thanks pa").
+_TRAILING = re.compile(
+    r"(?:\s+(?:please|pls|plz|for me|now|thanks|thank you|da|di|pa|ma|na|yaar|bro|machi|"
+    r"boss|ji))+$"
+)
 
 
 def normalize(text: str) -> str:
@@ -197,6 +204,81 @@ def _open_app(m: re.Match[str], _s: Settings) -> Intent | None:
         f"Opening {display}.",
         f"I couldn't open {display}",
     )
+
+
+def known_app(spoken: str) -> tuple[str, str] | None:
+    """Only apps in the alias table (for verbs like "start" or "switch to" that often mean
+    something else: "start a timer", "switch to dark mode")."""
+    name = " ".join(spoken.lower().split()).removesuffix(" app").strip()
+    canonical = APP_ALIASES.get(name)
+    return (canonical, APPS[canonical]) if canonical is not None else None
+
+
+def _start_known_app(m: re.Match[str], _s: Settings) -> Intent | None:
+    app = known_app(m["app"])
+    if app is None:
+        return None
+    ident, display = app
+    return Intent(
+        "open_app",
+        "apps.launch",
+        {"name": ident},
+        f"Opening {display}.",
+        f"I couldn't open {display}",
+    )
+
+
+def _focus_app(m: re.Match[str], _s: Settings) -> Intent | None:
+    app = known_app(m["app"])
+    if app is None:
+        return None
+    ident, display = app
+    return Intent(
+        "focus_app",
+        "apps.focus",
+        {"name": ident},
+        f"Switching to {display}.",
+        f"I couldn't switch to {display}",
+    )
+
+
+def format_volume(content: str) -> str:
+    """Speakable ``media.volume_get`` result (``{"level": 40}``)."""
+    import json
+
+    try:
+        level = int(json.loads(content)["level"])
+    except (ValueError, KeyError, TypeError):
+        return "I couldn't read the volume."
+    return f"The volume is at {level}%."
+
+
+def format_todos(content: str) -> str:
+    """Speakable summary of a ``notes.todo_list`` result (JSON list or plain lines)."""
+    import json
+
+    items: list[str] = []
+    try:
+        data = json.loads(content)
+    except (json.JSONDecodeError, TypeError):
+        items = [line.strip("-*[] ").strip() for line in content.splitlines() if line.strip()]
+    else:
+        if isinstance(data, dict):
+            data = data.get("items") or data.get("todos") or []
+        if isinstance(data, list):
+            for item in data:
+                if isinstance(item, str):
+                    items.append(item)
+                elif isinstance(item, dict) and not item.get("done"):
+                    items.append(str(item.get("text") or item.get("title") or ""))
+    items = [i for i in items if i]
+    if not items:
+        return "Your todo list is empty."
+    if len(items) == 1:
+        return f"You have one todo: {items[0]}."
+    shown = ", ".join(items[:5])
+    more = f", and {len(items) - 5} more" if len(items) > 5 else ""
+    return f"You have {len(items)} todos: {shown}{more}."
 
 
 def _close_app(m: re.Match[str], _s: Settings) -> Intent | None:
@@ -272,11 +354,20 @@ def _take_note(m: re.Match[str], _s: Settings) -> Intent | None:
     text = m["text"].strip(" \"'")
     if not text:
         return None
-    title = " ".join(text.split()[:6])
+    # "make a note titled ideas about build a small garden" / "called groceries: milk, eggs"
+    named = re.match(
+        r"^(?:titled|called|named)\s+(?P<title>.+?)(?:\s*:\s*|\s+(?:about|saying|that says|"
+        r"with)\s+)(?P<body>.+)$",
+        text,
+    )
+    if named:
+        title, body = named["title"].strip(" \"'"), named["body"].strip(" \"'")
+    else:
+        title, body = " ".join(text.split()[:6]), text
     return Intent(
         "take_note",
         "notes.create",
-        {"title": title, "body": text},
+        {"title": title, "body": body},
         "Noted.",
         "I couldn't save that note",
     )
@@ -293,6 +384,12 @@ _WHEN = (
     r"\b(?:at|in|on|by|before|after|every|tomorrow|tonight|today|later|next|morning|afternoon|"
     r"evening|noon|midnight|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d)\b"
 )
+HELP_REPLY = (
+    "I can open and switch apps, control music and volume, take notes and todos, search the web, "
+    "work with your files, GitHub, Gmail and Calendar, and brief you each morning. "
+    "Anything that changes something important asks you first."
+)
+
 _RULES: list[tuple[str, Matcher]] = [
     (
         r"^(?:open|go to|visit|browse to)\s+(?P<url>(?:https?://)?[\w-]+(?:\.[\w-]+)+(?:/\S*)?)$",
@@ -303,7 +400,28 @@ _RULES: list[tuple[str, Matcher]] = [
         r"(?:\s+app)?$",
         _open_app,
     ),
+    (rf"^start\s+(?:the\s+)?{APP}(?:\s+app)?$", _start_known_app),
+    (
+        rf"^(?:switch\s+to|focus(?:\s+on)?|go\s+back\s+to)\s+(?:the\s+)?{APP}(?:\s+app)?"
+        r"(?:\s+window)?$",
+        _focus_app,
+    ),
+    (rf"^bring\s+(?:the\s+)?{APP}(?:\s+app)?\s+to\s+(?:the\s+)?front$", _focus_app),
     (rf"^(?:close|quit|exit|kill)\s+(?:the\s+)?{APP}(?:\s+app)?$", _close_app),
+    (
+        r"^(?:what(?:'s| is)\s+(?:the\s+)?(?:current\s+|system\s+)?volume(?:\s+(?:level|now|at))?|"
+        r"how\s+loud\s+is\s+it|current\s+volume)$",
+        _fixed(
+            Intent(
+                "volume_get",
+                "media.volume_get",
+                {},
+                "",
+                "I couldn't read the volume",
+                formatter=format_volume,
+            )
+        ),
+    ),
     (
         r"^(?:set\s+(?:the\s+)?|turn\s+(?:the\s+)?|change\s+(?:the\s+)?|put\s+(?:the\s+)?)?volume\s+"
         r"(?:to\s+|at\s+|on\s+)?"
@@ -418,7 +536,7 @@ _RULES: list[tuple[str, Matcher]] = [
                 {},
                 "",
                 "I couldn't read your todos",
-                format_result=True,
+                formatter=format_todos,
             )
         ),
     ),
@@ -472,6 +590,11 @@ _RULES: list[tuple[str, Matcher]] = [
         _fixed(Intent("cancel", reply="Okay.")),
     ),
     (r"^(?:are\s+you\s+there|you\s+there|santro)$", _fixed(Intent("presence", reply="I'm here."))),
+    (
+        r"^(?:what\s+can\s+you\s+(?:do|help\s+(?:me\s+)?with)|help|what\s+do\s+you\s+do|"
+        r"how\s+can\s+you\s+help(?:\s+me)?)$",
+        _fixed(Intent("help", reply=HELP_REPLY)),
+    ),
 ]
 
 
@@ -481,7 +604,8 @@ INTENT_NAMES: tuple[str, ...] = (
     "open_url", "open_app", "close_app", "volume_set", "volume_up", "volume_down", "mute_audio",
     "unmute_audio", "media_pause", "media_play", "media_next", "media_previous", "time", "date",
     "day", "add_todo", "list_todos", "take_note", "lock_screen", "show_desktop", "greeting",
-    "thanks", "stop_speaking", "voice_mute", "cancel", "presence",
+    "thanks", "stop_speaking", "voice_mute", "cancel", "presence", "focus_app", "volume_get",
+    "help",
 )  # fmt: skip
 
 
@@ -501,31 +625,3 @@ class FastPath:
                 if intent is not None:
                     return intent
         return None
-
-
-def format_todos(content: str) -> str:
-    """Speakable summary of a ``notes.todo_list`` result (JSON list or plain lines)."""
-    import json
-
-    items: list[str] = []
-    try:
-        data = json.loads(content)
-    except (json.JSONDecodeError, TypeError):
-        items = [line.strip("-*[] ").strip() for line in content.splitlines() if line.strip()]
-    else:
-        if isinstance(data, dict):
-            data = data.get("items") or data.get("todos") or []
-        if isinstance(data, list):
-            for item in data:
-                if isinstance(item, str):
-                    items.append(item)
-                elif isinstance(item, dict) and not item.get("done"):
-                    items.append(str(item.get("text") or item.get("title") or ""))
-    items = [i for i in items if i]
-    if not items:
-        return "Your todo list is empty."
-    if len(items) == 1:
-        return f"You have one todo: {items[0]}."
-    shown = ", ".join(items[:5])
-    more = f", and {len(items) - 5} more" if len(items) > 5 else ""
-    return f"You have {len(items)} todos: {shown}{more}."

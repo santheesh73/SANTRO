@@ -18,4 +18,4 @@
   expect: { route: fast, no_tools: true }
 - id: seed-chitchat-007
   input: "what can you do?"
-  expect: { route: agent, no_tools: true }
+  expect: { route: fast, no_tools: true, reply_contains: [asks you first] }

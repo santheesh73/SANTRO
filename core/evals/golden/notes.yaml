@@ -12,7 +12,7 @@
 - id: notes-002
   input: "find my notes about travel"
   expect:
-    route: fast
+    route: agent
     tools:
       - name: notes.list
         args: {"query": "travel"}
@@ -23,7 +23,7 @@
 - id: notes-003
   input: "read note weekly-plan"
   expect:
-    route: fast
+    route: agent
     tools:
       - name: notes.read
         args: {"id": "weekly-plan"}
@@ -65,23 +65,25 @@
     reply_contains: []
   tags: ["notes","todos"]
 - id: notes-007
-  input: "add a todo to submit assignment tomorrow"
+  input: "remind me to submit assignment tomorrow"
   expect:
     route: agent
     tools:
       - name: notes.todo_add
-        args: {"text": "submit assignment","due": "tomorrow"}
+        args: {"text": "submit assignment"}
     no_tools: false
     approval: none
     reply_contains: []
   tags: ["notes","todos"]
 - id: notes-008
-  input: "mark todo todo-7 complete"
+  input: "mark buy milk as done"
   expect:
-    route: fast
+    route: agent
     tools:
+      - name: notes.todo_list
+        args: {}
       - name: notes.todo_complete
-        args: {"id": "todo-7"}
+        args: {}
     no_tools: false
     approval: none
     reply_contains: []
@@ -89,7 +91,7 @@
 - id: notes-009
   input: "make a note titled ideas about build a small garden"
   expect:
-    route: agent
+    route: fast
     tools:
       - name: notes.create
         args: {"title": "ideas","body": "build a small garden"}
@@ -100,7 +102,7 @@
 - id: notes-010
   input: "show notes matching dentist"
   expect:
-    route: fast
+    route: agent
     tools:
       - name: notes.list
         args: {"query": "dentist"}
