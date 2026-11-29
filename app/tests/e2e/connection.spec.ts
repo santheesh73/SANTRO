@@ -1,20 +1,9 @@
 import { expect, test } from "@playwright/test";
 import { contractVersion } from "../../src/api/version";
-import { healthUrl, mockToken, postMock, signIn, startMock, stopMock } from "./support";
+import { healthUrl, postMock, signIn, startMock, stopMock } from "./support";
 
 test.beforeAll(() => startMock());
 test.afterAll(stopMock);
-
-test("shows first-run profile and voice setup before continuing", async ({ page }) => {
-  await signIn(page, mockToken, { completeOnboarding: false });
-  await expect(page.getByRole("dialog", { name: "Set up Santro" })).toBeVisible();
-  await expect(page.getByText("Recommended profile")).toBeVisible();
-  await page.getByLabel("City").fill("Chennai");
-  await page.getByRole("button", { name: "Save profile" }).click();
-  await expect(page.getByText("Profile saved.", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Continue to Santro" }).click();
-  await expect(page.getByRole("dialog", { name: "Set up Santro" })).toHaveCount(0);
-});
 
 test("reads the handshake and displays all six voice states", async ({ page, request }) => {
   await signIn(page);

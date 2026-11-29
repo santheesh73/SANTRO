@@ -83,8 +83,8 @@ export async function signIn(
   await page.getByRole("button", { name: "Connect", exact: true }).click();
   if (token === mockToken && options.completeOnboarding !== false) {
     await expect(page.getByText("Core online", { exact: true })).toBeVisible();
-    const continueButton = page.getByRole("button", { name: "Continue to Santro" });
-    if (await continueButton.isVisible().catch(() => false)) await continueButton.click();
+    const skip = page.getByRole("button", { name: "Skip setup" });
+    if (await skip.isVisible().catch(() => false)) await skip.click();
   }
 }
 

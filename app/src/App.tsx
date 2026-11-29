@@ -31,6 +31,7 @@ import { ApprovalsPage } from "./features/approvals/ApprovalsPage";
 import { ApprovalModal } from "./features/approvals/ApprovalModal";
 import { ActivityPage } from "./features/activity/ActivityPage";
 import { Onboarding } from "./features/onboarding/Onboarding";
+import { useOnboarding } from "./features/onboarding/setup";
 import { NotificationsPage } from "./features/notifications/NotificationsPage";
 import { NotificationToast } from "./features/notifications/NotificationToast";
 import { mapHotkey } from "./features/hotkeys/mapHotkey";
@@ -187,9 +188,8 @@ export default function App() {
   const [theme, setTheme] = useState(initialTheme);
   const [commandOpen, setCommandOpen] = useState(false);
   const [killResult, setKillResult] = useState("");
-  const [onboardingDone, setOnboardingDone] = useState(
-    () => localStorage.getItem("santro.onboarding.done") === "yes",
-  );
+  const onboardingDone = useOnboarding((state) => state.done);
+  const finishOnboarding = useOnboarding((state) => state.finish);
   const { phase, health } = useConnection();
   const pendingApprovals = useApprovals((state) => state.pending.length);
   const navigate = useNavigate();
@@ -370,13 +370,7 @@ export default function App() {
           <ApprovalModal />
           <NotificationToast />
           {phase === "online" && !onboardingDone && (
-            <Onboarding
-              health={health}
-              onComplete={() => {
-                localStorage.setItem("santro.onboarding.done", "yes");
-                setOnboardingDone(true);
-              }}
-            />
+            <Onboarding health={health} onComplete={finishOnboarding} />
           )}
         </div>
       </div>

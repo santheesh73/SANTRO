@@ -4,6 +4,7 @@ import { coreOrigin } from "../../api/client";
 import { useCoreClient } from "../../api/useCoreClient";
 import type { components } from "../../api/schema";
 import { useConnection } from "../../stores/connection";
+import { useOnboarding } from "../onboarding/setup";
 import { SectionForm } from "./SectionForm";
 import type { Device, SaveResult } from "./SectionForm";
 import { SECTIONS, serverFieldErrors } from "./fields";
@@ -160,6 +161,7 @@ export function SettingsPage({
     { key: "tools", label: "Tools", description: "Turn individual tools on or off." },
   ];
   const current = tabs.find((tab) => tab.key === active);
+  const reopenSetup = useOnboarding((state) => state.reopen);
 
   return (
     <section className="data-page settings-page">
@@ -168,6 +170,9 @@ export function SettingsPage({
           <h1>Settings</h1>
           <p>Configure Santro Core and its tools.</p>
         </div>
+        <button className="secondary-button" onClick={reopenSetup}>
+          Run setup again
+        </button>
       </header>
       <section className="settings-card">
         <h2>Core connection</h2>

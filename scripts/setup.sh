@@ -1,101 +1,203 @@
 #!/usr/bin/env bash
+# Set up Santro on macOS or Linux. Safe to run again: every step checks before it changes anything.
+#
+#   scripts/setup.sh                 # interactive
+#   scripts/setup.sh --voice         # also install the voice extra, without asking
+#   scripts/setup.sh --dry-run       # print what would happen, change nothing
+#   scripts/setup.sh --no-models     # skip the Ollama speed test and model downloads
+#
+# It installs uv (Astral's official installer) if it's missing. It never installs system software
+# such as Ollama or apt packages: it tells you the command instead.
 set -euo pipefail
 
 DRY_RUN=0
 NO_MODELS=0
+VOICE=""
 for arg in "$@"; do
   case "$arg" in
     --dry-run) DRY_RUN=1 ;;
     --no-models) NO_MODELS=1 ;;
-    -h|--help) echo "Usage: scripts/setup.sh [--dry-run] [--no-models]"; exit 0 ;;
-    *) echo "Unknown option: $arg" >&2; exit 2 ;;
+    --voice) VOICE=1 ;;
+    --no-voice) VOICE=0 ;;
+    -h|--help) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "Unknown option: $arg (try --help)" >&2; exit 2 ;;
   esac
 done
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SANTRO_HOME="${SANTRO_HOME:-$HOME/.santro}"
 export SANTRO_HOME
+OS="$(uname -s)"
 
-run_step() {
-  local title="$1"; shift
-  printf '\n==> %s\n' "$title"
-  if (( DRY_RUN )); then printf 'DRY RUN: skipped\n'; return 0; fi
-  "$@"
+if [[ -t 1 ]]; then BOLD=$'\e[1m'; GREEN=$'\e[32m'; YELLOW=$'\e[33m'; RED=$'\e[31m'; OFF=$'\e[0m'
+else BOLD=""; GREEN=""; YELLOW=""; RED=""; OFF=""; fi
+
+SUMMARY=()
+note() { SUMMARY+=("$1|$2|$3"); }                # status|step|detail
+say() { printf '%s\n' "$*"; }
+step() { printf '\n%s==> %s%s\n' "$BOLD" "$1" "$OFF"; }
+would() { say "${YELLOW}dry run:${OFF} would $*"; }
+
+# Run an optional step: a failure is reported in the summary instead of stopping setup.
+attempt() {
+  local name="$1"; shift
+  if "$@"; then note ok "$name" ""; else note failed "$name" "see the output above"; fi
 }
 
-echo "Santro setup ($(uname -s))"
-if ! command -v uv >/dev/null 2>&1; then
-  if (( DRY_RUN )); then
-    echo "DRY RUN: would install uv using Astral's official installer."
-  else
-    echo "Installing uv from Astral's official installer..."
-    curl -LsSf https://astral.sh/uv/install.sh | sh
-    export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
-    command -v uv >/dev/null 2>&1 || { echo "uv was installed but is not on PATH; open a new shell and rerun setup." >&2; exit 1; }
-  fi
+say "${BOLD}Santro setup${OFF} ($OS, home: $SANTRO_HOME)"
+
+# ----------------------------------------------------------------------------- uv
+step "uv (Python package manager)"
+if command -v uv >/dev/null 2>&1; then
+  say "found $(uv --version)"; note ok "uv" "$(uv --version)"
+elif (( DRY_RUN )); then
+  would "install uv with https://astral.sh/uv/install.sh"; note skipped "uv" "dry run"
 else
-  echo "uv: $(uv --version)"
+  say "Installing uv with Astral's official installer…"
+  curl -LsSf https://astral.sh/uv/install.sh | sh
+  export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+  if ! command -v uv >/dev/null 2>&1; then
+    say "${RED}uv was installed but isn't on PATH. Open a new terminal and run setup again.${OFF}"
+    exit 1
+  fi
+  note ok "uv" "installed $(uv --version)"
 fi
 
+# ----------------------------------------------------------------------------- Ollama
+step "Ollama (runs the local models)"
+OLLAMA_UP=0
 if command -v ollama >/dev/null 2>&1; then
-  echo "Ollama: installed"
+  if curl -fsS --max-time 2 http://127.0.0.1:11434/api/version >/dev/null 2>&1; then
+    OLLAMA_UP=1; say "installed and running"; note ok "Ollama" "running"
+  else
+    say "${YELLOW}installed but not running.${OFF} Start it (open the Ollama app, or run 'ollama serve'),"
+    say "then run setup again to download the models."
+    note warn "Ollama" "installed, not running"
+  fi
 else
-  echo "Ollama is not installed. Install from https://ollama.com/download; setup will not install system software."
+  say "${YELLOW}not installed.${OFF} Install it from https://ollama.com/download, then run setup again."
+  note warn "Ollama" "not installed: https://ollama.com/download"
 fi
 
-setup_home() {
+# ----------------------------------------------------------------------------- home
+step "Santro home and settings"
+if [[ -e "$SANTRO_HOME/santro.toml" ]]; then
+  say "keeping your settings: $SANTRO_HOME/santro.toml"; note ok "Settings" "kept existing santro.toml"
+elif (( DRY_RUN )); then
+  would "create $SANTRO_HOME/santro.toml from santro.example.toml"; note skipped "Settings" "dry run"
+else
   mkdir -p "$SANTRO_HOME"
-  if [[ ! -e "$SANTRO_HOME/santro.toml" ]]; then
-    cp "$ROOT/santro.example.toml" "$SANTRO_HOME/santro.toml"
+  cp "$ROOT/santro.example.toml" "$SANTRO_HOME/santro.toml"
+  say "created $SANTRO_HOME/santro.toml (edit it, or use the app's Settings)"
+  note ok "Settings" "created santro.toml"
+fi
+
+# ----------------------------------------------------------------------------- Python
+step "Python environment"
+if [[ -z "$VOICE" ]]; then
+  VOICE=0
+  if (( ! DRY_RUN )) && [[ -t 0 ]]; then
+    read -r -p "Install voice (microphone, wake word, speech)? It's about 1 GB. [y/N] " answer || answer=""
+    [[ "$answer" =~ ^([yY]|[yY][eE][sS])$ ]] && VOICE=1
+  fi
+fi
+SYNC=(uv sync --project "$ROOT")
+(( VOICE )) && SYNC+=(--extra voice)
+if (( DRY_RUN )); then
+  would "run: ${SYNC[*]}"; note skipped "Python packages" "dry run"
+else
+  "${SYNC[@]}"
+  note ok "Python packages" "$( (( VOICE )) && echo "with voice" || echo "without voice (rerun with --voice to add it)")"
+fi
+
+if (( DRY_RUN )); then
+  would "run: uv run santro init"; note skipped "Santro init" "dry run"
+else
+  (cd "$ROOT" && uv run santro init) && note ok "Santro init" "database, auth token, folders" \
+    || { note failed "Santro init" "see the output above"; }
+fi
+
+# ----------------------------------------------------------------------------- browser
+step "Chromium for the browser tools"
+if (( DRY_RUN )); then
+  would "run: uv run playwright install chromium"; note skipped "Chromium" "dry run"
+else
+  attempt "Chromium" bash -c "cd '$ROOT' && uv run playwright install chromium"
+fi
+
+# ----------------------------------------------------------------------------- benchmark
+step "Hardware benchmark"
+BENCH=(uv run --project "$ROOT" python "$ROOT/scripts/benchmark.py")
+(( NO_MODELS || ! OLLAMA_UP )) && BENCH+=(--no-models)
+if (( DRY_RUN )); then
+  # Detecting hardware changes nothing, so a dry run still shows the recommendation.
+  if command -v uv >/dev/null 2>&1 && [[ -d "$ROOT/.venv" ]]; then
+    uv run --no-sync --project "$ROOT" python "$ROOT/scripts/benchmark.py" --no-models --dry-run \
+      | tail -n 1
   else
-    echo "Existing config kept: $SANTRO_HOME/santro.toml"
+    would "run: ${BENCH[*]}"
   fi
-}
-run_step "Create Santro home and starter config" setup_home
-
-VOICE=0
-if (( ! DRY_RUN )) && [[ -t 0 ]]; then
-  read -r -p "Install the optional voice dependencies? (y/N) " answer || answer=""
-  [[ "$answer" =~ ^([yY]|[yY][eE][sS])$ ]] && VOICE=1 || true
-fi
-sync_python() {
-  cd "$ROOT"
-  if (( VOICE )); then uv sync --extra voice; else uv sync; fi
-}
-run_step "Sync Python environment" sync_python
-
-initialize_core() { cd "$ROOT"; uv run python -m santro init; }
-run_step "Initialize Santro Core" initialize_core
-
-install_browser() { cd "$ROOT/app"; pnpm exec playwright install chromium; }
-run_step "Install Playwright Chromium" install_browser
-
-benchmark() {
-  cd "$ROOT"
-  if (( NO_MODELS || DRY_RUN )); then uv run python scripts/benchmark.py --no-models
-  else uv run python scripts/benchmark.py
-  fi
-}
-run_step "Detect hardware and recommend a profile" benchmark
-
-if (( ! NO_MODELS )) && command -v ollama >/dev/null 2>&1; then
-  if (( DRY_RUN )); then
-    echo "DRY RUN: would pull main/router/embed Ollama models for the recommended profile."
+  note skipped "Benchmark" "dry run (benchmark.json not written)"
+else
+  if "${BENCH[@]}"; then
+    PROFILE="$(python3 -c 'import json,os,sys; print(json.load(open(os.path.join(os.environ["SANTRO_HOME"],"benchmark.json")))["recommended_profile"])' 2>/dev/null || echo "?")"
+    note ok "Benchmark" "recommended profile: $PROFILE"
   else
-    PROFILE="$(python3 -c 'import json,os; print(json.load(open(os.path.join(os.environ["SANTRO_HOME"],"benchmark.json")))["recommended_profile"])')"
-    case "$PROFILE" in
-      turbo) MODELS=(qwen3:14b qwen3:1.7b bge-m3) ;;
-      balanced) MODELS=(qwen3:8b qwen3:1.7b bge-m3) ;;
-      *) MODELS=(qwen3:4b nomic-embed-text) ;;
-    esac
-    for model in "${MODELS[@]}"; do ollama pull "$model"; done
+    note failed "Benchmark" "see the output above"
   fi
-elif (( ! NO_MODELS )); then
-  echo "Model download skipped until Ollama is installed."
 fi
 
-if [[ "$(uname -s)" == Linux* ]]; then
-  echo "Linux voice/media packages (install with your distribution package manager): portaudio19-dev, espeak-ng, playerctl."
+# ----------------------------------------------------------------------------- models
+step "Local models"
+if (( NO_MODELS )); then
+  say "skipped (--no-models)"; note skipped "Models" "--no-models"
+elif (( ! OLLAMA_UP )); then
+  say "skipped until Ollama is running"; note warn "Models" "needs Ollama running"
+elif (( DRY_RUN )); then
+  would "ollama pull the models for your profile"; note skipped "Models" "dry run"
+else
+  pulled=""
+  # (a while-read loop, not mapfile: macOS still ships bash 3.2)
+  while IFS= read -r model; do
+    [[ -z "$model" ]] && continue
+    say "ollama pull $model"
+    if ollama pull "$model" </dev/null; then pulled="$pulled $model"
+    else note failed "Model $model" "ollama pull failed"; fi
+  done < <(uv run --project "$ROOT" python "$ROOT/scripts/benchmark.py" --models)
+  note ok "Models" "${pulled:- none}"
 fi
-printf '\nSantro setup summary\nRepository : %s\nSantro home: %s\nConfig     : %s\nBenchmark : %s\nNext       : uv run python -m santro serve\n' \
-  "$ROOT" "$SANTRO_HOME" "$SANTRO_HOME/santro.toml" "$SANTRO_HOME/benchmark.json"
+
+# ----------------------------------------------------------------------------- system packages
+if [[ "$OS" == Linux* ]]; then
+  step "System packages (Linux)"
+  missing=""
+  if (( VOICE )); then
+    ldconfig -p 2>/dev/null | grep -q libportaudio || missing="$missing portaudio19-dev"
+    command -v espeak-ng >/dev/null 2>&1 || missing="$missing espeak-ng"
+  fi
+  command -v playerctl >/dev/null 2>&1 || missing="$missing playerctl"
+  command -v wmctrl >/dev/null 2>&1 || missing="$missing wmctrl"
+  if [[ -n "$missing" ]]; then
+    say "Santro uses these; install them with your package manager, e.g.:"
+    say "  sudo apt install${missing}"
+    note warn "System packages" "missing:${missing}"
+  else
+    say "all present"; note ok "System packages" "all present"
+  fi
+fi
+
+# ----------------------------------------------------------------------------- summary
+printf '\n%sSummary%s\n' "$BOLD" "$OFF"
+failed=0
+for row in "${SUMMARY[@]}"; do
+  IFS='|' read -r status name detail <<<"$row"
+  case "$status" in
+    ok) mark="${GREEN}✓${OFF}" ;;
+    warn) mark="${YELLOW}!${OFF}" ;;
+    skipped) mark="-" ;;
+    *) mark="${RED}✗${OFF}"; failed=1 ;;
+  esac
+  printf '  %s %-16s %s\n' "$mark" "$name" "$detail"
+done
+printf '\nStart Santro: %suv run santro%s   (then open the app)\n' "$BOLD" "$OFF"
+exit "$failed"
