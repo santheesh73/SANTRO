@@ -4,6 +4,13 @@ All changes to the Santro contract (`CONTRACT.md`, `openapi.yaml`, `events.schem
 Versioning is semver: **patch** = docs only, **minor** = additive, **major** = breaking.
 Every entry names the accepted `REQ-…` (if any) and the files touched.
 
+## 1.2.3 — 2026-11-29
+
+- Docs (§11): the mock's approval scenario can also produce a `google.send_email` approval
+  (`email`) and an `untrusted_origin` approval (`untrusted`), and its TTL is `--approval-ttl`.
+  This adds no API change. Files: `CONTRACT.md`, `scripts/mock_server.py`, `openapi.yaml`,
+  `events.schema.json` (version only), and the app's generated types.
+
 ## 1.2.2 — 2026-11-29
 
 - Ownership: Claude Code owns both tracks (§0, §12 split into "core track" and "app track");
