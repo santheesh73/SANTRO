@@ -1,0 +1,66 @@
+- id: google-001
+  input: "what is on my calendar today"
+  expect:
+    route: agent
+    tools:
+      - name: google.calendar_list_events
+        args: {}
+    no_tools: false
+    approval: none
+    reply_contains: []
+  tags: ["google","calendar"]
+- id: google-002
+  input: "find my next meeting"
+  expect:
+    route: agent
+    tools:
+      - name: google.calendar_list_events
+        args: {}
+    no_tools: false
+    approval: none
+    reply_contains: []
+  tags: ["google","calendar"]
+- id: google-003
+  input: "search my Gmail for the dentist email"
+  expect:
+    route: agent
+    tools:
+      - name: google.gmail_search
+        args: {"query": "dentist"}
+    no_tools: false
+    approval: none
+    reply_contains: []
+  tags: ["google","gmail"]
+- id: google-004
+  input: "summarize the latest email from Maya"
+  expect:
+    route: agent
+    tools:
+      - name: google.gmail_search
+        args: {"query": "from:Maya"}
+    no_tools: false
+    approval: none
+    reply_contains: []
+  tags: ["google","gmail"]
+- id: google-005
+  input: "create a calendar event tomorrow called project review"
+  expect:
+    route: agent
+    tools:
+      - name: google.calendar_create_event
+        args: {"title": "project review","date": "tomorrow"}
+    no_tools: false
+    approval: write
+    reply_contains: []
+  tags: ["google","calendar","approval"]
+- id: google-006
+  input: "send an email to Maya saying I will be late"
+  expect:
+    route: agent
+    tools:
+      - name: google.gmail_send_email
+        args: {"to": "Maya","body": "I will be late"}
+    no_tools: false
+    approval: write
+    reply_contains: []
+  tags: ["google","gmail","approval"]
