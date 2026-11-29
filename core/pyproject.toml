@@ -33,6 +33,10 @@ dependencies = [
     "jsonschema==4.26.0",
     "playwright==1.65.2",
     "apscheduler==3.11.3",
+    "ddgs==9.16.1",
+    "trafilatura==2.4.0",
+    "psutil==7.2.2",
+    "pycaw==20260927 ; sys_platform == 'win32'",
 ]
 
 [project.optional-dependencies]
@@ -90,7 +94,7 @@ files = ["santro", "voice"]
 exclude = ["santro/storage/migrations/versions/"]
 
 [[tool.mypy.overrides]]
-module = ["ulid.*", "apscheduler.*"]
+module = ["ulid.*", "apscheduler.*", "pycaw.*", "comtypes.*", "ddgs.*", "trafilatura.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
@@ -114,8 +118,15 @@ timeout_method = "thread"
 filterwarnings = [
     # LiteLLM's own TypedDicts use ReadOnly; harmless pydantic notice.
     "ignore:Item 'index' on TypedDict class:UserWarning",
+    # ddgs pulls in urllib3's SOCKS extra check; we never use a SOCKS proxy.
+    "ignore::urllib3.exceptions.DependencyWarning",
 ]
 
 [tool.coverage.run]
 source = ["santro", "voice"]
 branch = true
+
+[dependency-groups]
+dev = [
+    "types-psutil==7.2.2.20261122",
+]

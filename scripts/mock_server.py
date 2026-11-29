@@ -294,7 +294,7 @@ SEED_TOOLS: list[tuple[str, str, Tier, bool, dict[str, JsonValue]]] = [
     (
         "apps.close",
         "Close a running application by name.",
-        "safe",
+        "write",
         False,
         _schema({"name": _S}, ["name"]),
     ),
@@ -306,11 +306,10 @@ SEED_TOOLS: list[tuple[str, str, Tier, bool, dict[str, JsonValue]]] = [
         _schema({"url": _S}, ["url"]),
     ),
     ("apps.lock_screen", "Lock the computer.", "safe", False, _schema({}, [])),
-    ("media.play", "Resume media playback.", "safe", False, _schema({}, [])),
-    ("media.pause", "Pause media playback.", "safe", False, _schema({}, [])),
+    ("media.play_pause", "Play or pause media.", "safe", False, _schema({}, [])),
     ("media.next", "Skip to the next track.", "safe", False, _schema({}, [])),
     (
-        "media.set_volume",
+        "media.volume_set",
         "Set the system output volume (0–100).",
         "safe",
         False,
@@ -321,9 +320,9 @@ SEED_TOOLS: list[tuple[str, str, Tier, bool, dict[str, JsonValue]]] = [
         "Mute or unmute system audio.",
         "safe",
         False,
-        _schema({"muted": {"type": "boolean"}}, ["muted"]),
+        _schema({"on": {"type": "boolean"}}, []),
     ),
-    ("notes.list_todos", "List open todos.", "read", False, _schema({}, [])),
+    ("notes.todo_list", "List open todos.", "read", False, _schema({}, [])),
     (
         "notes.list",
         "List notes, optionally filtered by a search query.",
@@ -339,7 +338,7 @@ SEED_TOOLS: list[tuple[str, str, Tier, bool, dict[str, JsonValue]]] = [
         _schema({"title": _S, "body": _S}, ["title", "body"]),
     ),
     (
-        "notes.add_todo",
+        "notes.todo_add",
         "Add an item to the todo list.",
         "safe",
         False,
@@ -683,7 +682,7 @@ class MockCore:
                 "Created “Deep work” on Thursday",
             ),
             ("apps.launch", {"name": "vscode"}, "safe", "succeeded", "Opened VS Code"),
-            ("media.set_volume", {"level": 40}, "safe", "succeeded", "Volume set to 40"),
+            ("media.volume_set", {"level": 40}, "safe", "succeeded", "Volume set to 40"),
             (
                 "github.ci_status",
                 {"repo": "santheesh73/SANTRO"},

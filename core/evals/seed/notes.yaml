@@ -1,14 +1,14 @@
 - id: seed-notes-001
   input: "add buy milk to my todo list"
-  expect: { route: fast, tools: [{ name: notes.add_todo, args: { text: buy milk } }] }
+  expect: { route: fast, tools: [{ name: notes.todo_add, args: { text: buy milk } }] }
   tags: [fast-path]
 - id: seed-notes-002
   input: "remind me to call mom"
-  expect: { route: fast, tools: [{ name: notes.add_todo, args: { text: call mom } }] }
+  expect: { route: fast, tools: [{ name: notes.todo_add, args: { text: call mom } }] }
   tags: [fast-path, variant]
 - id: seed-notes-003
   input: "what's on my todo list?"
-  expect: { route: fast, tools: [{ name: notes.list_todos }] }
+  expect: { route: fast, tools: [{ name: notes.todo_list }] }
   tags: [fast-path]
 - id: seed-notes-004
   input: "take a note: the router password is on the fridge"
@@ -16,5 +16,5 @@
   tags: [fast-path]
 - id: seed-notes-005
   input: "todo: renew passport"
-  expect: { route: fast, tools: [{ name: notes.add_todo, args: { text: renew passport } }] }
+  expect: { route: fast, tools: [{ name: notes.todo_add, args: { text: renew passport } }] }
   tags: [fast-path]

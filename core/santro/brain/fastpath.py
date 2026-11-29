@@ -24,15 +24,14 @@ FAST_PATH_TOOLS: dict[str, str] = {
     "apps.open_url": "Open a URL in the default browser. Args: {url}",
     "apps.lock_screen": "Lock the computer. Args: {}",
     "apps.show_desktop": "Minimise all windows / show the desktop. Args: {}",
-    "media.set_volume": "Set output volume. Args: {level: 0..100}",
-    "media.change_volume": "Change output volume. Args: {delta: -100..100}",
-    "media.mute": "Mute or unmute system audio. Args: {muted: bool}",
-    "media.play": "Resume media playback. Args: {}",
-    "media.pause": "Pause media playback. Args: {}",
+    "media.volume_set": "Set output volume. Args: {level: 0..100}",
+    "media.volume_change": "Change output volume. Args: {delta: -100..100}",
+    "media.mute": "Mute or unmute system audio. Args: {on: bool}",
+    "media.play_pause": "Toggle media playback. Args: {}",
     "media.next": "Next track. Args: {}",
     "media.previous": "Previous track. Args: {}",
-    "notes.add_todo": "Append an item to todos.md. Args: {text}",
-    "notes.list_todos": "List open todos. Args: {}",
+    "notes.todo_add": "Append an item to todos.md. Args: {text}",
+    "notes.todo_list": "List open todos. Args: {}",
     "notes.create": "Create a markdown note. Args: {title, body}",
 }
 
@@ -224,7 +223,7 @@ def _volume_set(m: re.Match[str], _s: Settings) -> Intent | None:
         return None
     return Intent(
         "volume_set",
-        "media.set_volume",
+        "media.volume_set",
         {"level": level},
         f"Volume set to {level}%.",
         "I couldn't change the volume",
@@ -262,7 +261,7 @@ def _add_todo(m: re.Match[str], _s: Settings) -> Intent | None:
         return None
     return Intent(
         "add_todo",
-        "notes.add_todo",
+        "notes.todo_add",
         {"text": text},
         f"Added “{text}” to your todos.",
         "I couldn't add that to your todos",
@@ -317,7 +316,7 @@ _RULES: list[tuple[str, Matcher]] = [
         _fixed(
             Intent(
                 "volume_up",
-                "media.change_volume",
+                "media.volume_change",
                 {"delta": 10},
                 "Turning it up.",
                 "I couldn't change the volume",
@@ -331,7 +330,7 @@ _RULES: list[tuple[str, Matcher]] = [
         _fixed(
             Intent(
                 "volume_down",
-                "media.change_volume",
+                "media.volume_change",
                 {"delta": -10},
                 "Turning it down.",
                 "I couldn't change the volume",
@@ -341,9 +340,7 @@ _RULES: list[tuple[str, Matcher]] = [
     (
         r"^(?:mute|mute\s+(?:the\s+)?(?:sound|audio|volume|speakers?|computer|pc))$",
         _fixed(
-            Intent(
-                "mute_audio", "media.mute", {"muted": True}, "Muted.", "I couldn't mute the audio"
-            )
+            Intent("mute_audio", "media.mute", {"on": True}, "Muted.", "I couldn't mute the audio")
         ),
     ),
     (
@@ -352,7 +349,7 @@ _RULES: list[tuple[str, Matcher]] = [
             Intent(
                 "unmute_audio",
                 "media.mute",
-                {"muted": False},
+                {"on": False},
                 "Unmuted.",
                 "I couldn't unmute the audio",
             )
@@ -361,12 +358,16 @@ _RULES: list[tuple[str, Matcher]] = [
     (
         r"^(?:pause|pause\s+(?:the\s+)?(?:music|song|track|playback|video|spotify|it)|"
         r"stop\s+(?:the\s+)?(?:music|song|playback))$",
-        _fixed(Intent("media_pause", "media.pause", {}, "Paused.", "I couldn't pause playback")),
+        _fixed(
+            Intent("media_pause", "media.play_pause", {}, "Paused.", "I couldn't pause playback")
+        ),
     ),
     (
         r"^(?:play|resume|unpause|continue)(?:\s+(?:the\s+)?(?:music|song|track|playback|video|"
         r"spotify|playing))?$",
-        _fixed(Intent("media_play", "media.play", {}, "Resuming.", "I couldn't resume playback")),
+        _fixed(
+            Intent("media_play", "media.play_pause", {}, "Resuming.", "I couldn't resume playback")
+        ),
     ),
     (
         r"^(?:next|skip)(?:\s+(?:this\s+)?(?:song|track))?$|^(?:play\s+(?:the\s+)?)?next\s+"
@@ -413,7 +414,7 @@ _RULES: list[tuple[str, Matcher]] = [
         _fixed(
             Intent(
                 "list_todos",
-                "notes.list_todos",
+                "notes.todo_list",
                 {},
                 "",
                 "I couldn't read your todos",
@@ -503,7 +504,7 @@ class FastPath:
 
 
 def format_todos(content: str) -> str:
-    """Speakable summary of a ``notes.list_todos`` result (JSON list or plain lines)."""
+    """Speakable summary of a ``notes.todo_list`` result (JSON list or plain lines)."""
     import json
 
     items: list[str] = []

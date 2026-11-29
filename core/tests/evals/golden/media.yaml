@@ -3,5 +3,5 @@
   expect:
     route: fast
     tools:
-      - name: media.set_volume
+      - name: media.volume_set
         args: { level: 30 }
