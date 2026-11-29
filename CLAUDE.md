@@ -42,11 +42,11 @@ imports, even though you write both sides.
 
 - `contracts/CONTRACT.md` is canonical. `santro.api.schemas` mirrors it 1:1, and both the mock
   server and the real core import those models.
-- Change it only through §13: review a `REQ-…` in `contracts/REQUESTS.md`, bump the version
+- Change it only through §13, in a dedicated `feat(contract): …` commit: bump the version
   (patch = docs, minor = additive, major = breaking), and update in the **same commit**:
   `CONTRACT.md`, `santro.api.schemas`, `scripts/mock_server.py`, `CHANGELOG.md`, the regenerated
   `openapi.yaml` + `events.schema.json` (`uv run python scripts/check_contract.py --write`) and the
-  checksum in `core/tests/unit/test_contract_files.py`.
+  checksum in `core/tests/unit/test_contract_files.py`, plus the app's types (`pnpm gen:types`).
 - Never let a formatter touch `contracts/CONTRACT.md` (ruff excludes `*.md`).
 
 ## Before every commit

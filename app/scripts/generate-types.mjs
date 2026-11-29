@@ -3,6 +3,7 @@ import Ajv2020 from "ajv/dist/2020.js";
 import standaloneCode from "ajv/dist/standalone/index.js";
 import { compile } from "json-schema-to-typescript";
 import openapiTS, { astToString } from "openapi-typescript";
+import { parse as parseYaml } from "yaml";
 
 const contract = (file) => new URL(`../../contracts/${file}`, import.meta.url);
 const target = (file) => new URL(`../src/api/${file}`, import.meta.url);
@@ -37,6 +38,18 @@ const esmValidator = validatorCode.includes(unicodeHelper)
     validatorCode.replaceAll(unicodeHelper, "unicodeHelper")
   : validatorCode;
 
+// The Settings schema with every $ref inlined: the Settings form is built from it (field kinds,
+// enums, bounds, nullability), so the form can never drift from the contract.
+const openapi = parseYaml(await readFile(contract("openapi.yaml"), "utf8"));
+const components = openapi.components.schemas;
+function inline(node) {
+  if (Array.isArray(node)) return node.map(inline);
+  if (!node || typeof node !== "object") return node;
+  if (node.$ref) return inline(components[node.$ref.split("/").at(-1)]);
+  return Object.fromEntries(Object.entries(node).map(([key, value]) => [key, inline(value)]));
+}
+const settingsSchema = inline(components.Settings);
+
 await Promise.all([
   writeFile(target("schema.d.ts"), banner + astToString(await openapiTS(contract("openapi.yaml")))),
   writeFile(
@@ -47,6 +60,10 @@ await Promise.all([
     }),
   ),
   writeFile(target("events-validator.js"), banner + esmValidator),
+  writeFile(
+    target("settings-schema.ts"),
+    `${banner}export const settingsSchema = ${JSON.stringify(settingsSchema, null, 2)} as const;\n`,
+  ),
   writeFile(
     target("version.ts"),
     `${banner}export const contractVersion = ${JSON.stringify(version)};\n`,

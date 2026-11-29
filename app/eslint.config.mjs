@@ -13,6 +13,7 @@ export default tseslint.config(
       "src/api/schema.d.ts",
       "src/api/events.d.ts",
       "src/api/events-validator.js",
+      "src/api/settings-schema.ts",
     ],
   },
   eslint.configs.recommended,

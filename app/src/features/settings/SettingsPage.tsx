@@ -1,105 +1,78 @@
+import { CloudAlert } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { createCoreClient } from "../../api/client";
-import { useConnection } from "../../stores/connection";
+import { coreOrigin, createCoreClient } from "../../api/client";
 import type { components } from "../../api/schema";
+import { useConnection } from "../../stores/connection";
+import { SectionForm } from "./SectionForm";
+import type { Device, SaveResult } from "./SectionForm";
+import { SECTIONS, serverFieldErrors } from "./fields";
+import type { SectionKey, Settings } from "./fields";
 
-type Settings = components["schemas"]["Settings"];
 type Tool = components["schemas"]["Tool"];
-const sections = [
-  "profile",
-  "user",
-  "models",
-  "voice",
-  "cloud",
-  "quiet_hours",
-  "briefs",
-  "telegram",
-  "watchers",
-  "ingest",
-  "fs",
-  "shell",
-] as const;
-type Section = (typeof sections)[number] | "tools";
-const label = (value: string) =>
-  value.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+type Tab = SectionKey | "tools";
 
-function Field({
-  name,
-  value,
-  onChange,
+const TIER_HINT: Record<Tool["tier"], string> = {
+  read: "Runs without asking",
+  safe: "Runs without asking (reversible)",
+  write: "Asks you first",
+  dangerous: "Asks you first, in the app only",
+};
+
+function ToolsTab({
+  tools,
+  online,
+  onToggle,
 }: {
-  name: string;
-  value: unknown;
-  onChange: (value: unknown) => void;
+  tools: Tool[];
+  online: boolean;
+  onToggle: (tool: Tool) => void;
 }) {
-  if (typeof value === "boolean")
-    return (
-      <label className="setting-field">
-        <span>{label(name)}</span>
-        <input
-          type="checkbox"
-          checked={value}
-          onChange={(event) => onChange(event.target.checked)}
-        />
-      </label>
-    );
-  if (Array.isArray(value))
-    return (
-      <label className="setting-field">
-        <span>
-          {label(name)} <small>comma separated</small>
-        </span>
-        <input
-          value={value.join(", ")}
-          onChange={(event) =>
-            onChange(
-              event.target.value
-                .split(",")
-                .map((item) => item.trim())
-                .filter(Boolean),
-            )
-          }
-        />
-      </label>
-    );
-  if (value && typeof value === "object")
-    return (
-      <fieldset className="setting-group">
-        <legend>{label(name)}</legend>
-        {Object.entries(value as Record<string, unknown>).map(([key, item]) => (
-          <Field
-            key={key}
-            name={key}
-            value={item}
-            onChange={(next) => onChange({ ...(value as object), [key]: next })}
-          />
-        ))}
-      </fieldset>
-    );
-  const text = value == null ? "" : String(value);
-  const type =
-    typeof value === "number"
-      ? "number"
-      : name.includes("time") || name === "start" || name === "end"
-        ? "time"
-        : "text";
+  const servers = [...new Set(tools.map((tool) => tool.server))].sort();
+  if (!tools.length) return <p className="session-empty">No tools are installed yet.</p>;
   return (
-    <label className="setting-field">
-      <span>{label(name)}</span>
-      <input
-        type={type}
-        value={text}
-        onChange={(event) =>
-          onChange(
-            type === "number"
-              ? event.target.value === ""
-                ? null
-                : Number(event.target.value)
-              : event.target.value || null,
-          )
-        }
-      />
-    </label>
+    <div className="tool-servers">
+      {servers.map((server) => (
+        <section key={server} className="tool-server" aria-label={`${server} tools`}>
+          <h2>{server}</h2>
+          <div className="tool-list">
+            {tools
+              .filter((tool) => tool.server === server)
+              .map((tool) => (
+                <article className="tool-card" key={tool.name}>
+                  <div>
+                    <b>{tool.name}</b>
+                    <p>{tool.description}</p>
+                    <div className="tool-badges">
+                      <span
+                        className="tier-badge"
+                        data-tier={tool.tier}
+                        title={TIER_HINT[tool.tier]}
+                      >
+                        {tool.tier}
+                      </span>
+                      {tool.untrusted_output && (
+                        <span className="untrusted-badge" title="Returns outside content">
+                          untrusted output
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <label className="tool-toggle">
+                    <span>Enabled</span>
+                    <input
+                      type="checkbox"
+                      aria-label={`Enable ${tool.name}`}
+                      checked={tool.enabled}
+                      disabled={!online}
+                      onChange={() => onToggle(tool)}
+                    />
+                  </label>
+                </article>
+              ))}
+          </div>
+        </section>
+      ))}
+    </div>
   );
 }
 
@@ -116,60 +89,79 @@ export function SettingsPage({
   const client = useMemo(() => createCoreClient(() => token), [token]);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [tools, setTools] = useState<Tool[]>([]);
-  const [active, setActive] = useState<Section>("user");
+  const [devices, setDevices] = useState<{ input: Device[]; output: Device[] } | null>(null);
+  const [active, setActive] = useState<Tab>("user");
   const [notice, setNotice] = useState("");
   const [problem, setProblem] = useState("");
   const [tokenDraft, setTokenDraft] = useState("");
+
   const refresh = useCallback(async () => {
     if (!online) return;
-    const [{ data: settingsData, error: settingsError }, { data: toolData }] = await Promise.all([
+    const [settingsResult, toolsResult] = await Promise.all([
       client.GET("/api/v1/settings"),
       client.GET("/api/v1/tools"),
     ]);
-    if (settingsError) setProblem(settingsError.error.message);
-    if (settingsData) setSettings(settingsData);
-    if (toolData) setTools(toolData);
+    if (settingsResult.error) setProblem(settingsResult.error.error.message);
+    if (settingsResult.data) setSettings(settingsResult.data);
+    if (toolsResult.data) setTools(toolsResult.data);
   }, [client, online]);
+
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
   useEffect(() => {
-    function syncSettings(event: Event) {
+    if (active !== "voice" || !online || devices) return;
+    void client.GET("/api/v1/voice/devices").then(({ data }) => data && setDevices(data));
+  }, [active, client, devices, online]);
+
+  useEffect(() => {
+    function sync(event: Event) {
       const detail = (event as CustomEvent<{ settings: Settings }>).detail;
       if (detail?.settings) setSettings(detail.settings);
     }
-    window.addEventListener("santro:settings.updated", syncSettings);
-    return () => window.removeEventListener("santro:settings.updated", syncSettings);
+    window.addEventListener("santro:settings.updated", sync);
+    return () => window.removeEventListener("santro:settings.updated", sync);
   }, []);
 
-  function changeSection(value: unknown) {
-    if (!settings || active === "tools") return;
-    setSettings({ ...settings, [active]: value } as Settings);
-  }
-
-  async function save(event: React.FormEvent) {
-    event.preventDefault();
-    if (!settings || active === "tools") return;
-    const { error } = await client.PATCH("/api/v1/settings", {
-      body: { [active]: settings[active] } as components["schemas"]["SettingsPatch"],
+  async function save(section: SectionKey, value: Settings[SectionKey]): Promise<SaveResult> {
+    const { data, error } = await client.PATCH("/api/v1/settings", {
+      body: { [section]: value } as components["schemas"]["SettingsPatch"],
     });
-    if (error) setProblem(error.error.message);
-    else {
-      setNotice(`${label(active)} saved.`);
-      setProblem("");
+    if (error) {
+      const fields = serverFieldErrors(section, error.error.details);
+      setProblem(fields.length ? "Some values weren't accepted." : error.error.message);
+      setNotice("");
+      return { ok: false, fields };
     }
+    setSettings(data);
+    setProblem("");
+    setNotice(`${SECTIONS.find((s) => s.key === section)?.label ?? section} saved.`);
+    return { ok: true };
   }
 
   async function toggleTool(tool: Tool) {
+    const set = (enabled: boolean) =>
+      setTools((current) =>
+        current.map((item) => (item.name === tool.name ? { ...item, enabled } : item)),
+      );
+    set(!tool.enabled); // optimistic: the switch moves at once, and moves back if the core refuses
     const { data, error } = await client.PATCH("/api/v1/tools/{name}", {
       params: { path: { name: tool.name } },
       body: { enabled: !tool.enabled },
     });
-    if (error) setProblem(error.error.message);
-    else setTools((current) => current.map((item) => (item.name === data.name ? data : item)));
+    if (error) {
+      set(tool.enabled);
+      setProblem(error.error.message);
+    } else setTools((current) => current.map((item) => (item.name === data.name ? data : item)));
   }
 
-  const value = active === "tools" ? undefined : settings?.[active];
+  const tabs: { key: Tab; label: string; description: string }[] = [
+    ...SECTIONS,
+    { key: "tools", label: "Tools", description: "Turn individual tools on or off." },
+  ];
+  const current = tabs.find((tab) => tab.key === active);
+
   return (
     <section className="data-page settings-page">
       <header className="page-heading">
@@ -181,7 +173,7 @@ export function SettingsPage({
       <section className="settings-card">
         <h2>Core connection</h2>
         <p>
-          Endpoint: <code>http://127.0.0.1:7777/api/v1</code>
+          Endpoint: <code>{coreOrigin}/api/v1</code>
         </p>
         <form
           className="token-row"
@@ -211,84 +203,68 @@ export function SettingsPage({
           )}
         </form>
       </section>
-      <nav className="settings-tabs" aria-label="Settings sections">
-        {[...sections, "tools" as const].map((section) => (
-          <button
-            key={section}
-            className={active === section ? "active" : ""}
-            onClick={() => {
-              setActive(section);
-              setNotice("");
-            }}
-          >
-            {label(section)}
-          </button>
-        ))}
-      </nav>
-      {problem && (
-        <p role="alert" className="chat-error">
-          {problem}
-        </p>
-      )}
-      {notice && (
-        <p role="status" className="settings-notice">
-          {notice}
-        </p>
-      )}
-      {active === "tools" ? (
-        <div className="tool-list">
-          {tools.map((tool) => (
-            <article className="tool-card" key={tool.name}>
-              <div>
-                <b>{tool.name}</b>
-                <p>{tool.description}</p>
-                <div className="tool-badges">
-                  <span className="route-badge">{tool.tier}</span>
-                  {tool.untrusted_output && <span className="route-badge">Untrusted output</span>}
-                  <small>{tool.server}</small>
-                </div>
-              </div>
-              <label className="tool-toggle">
-                <span>Enabled</span>
-                <input
-                  type="checkbox"
-                  checked={tool.enabled}
-                  onChange={() => void toggleTool(tool)}
-                />
-              </label>
-            </article>
+      <div className="settings-layout">
+        <nav className="settings-tabs" aria-label="Settings sections" role="tablist">
+          {tabs.map((tab) => (
+            <button
+              key={tab.key}
+              role="tab"
+              aria-selected={active === tab.key}
+              aria-controls="settings-panel"
+              className={active === tab.key ? "active" : ""}
+              onClick={() => {
+                setActive(tab.key);
+                setNotice("");
+                setProblem("");
+              }}
+            >
+              {tab.label}
+            </button>
           ))}
-        </div>
-      ) : settings && value !== undefined ? (
-        <form className="settings-form" onSubmit={(event) => void save(event)}>
+        </nav>
+        <div
+          id="settings-panel"
+          role="tabpanel"
+          aria-labelledby="settings-panel-title"
+          className="settings-panel"
+        >
+          <header className="settings-panel-head">
+            <h2 id="settings-panel-title">{current?.label}</h2>
+            <p>{current?.description}</p>
+          </header>
           {active === "cloud" && (
-            <p className="cloud-notice">
-              Cloud mode is off by default. When enabled, selected requests send data to Google
-              Gemini.
+            <p className="cloud-notice" role="note">
+              <CloudAlert size={18} aria-hidden /> Cloud is <b>off by default</b>. When you turn it
+              on, the requests you choose below are sent to Google Gemini. Everything else stays on
+              this PC.
             </p>
           )}
-          {active === "profile" ? (
-            <label className="setting-field">
-              <span>Profile</span>
-              <select
-                value={settings.profile}
-                onChange={(event) => changeSection(event.target.value)}
-              >
-                <option>turbo</option>
-                <option>balanced</option>
-                <option>lite</option>
-              </select>
-            </label>
-          ) : (
-            <Field name={active} value={value} onChange={changeSection} />
+          {problem && (
+            <p role="alert" className="chat-error">
+              {problem}
+            </p>
           )}
-          <button className="primary-button" disabled={!online}>
-            Save {label(active)}
-          </button>
-        </form>
-      ) : (
-        <p>Loading settings…</p>
-      )}
+          {notice && (
+            <p role="status" className="settings-notice">
+              {notice}
+            </p>
+          )}
+          {active === "tools" ? (
+            <ToolsTab tools={tools} online={online} onToggle={(tool) => void toggleTool(tool)} />
+          ) : settings ? (
+            <SectionForm
+              key={active}
+              section={active}
+              value={settings[active]}
+              online={online}
+              devices={devices}
+              onSave={(value) => save(active, value)}
+            />
+          ) : (
+            <p className="session-empty">{online ? "Loading settings…" : "Connect to the core."}</p>
+          )}
+        </div>
+      </div>
     </section>
   );
 }
