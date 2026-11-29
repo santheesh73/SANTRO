@@ -136,6 +136,28 @@ async def test_approve_script_approved(
     assert finished_action.data.model_dump()["action"]["status"] == "succeeded"
 
 
+async def test_mock_enforces_app_only_approvals(api: ContractClient) -> None:
+    session = await api.new_session()
+    async with api.events() as stream:
+        accepted = await api.send(session["id"], "approve a dangerous shell command")
+        requested = await stream.wait_type("approval.requested")
+        url = f"/approvals/{requested.data.model_dump()['approval']['id']}"
+        refused = await api.post(url, json={"decision": "approve", "channel": "telegram"})
+        assert refused.status_code == 403 and refused.json()["error"]["code"] == "permission"
+        denied = await api.post(url, json={"decision": "deny", "channel": "telegram"})
+        assert Approval.model_validate(denied.json()).resolved_by == "telegram"
+        await stream.run_finished(accepted["run_id"])
+
+    session = await api.new_session()
+    async with api.events() as stream:
+        accepted = await api.send(session["id"], "approve filing an issue")
+        requested = await stream.wait_type("approval.requested")
+        url = f"/approvals/{requested.data.model_dump()['approval']['id']}"
+        approved = await api.post(url, json={"decision": "approve", "channel": "cli"})
+        assert Approval.model_validate(approved.json()).resolved_by == "cli"
+        await stream.run_finished(accepted["run_id"])
+
+
 async def test_approve_script_denied(api: ContractClient) -> None:
     session = await api.new_session()
     async with api.events() as stream:

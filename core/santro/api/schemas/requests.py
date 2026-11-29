@@ -59,9 +59,15 @@ class RunAccepted(ContractModel):
 # ------------------------------------------------------------ approvals / memory / tools
 
 
+DecisionChannel = Literal["app", "telegram", "cli"]
+
+
 class ApprovalDecision(ContractModel):
     decision: Literal["approve", "deny"]
     note: str | None = Field(default=None, max_length=1000)
+    # Where the decision was made (contract §4). Only "app" may approve dangerous actions or
+    # ones of untrusted origin; the Telegram bot and the CLI say who they are.
+    channel: DecisionChannel | None = None  # None = "app"
 
 
 class FactCreate(ContractModel):

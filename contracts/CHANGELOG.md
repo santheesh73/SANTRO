@@ -4,6 +4,16 @@ All changes to the Santro contract (`CONTRACT.md`, `openapi.yaml`, `events.schem
 Versioning is semver: **patch** = docs only, **minor** = additive, **major** = breaking.
 Every entry names the accepted `REQ-…` (if any) and the files touched.
 
+## 1.4.0 — 2026-11-29
+
+- Additive (§4, §3): `POST /approvals/{id}` takes an optional `channel` (`app` | `telegram` |
+  `cli`, default `app`), so the Telegram bot and the CLI decide approvals over REST as
+  themselves. Approving a `dangerous` or `untrusted_origin` approval from `telegram` or `cli` is
+  `403 permission`; denying is always allowed. `write` approvals may now also be approved from
+  the CLI. The mock enforces the same rule (it didn't check tiers before). Files: `CONTRACT.md`,
+  `santro.api.schemas`, the core's approval route and rule, `scripts/mock_server.py`,
+  `openapi.yaml`, `events.schema.json` (version), the app's generated types.
+
 ## 1.3.0 — 2026-11-29
 
 - Additive (§9): `openapi.yaml` now carries the `benchmark.json` schema as

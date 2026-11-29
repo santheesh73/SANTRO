@@ -1,4 +1,4 @@
-# SANTRO CONTRACT — v1.3.0
+# SANTRO CONTRACT — v1.4.0
 
 > Canonical interface between **Santro Core** (owned by Claude Code) and every client and plug-in (the Tauri app, Telegram bot, CLI, tool servers, watchers, brief sections, eval cases, setup scripts).
 > **Owner:** Claude Code (sole agent; builds both the core track and the app track). **Change process:** see §13.
@@ -9,7 +9,7 @@
 
 | Item | Value |
 |---|---|
-| Contract version | `1.3.0` (semver) |
+| Contract version | `1.4.0` (semver) |
 | Core base URL | `http://127.0.0.1:7777/api/v1` |
 | WebSocket URL | `ws://127.0.0.1:7777/api/v1/events?token=<token>` |
 | Bind address | `127.0.0.1` only. Never `0.0.0.0`. |
@@ -64,8 +64,8 @@ type Route   = "fast" | "agent" | "cloud";
 type Tier    = "read" | "safe" | "write" | "dangerous";
 //  read      = no side effects                         → auto-run
 //  safe      = local, reversible side effects          → auto-run (open app, volume, add todo)
-//  write     = persistent/external side effects        → needs approval (voice "yes" OR app)
-//  dangerous = destructive / code exec / irreversible  → needs approval in APP ONLY (never voice/telegram)
+//  write     = persistent/external side effects        → needs approval (app, voice "yes", Telegram or CLI)
+//  dangerous = destructive / code exec / irreversible  → needs approval in APP ONLY (never voice/telegram/cli)
 // Any action whose arguments derive from untrusted content is raised to at least "write".
 
 type Health = {
@@ -199,7 +199,7 @@ Error response body: `{ "error": ApiError }` with HTTP status `401 | 404 | 422 |
 | POST | `/sessions/{id}/messages` | `{ content: string, mode?: "auto" \| Route }` | `202 { message: Message, run_id: string }` |
 | POST | `/runs/{run_id}/cancel` | – | `202 { run_id }` |
 | GET | `/approvals` | query `status?` | `Page<Approval>` |
-| POST | `/approvals/{id}` | `{ decision: "approve" \| "deny", note?: string }` | `Approval` · `409` if not pending |
+| POST | `/approvals/{id}` | `{ decision: "approve" \| "deny", note?: string, channel?: "app" \| "telegram" \| "cli" }` | `Approval` · `409` if not pending · `403 permission` if that channel may not approve it |
 | GET | `/actions` | query `session_id?, run_id?, tool?, status?` | `Page<Action>` |
 | GET | `/memory/facts` | query `kind?, q?` | `Page<Fact>` |
 | POST | `/memory/facts` | `{ kind, content, key? }` | `201 Fact` |

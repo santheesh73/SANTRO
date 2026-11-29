@@ -2,7 +2,8 @@
 
 Rules enforced here, whatever the caller:
 
-* ``dangerous`` approvals can only be **approved** from the app channel (voice/Telegram may deny).
+* ``dangerous`` approvals can only be **approved** from the app channel (voice, Telegram and the
+  CLI may deny them).
 * An approval is decided exactly once; later decisions get ``conflict`` (409).
 * Pending approvals expire after their TTL (default 5 min), when their run ends, on ``/kill``
   and on core restart.
@@ -33,14 +34,14 @@ log = structlog.get_logger(__name__)
 
 
 def can_approve(tier: str, channel: Channel, *, untrusted_origin: bool = False) -> bool:
-    """Contract §3: dangerous → app only; write → app, voice or Telegram.
+    """Contract §3: dangerous → app only; write → app, voice, Telegram or the CLI.
 
     Anything of untrusted origin is app-only too: after Santro has read attacker-controlled
     text, a spoken or chat "yes" is too easy to social-engineer.
     """
     if tier in APP_ONLY_TIERS or untrusted_origin:
         return channel == "app"
-    return channel in ("app", "voice", "telegram")
+    return channel in ("app", "voice", "telegram", "cli")
 
 
 class ApprovalService:

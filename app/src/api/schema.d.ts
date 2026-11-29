@@ -528,6 +528,8 @@ export interface components {
             decision: "approve" | "deny";
             /** Note */
             note?: string | null;
+            /** Channel */
+            channel?: ("app" | "telegram" | "cli") | null;
         };
         /** AudioDevice */
         AudioDevice: {
