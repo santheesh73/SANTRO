@@ -65,14 +65,23 @@ class ProactiveScheduler:
 
         self.key = str(db_path)
         self._handler = handler
+        self.finished: dict[str, int] = {}
+        """Completed runs per job id (success or error). With ``max_instances=1`` a run that is
+        still going makes the scheduler skip the next one, so tests wait on this."""
         self._scheduler = AsyncIOScheduler(
             jobstores={"default": SQLAlchemyJobStore(url=f"sqlite:///{db_path}")},
             job_defaults={"coalesce": True, "max_instances": 1},
             timezone="UTC",
         )
 
+    async def _run(self, job_id: str) -> None:
+        try:
+            await self._handler(job_id)
+        finally:
+            self.finished[job_id] = self.finished.get(job_id, 0) + 1
+
     def start(self) -> None:
-        _HANDLERS[self.key] = self._handler
+        _HANDLERS[self.key] = self._run
         self._scheduler.start()
 
     def shutdown(self) -> None:

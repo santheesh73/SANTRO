@@ -337,6 +337,10 @@ async def test_ci_watcher_fires_on_its_interval(
             frozen.move_to("2026-11-25 09:05:01")
             scheduler.wakeup()
             await wait_for(lambda: _called(route, 1))
+            # Let the first run *finish* before the next interval: with max_instances=1 a run
+            # still in progress makes the scheduler skip the next one (Windows CI was slow
+            # enough to hit this).
+            await wait_for(lambda: _finished(scheduler, "watcher:github_ci", 1))
             assert (await services.notifications.list(limit=10, offset=0)).items == [], "baseline"
 
             route.respond(
@@ -359,6 +363,10 @@ async def test_ci_watcher_fires_on_its_interval(
     assert by_link["3"].priority == "high" and by_link["3"].kind == "ci"
     assert by_link["2"].priority == "normal", "feature branches are normal priority"
     assert by_link["3"].title == "CI failed: me/santro" and "main" in by_link["3"].body
+
+
+async def _finished(scheduler: Any, job_id: str, times: int) -> bool:
+    return bool(scheduler.finished.get(job_id, 0) >= times)
 
 
 async def _called(route: Any, times: int) -> bool:
