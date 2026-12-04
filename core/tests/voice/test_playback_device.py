@@ -28,6 +28,7 @@ class FakeOutputStream:
         self.callback = kwargs["callback"]
         self.finished = kwargs["finished_callback"]
         self.block = kwargs["blocksize"]
+        self.thread: threading.Thread | None = None
 
     def __enter__(self) -> FakeOutputStream:
         def run() -> None:
@@ -39,11 +40,15 @@ class FakeOutputStream:
                 pass
             FakeOutputStream.returned.append(self.finished())
 
-        threading.Thread(target=run, daemon=True).start()
+        self.thread = threading.Thread(target=run, daemon=True)
+        self.thread.start()
         return self
 
     def __exit__(self, *_exc: object) -> None:
-        return None
+        # Like closing a real stream: wait for the audio thread to finish (it records the
+        # finished_callback's return value just after the callback has woken ``play``).
+        if self.thread is not None:
+            self.thread.join(timeout=5)
 
 
 @pytest.fixture
