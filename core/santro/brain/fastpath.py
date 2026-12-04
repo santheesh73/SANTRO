@@ -148,8 +148,10 @@ class Intent:
 
 Matcher = Callable[[re.Match[str], Settings], Intent | None]
 
+# The wake word often lands in the transcript too ("Hey Jarvis, what time is it?", or a
+# clipped "…vis, what time is it?"): "jarvis" is the stand-in until "hey santro" is trained.
 _LEADING = re.compile(
-    r"^(?:(?:hey|ok|okay)\s+)?(?:santro[,!.]?\s+)?(?:please\s+)?"
+    r"^(?:(?:hey|hi|ok|okay)\s+)?(?:(?:santro|j?arvis|vis)[,!.]?\s+)?(?:please\s+)?"
     r"(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?)?"
 )
 # Trailing courtesy words and Indian-English particles ("open vs code da", "thanks pa").
