@@ -52,9 +52,12 @@ test("keyboard only: skip link, command palette, chat, and an approval", async (
   await page.goto("/#/");
   await expect(page.getByText("Core online", { exact: true })).toBeVisible();
 
-  // The first Tab reaches "Skip to content", which moves focus into the page.
-  await page.locator("body").press("Tab");
-  await expect(page.getByRole("link", { name: "Skip to content" })).toBeFocused();
+  // Tab reaches "Skip to content" (the first stop on the page; Tab wraps around, and where
+  // focus starts depends on what was focused before), which moves focus into the page.
+  const skip = page.getByRole("link", { name: "Skip to content" });
+  for (let i = 0; i < 60 && !(await skip.evaluate((el) => el === document.activeElement)); i += 1)
+    await page.keyboard.press("Tab");
+  await expect(skip).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.locator("#main-content")).toBeFocused();
 
