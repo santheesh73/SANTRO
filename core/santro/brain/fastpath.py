@@ -505,7 +505,7 @@ _RULES: list[tuple[str, Matcher]] = [
     (
         r"^(?:what(?:'s| is)\s+the\s+(?:current\s+|exact\s+)?time|what\s+time\s+is\s+it|"
         r"(?:tell\s+me\s+)?the\s+(?:current\s+|exact\s+)?time|time|(?:current|exact)\s+time|"
-        r"what\s+time\s+it\s+is)(?:\s+(?:now|right now|here))?$",
+        r"what\s+time\s+it\s+is|what\s+time|time\s+now)(?:\s+(?:now|right now|here))?$",
         _time,
     ),
     (

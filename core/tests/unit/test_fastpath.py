@@ -115,6 +115,8 @@ CASES: list[tuple[str, str, str | None, dict[str, Any]]] = [
     ("What is the current time", "time", None, {}),
     ("what's the exact time now", "time", None, {}),
     ("current time please", "time", None, {}),
+    ("What time", "time", None, {}),
+    ("time now", "time", None, {}),
     ("what is the current date", "date", None, {}),
     ("what date is it today", "date", None, {}),
     # C10 golden-eval findings: Indian-English particles, focus, start, volume, help, titles
