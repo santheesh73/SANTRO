@@ -5,6 +5,7 @@
 * ``python -m voice setup [--only stt,wakeword,tts]``: download the models for your profile.
 * ``python -m voice check``: list missing models (exit 1 if any).
 * ``python -m voice devices``: list audio devices (ids for ``[voice] input_device``).
+* ``python -m voice mic``: record 3 s and say whether Santro hears you (silence, too quiet, speech).
 """
 
 from __future__ import annotations
@@ -165,6 +166,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     setup.add_argument("--stt-model", default=None, help="whisper size, e.g. tiny.en")
     sub.add_parser("check", help="list missing speech models")
     sub.add_parser("devices", help="list audio input/output devices")
+    mic = sub.add_parser("mic", help="record a few seconds: does Santro hear you?")
+    mic.add_argument("--seconds", type=float, default=3.0)
+    mic.add_argument("--device", default=None, help="an input id from `devices`")
     latency = sub.add_parser("latency", help="summarise voice_latency_ms from the voice log")
     latency.add_argument("--last", type=int, default=20, help="how many recent turns to show")
     args = parser.parse_args(argv)
@@ -190,6 +194,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         from santro.config import get_paths
 
         return latency_report(get_paths().logs / "voice.jsonl", args.last)
+    if args.command == "mic":
+        from voice.mictest import run as mic_test
+
+        device = args.device or _config_from_settings().input_device
+        return mic_test(device, args.seconds)
     if args.command == "devices":
         from voice.capture import list_devices
 

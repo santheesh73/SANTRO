@@ -434,7 +434,9 @@ class VoicePipeline:
         if self.state == "speaking":
             self.stop_speaking()
         if self.ptt.press(self._clock()):
-            self._begin("ptt")
+            # Holding the key *is* the signal: keep everything from the press on (plus the
+            # pre-roll), instead of waiting for the VAD, which can miss a quiet or far microphone.
+            self._begin("ptt", keep_preroll=True)
 
     def release(self) -> None:
         if self.ptt.release() and self._utterance is not None:
