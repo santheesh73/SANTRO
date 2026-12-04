@@ -10,7 +10,7 @@ from sqlmodel import SQLModel
 
 import santro.storage.models  # noqa: F401  (registers tables on SQLModel.metadata)
 from santro.config.paths import get_paths
-from santro.storage.db import sqlite_url
+from santro.storage.db import include_object, sqlite_url
 
 config = context.config
 if config.config_file_name is not None:
@@ -28,6 +28,7 @@ def run_migrations_offline() -> None:
         target_metadata=target_metadata,
         literal_binds=True,
         render_as_batch=True,
+        include_object=include_object,
     )
     with context.begin_transaction():
         context.run_migrations()
@@ -41,7 +42,10 @@ def run_migrations_online() -> None:
     )
     with connectable.connect() as connection:
         context.configure(
-            connection=connection, target_metadata=target_metadata, render_as_batch=True
+            connection=connection,
+            target_metadata=target_metadata,
+            render_as_batch=True,
+            include_object=include_object,
         )
         with context.begin_transaction():
             context.run_migrations()

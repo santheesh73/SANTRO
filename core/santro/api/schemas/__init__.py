@@ -1,4 +1,4 @@
-"""Contract-mirrored Pydantic models (``contracts/CONTRACT.md`` §2–§5, §9).
+"""Contract-mirrored Pydantic models (``contracts/CONTRACT.md`` §2–§5, §8, §9).
 
 This package is the single Python source of truth for the wire format. Both the mock server
 (``scripts/mock_server.py``) and the real core import from here, and
@@ -17,6 +17,14 @@ from santro.api.schemas.common import (
     new_id,
     utcnow,
 )
+from santro.api.schemas.evals import (
+    EVAL_CATEGORIES,
+    EvalApproval,
+    EvalCase,
+    EvalExpect,
+    EvalRoute,
+    EvalToolCall,
+)
 from santro.api.schemas.events import (
     EVENT_ADAPTER,
     EVENT_TYPES,
@@ -31,6 +39,7 @@ from santro.api.schemas.models import (
     Action,
     ApiError,
     Approval,
+    AudioDevice,
     Channel,
     ErrorCode,
     ErrorResponse,
@@ -46,6 +55,7 @@ from santro.api.schemas.models import (
     Settings,
     Tier,
     Tool,
+    VoiceDevices,
     VoiceState,
     VoiceStatus,
 )
@@ -69,6 +79,7 @@ __all__ = [
     "CONTRACT_HEADER",
     "CONTRACT_VERSION",
     "ERROR_HTTP_STATUS",
+    "EVAL_CATEGORIES",
     "EVENT_ADAPTER",
     "EVENT_TYPES",
     "TIER_ORDER",
@@ -77,12 +88,18 @@ __all__ = [
     "ApiError",
     "Approval",
     "ApprovalDecision",
+    "AudioDevice",
     "Benchmark",
     "Channel",
     "ClientPing",
     "ContractModel",
     "ErrorCode",
     "ErrorResponse",
+    "EvalApproval",
+    "EvalCase",
+    "EvalExpect",
+    "EvalRoute",
+    "EvalToolCall",
     "EventBase",
     "Fact",
     "FactCreate",
@@ -109,6 +126,7 @@ __all__ = [
     "Tool",
     "ToolUpdate",
     "UtcDatetime",
+    "VoiceDevices",
     "VoiceState",
     "VoiceStatus",
     "format_ts",

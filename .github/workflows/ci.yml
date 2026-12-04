@@ -16,25 +16,38 @@ jobs:
   quality:
     name: lint · types · contract
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.0
         with:
           enable-cache: true
-      - run: uv sync --locked
+      - run: uv sync --locked --extra voice --extra wakeword
       - name: ruff
         run: |
-          uv run ruff check .
-          uv run ruff format --check .
+          uv run --extra voice --extra wakeword ruff check .
+          uv run --extra voice --extra wakeword ruff format --check .
       - name: mypy (strict)
         working-directory: core
-        run: uv run mypy santro ../scripts
+        run: uv run --extra voice --extra wakeword mypy santro voice evals ../scripts ../models/wakeword
+      - name: mypy (Windows code paths of the OS adapters)
+        working-directory: core
+        run: uv run --extra voice --extra wakeword mypy --platform win32 santro/tools/servers
       - name: contract drift
-        run: uv run python scripts/check_contract.py
+        run: uv run --extra voice --extra wakeword python scripts/check_contract.py
+      - name: benchmark (dry run)
+        run: uv run python scripts/benchmark.py --dry-run --no-models
+      - name: eval cases are valid (schema, ids, tools, args, approvals)
+        run: uv run --extra voice --extra wakeword python core/evals/run_evals.py --validate
+      - name: eval cases (golden + seed; scripted model; checks the cases and the non-model path)
+        run: >-
+          uv run --extra voice --extra wakeword python core/evals/run_evals.py --fake --quiet
+          --report "$RUNNER_TEMP/eval-report.md"
 
   tests:
     name: pytest (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -44,7 +57,114 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.0
         with:
           enable-cache: true
-      - run: uv sync --locked
+      - run: uv sync --locked --extra voice --extra wakeword
+      - name: proxy diagnostics
+        run: uv run --extra voice --extra wakeword python -c "import urllib.request; print(urllib.request.getproxies())"
+      - name: chromium (browser tool server tests)
+        run: uv run --extra voice --extra wakeword playwright install ${{ runner.os == 'Linux' && '--with-deps' || '' }} chromium
+      - name: voice test models (wake word + whisper tiny.en)
+        run: uv run --extra voice --extra wakeword python -m voice setup --only stt,wakeword --stt-model tiny.en --model-dir ~/.santro-voice-test-models
       - name: pytest
         working-directory: core
-        run: uv run pytest --cov --cov-report=term-missing:skip-covered
+        env:
+          SANTRO_VOICE_TEST_MODELS: ~/.santro-voice-test-models
+          SANTRO_REQUIRE_VOICE_MODELS: "1"
+        run: uv run --extra voice --extra wakeword pytest --cov --cov-report=term-missing:skip-covered
+      - name: end-to-end smoke (real core process, scripted model)
+        run: uv run --extra voice --extra wakeword python scripts/e2e_smoke.py --fake
+      - name: setup script (dry run)
+        if: runner.os != 'Windows'
+        run: bash scripts/setup.sh --dry-run --no-models
+      - name: setup script (dry run, PowerShell 7 and Windows PowerShell 5.1)
+        if: runner.os == 'Windows'
+        run: |
+          pwsh -NoProfile -File scripts/setup.ps1 -DryRun -NoModels
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/setup.ps1 -DryRun -NoModels
+
+  wakeword:
+    name: wake-word training smoke (--smoke)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          enable-cache: true
+      - run: uv sync --locked --extra voice --extra wakeword
+      - name: train hey_santro end to end (tiny config, real Piper voice)
+        run: >-
+          uv run --extra voice --extra wakeword python models/wakeword/train_hey_santro.py --smoke
+          --model-dir ${{ runner.temp }}/voice-models
+          --output ${{ runner.temp }}/wakeword/hey_santro.onnx
+          --report ${{ runner.temp }}/wakeword/report.json
+      - name: the trained model loads in the live detector
+        run: >-
+          uv run --extra voice --extra wakeword python -c "from pathlib import Path;
+          from voice.wakeword import resolve_models, WakeWordDetector;
+          d = WakeWordDetector(resolve_models(Path(r'${{ runner.temp }}/voice-models'),
+          Path(r'${{ runner.temp }}/wakeword'), 'hey_santro'));
+          assert not d.files.fallback; print('loaded', d.files.model)"
+
+  app:
+    name: app (lint · types · unit · e2e on mock · build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+        working-directory: .
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: app/package.json
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: app/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - name: generated contract types are up to date
+        run: pnpm gen:types && git diff --exit-code -- src/api
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm format:check
+      - run: pnpm test
+      - run: pnpm exec playwright install --with-deps chromium
+      - name: e2e against the mock server
+        run: pnpm e2e
+      - name: e2e against the real core (scripted model; mock-only tests skip themselves)
+        run: pnpm e2e
+        env:
+          E2E_TARGET: real
+      - run: pnpm build
+
+  desktop-shell:
+    name: desktop shell (Rust · fmt · clippy · tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: app/src-tauri
+    steps:
+      - uses: actions/checkout@v7
+      - name: Tauri's Linux build dependencies
+        working-directory: .
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri
+      - name: the web bundle the shell embeds (an empty stand-in is enough to compile)
+        run: mkdir -p ../dist && touch ../dist/index.html
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test

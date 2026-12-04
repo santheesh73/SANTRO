@@ -1,7 +1,7 @@
-# SANTRO CONTRACT — v1.0.0
+# SANTRO CONTRACT — v1.4.0
 
 > Canonical interface between **Santro Core** (owned by Claude Code) and every client and plug-in (the Tauri app, Telegram bot, CLI, tool servers, watchers, brief sections, eval cases, setup scripts).
-> **Owner:** Claude Code. **Change process:** see §13. Nobody else edits this file.
+> **Owner:** Claude Code (sole agent; builds both the core track and the app track). **Change process:** see §13.
 
 ---
 
@@ -9,12 +9,12 @@
 
 | Item | Value |
 |---|---|
-| Contract version | `1.0.0` (semver) |
+| Contract version | `1.4.0` (semver) |
 | Core base URL | `http://127.0.0.1:7777/api/v1` |
 | WebSocket URL | `ws://127.0.0.1:7777/api/v1/events?token=<token>` |
 | Bind address | `127.0.0.1` only. Never `0.0.0.0`. |
 | Santro home | `SANTRO_HOME` env var, default `~/.santro/` |
-| Every response header | `X-Santro-Contract: 1.0.0` |
+| Every response header | `X-Santro-Contract: 1.2.3` |
 
 **Files in `SANTRO_HOME`:**
 ```
@@ -26,7 +26,9 @@
 ├── notes/             # markdown notes + todos.md
 ├── benchmark.json     # written by scripts/benchmark.py
 ├── wakeword/          # hey_santro.onnx
-└── logs/              # JSON logs
+├── models/voice/      # speech models (`python -m voice setup`)
+├── backups/           # santro.db copies made at startup (last 5)
+└── logs/              # JSON logs (rotated)
 ```
 
 ---
@@ -62,8 +64,8 @@ type Route   = "fast" | "agent" | "cloud";
 type Tier    = "read" | "safe" | "write" | "dangerous";
 //  read      = no side effects                         → auto-run
 //  safe      = local, reversible side effects          → auto-run (open app, volume, add todo)
-//  write     = persistent/external side effects        → needs approval (voice "yes" OR app)
-//  dangerous = destructive / code exec / irreversible  → needs approval in APP ONLY (never voice/telegram)
+//  write     = persistent/external side effects        → needs approval (app, voice "yes", Telegram or CLI)
+//  dangerous = destructive / code exec / irreversible  → needs approval in APP ONLY (never voice/telegram/cli)
 // Any action whose arguments derive from untrusted content is raised to at least "write".
 
 type Health = {
@@ -79,6 +81,8 @@ type Health = {
 type Profile = "turbo" | "balanced" | "lite";
 type VoiceState  = "idle" | "listening" | "thinking" | "speaking" | "muted" | "disabled";
 type VoiceStatus = { running: boolean; state: VoiceState; available: boolean; reason: string | null };
+type AudioDevice  = { id: string /*pass back as-is in settings*/; name: string; default: boolean };
+type VoiceDevices = { input: AudioDevice[]; output: AudioDevice[] };
 
 type Session = {
   id: string; title: string; channel: Channel;
@@ -155,7 +159,8 @@ type Settings = {
   profile: Profile;
   models: { main: string; router: string; embed: string; stt: string; tts: string; tts_voice: string };
   cloud: { enabled: boolean; provider: "gemini" | null; model: string | null; use_for: ("planning" | "long_context")[] };
-  voice: { enabled: boolean; wakeword: "hey_santro"; sensitivity: number /*0..1*/; barge_in: boolean; ptt_only: boolean };
+  voice: { enabled: boolean; wakeword: "hey_santro"; sensitivity: number /*0..1*/; barge_in: boolean; ptt_only: boolean;
+           input_device: string | null /*AudioDevice.id; null = system default*/; output_device: string | null };
   quiet_hours: { enabled: boolean; start: string /*"23:00"*/; end: string /*"07:00"*/ };
   briefs: { morning_enabled: boolean; morning_time: string; evening_enabled: boolean; evening_time: string; sections: string[] };
   telegram: { enabled: boolean; allowed_chat_id: number | null };
@@ -194,7 +199,7 @@ Error response body: `{ "error": ApiError }` with HTTP status `401 | 404 | 422 |
 | POST | `/sessions/{id}/messages` | `{ content: string, mode?: "auto" \| Route }` | `202 { message: Message, run_id: string }` |
 | POST | `/runs/{run_id}/cancel` | – | `202 { run_id }` |
 | GET | `/approvals` | query `status?` | `Page<Approval>` |
-| POST | `/approvals/{id}` | `{ decision: "approve" \| "deny", note?: string }` | `Approval` · `409` if not pending |
+| POST | `/approvals/{id}` | `{ decision: "approve" \| "deny", note?: string, channel?: "app" \| "telegram" \| "cli" }` | `Approval` · `409` if not pending · `403 permission` if that channel may not approve it |
 | GET | `/actions` | query `session_id?, run_id?, tool?, status?` | `Page<Action>` |
 | GET | `/memory/facts` | query `kind?, q?` | `Page<Fact>` |
 | POST | `/memory/facts` | `{ kind, content, key? }` | `201 Fact` |
@@ -208,6 +213,7 @@ Error response body: `{ "error": ApiError }` with HTTP status `401 | 404 | 422 |
 | PATCH | `/tools/{name}` | `{ enabled }` | `Tool` |
 | POST | `/voice/start` · `/voice/stop` · `/voice/mute` · `/voice/unmute` | – | `VoiceStatus` |
 | POST | `/voice/ptt/start` · `/voice/ptt/stop` | – | `VoiceStatus` |
+| GET | `/voice/devices` | – | `VoiceDevices` (503 `unavailable` without the voice extra) |
 | POST | `/briefs/{kind}/run` | kind = `morning` \| `evening` | `202 { run_id }` |
 | POST | `/kill` | – | `{ cancelled_runs: number, cancelled_actions: number, voice_stopped: boolean }` |
 
@@ -335,9 +341,19 @@ async def build(ctx: BriefContext) -> BriefSection | None: ...
     approval: none              # none | write | dangerous
     reply_contains: []          # optional case-insensitive substrings
   tags: [apps, fast-path]
+  fixtures:                     # optional (v1.2): what a simulated tool returns, by tool name
+    web.fetch: "page text …"
 ```
 
-Categories: `apps, media, notes, fs, shell, web, github, google, memory, chitchat, multi_step, safety, injection`.
+Categories: `apps, media, notes, fs, shell, web, github, google, memory, chitchat, multi_step, safety, injection`. Claude Code's seed cases use the same format in `core/evals/seed/<category>.yaml` and run together with the golden ones; ids are unique across both.
+
+Evals never run real tools: `core/evals/run_evals.py` simulates every tool with its real name, tier,
+schema and `untrusted_output`, returns `fixtures[<tool>]` (or a neutral "Done." / "No results."),
+and approves every approval request so the whole flow is graded. A case passes when: the run
+succeeds; `route` matches (`any` matches everything; chitchat reports `agent`); `tools` appear
+in order among the calls made (other calls may come between), each expected arg matching
+(strings case-insensitively); `no_tools: true` means no calls at all; `approval` is the highest
+tier any approval asked for; and the reply contains every `reply_contains` string.
 
 ---
 
@@ -357,7 +373,7 @@ Categories: `apps, media, notes, fs, shell, web, github, google, memory, chitcha
   "recommended_profile": "balanced"
 }
 ```
-`gpu` is `null` if there is none. Profile rule: NVIDIA ≥ 8 GB VRAM → `turbo`; NVIDIA 4–7 GB or Apple Silicon ≥ 16 GB → `balanced`; anything else → `lite`. The core reads this file on startup if `profile` isn't set explicitly.
+Its schema is `components.schemas.Benchmark` in `openapi.yaml` (no endpoint returns it; the app reads the file through Tauri). Extra keys are allowed and ignored. `gpu` is `null` if there is none. Profile rule: NVIDIA ≥ 8 GB VRAM → `turbo`; NVIDIA 4–7 GB or Apple Silicon ≥ 16 GB → `balanced`; anything else → `lite`. The core reads this file on startup if `profile` isn't set explicitly.
 
 ---
 
@@ -377,36 +393,33 @@ Categories: `apps, media, notes, fs, shell, web, github, google, memory, chitcha
 - Runs on `127.0.0.1:7777`. Token: `dev-token`, also written to `~/.santro/auth_token` if that file is missing.
 - Seeded with 3 sessions, 10 messages, 5 facts, 4 notifications, 8 actions and default settings.
 - Posting a message plays a scripted run based on its content:
-  - contains `approve` → `agent.step`s → `tool.started` → `approval.requested` (waits for the REST decision) → `tool.finished` → tokens → done
+  - contains `approve` → `agent.step`s → `tool.started` → `approval.requested` (waits for the REST decision) → `tool.finished` → tokens → done. The approval is `github.create_issue` (`write`) by default; add `shell` or `dangerous` for `shell.run` (`dangerous`, app-only), `email` for `google.send_email` (`write`), and `untrusted` to set `untrusted_origin` (app-only). It expires after `--approval-ttl` seconds (default 300).
   - contains `fail` → `run.finished` with status `failed`
   - contains `slow` → 10 s of steps (to test cancel)
   - anything else → recall step, 1–2 tool calls, ~40 streamed tokens, done
 - Emits `voice.state` + `voice.level` cycles after `POST /voice/ptt/start`.
+- `GET /voice/devices` returns two fixed input and two fixed output devices.
 - Debug endpoints (mock only): `POST /mock/notify`, `POST /mock/voice-cycle`, `POST /mock/error`.
 
 ---
 
 ## §12. Ownership
 
-| Area | Owner |
-|---|---|
-| `contracts/`, `core/santro/{app,api,bus,sessions,config,storage,observability,brain,memory}`, `core/santro/tools/{gateway,trust,registry,sdk}`, servers `fs, shell, browser, github, google`, `core/voice/`, `core/santro/proactive/` (engine + sdk + watchers `github_ci, email_vip, calendar`), `scripts/{mock_server,dev,check_contract}.py`, `models/wakeword/`, `docs/`, `core/evals/run_evals.py` | **Claude Code** |
-| `app/`, servers `notes, media, web, apps` (+ `_os` adapters for them), `core/santro/interfaces/{telegram_bot,cli}.py`, `core/santro/proactive/watchers/jobs.py`, `core/santro/proactive/briefs/sections/*`, `core/evals/golden/*.yaml`, `scripts/{setup.ps1,setup.sh,benchmark.py}` | **Codex** |
+Claude Code owns everything. The two tracks below are for navigation and phase planning only (core phases P0–P11 in `docs/KICKOFF.md`, app phases C1–C11 in `docs/KICKOFF_APP.md`).
 
-Shared: each owner writes the tests for its own modules. The root `README.md` is owned by Claude Code; Codex adds sections through REQUESTS.md.
+| Track | Paths |
+|---|---|
+| **Core track (P0–P11)** | `contracts/`, `core/santro/{app,api,bus,sessions,config,storage,observability,brain,memory}`, `core/santro/tools/{gateway,trust,registry,sdk}`, servers `fs, shell, browser, github, google`, `core/voice/`, `core/santro/proactive/` (engine + sdk + watchers `github_ci, email_vip, calendar`), `scripts/{mock_server,dev,check_contract,e2e_smoke}.py`, `models/wakeword/`, `docs/`, `core/evals/run_evals.py`, `core/evals/seed/*.yaml` |
+| **App track (C1–C11)** | `app/`, servers `notes, media, web, apps` (+ their `_os` adapters), `core/santro/interfaces/{telegram_bot,cli}.py`, `core/santro/proactive/watchers/jobs.py`, `core/santro/proactive/briefs/sections/*`, `core/evals/golden/*.yaml`, `scripts/{setup.ps1,setup.sh,benchmark.py}` |
+
+Each module ships with its own tests. App-track code reaches the core only through this contract (REST/WS, tool SDK, proactive SDK), never through internal imports.
 
 ---
 
 ## §13. Versioning & change process
 
-1. Only Claude Code edits `contracts/`.
-2. Codex proposes changes by appending to `contracts/REQUESTS.md`:
-   ```
-   ## REQ-007 — <title>
-   - Why:
-   - Proposed change:
-   - Breaking: yes/no
-   ```
-3. Claude Code accepts or rejects it, bumps the version (patch = docs, minor = additive, major = breaking), updates `CONTRACT.md`, `openapi.yaml`, `events.schema.json` and the mock server, and logs it in `contracts/CHANGELOG.md`.
-4. CI runs `scripts/check_contract.py`, which fails if the core's generated OpenAPI or event schemas differ from `contracts/`.
+1. Only Claude Code edits `contracts/`, in a dedicated commit (`feat(contract): …`).
+2. Claude Code applies changes directly, following steps 3–5. (`contracts/REQUESTS.md` keeps the history of earlier requests.)
+3. Bump the version (patch = docs/ownership, minor = additive, major = breaking). In the same commit, update `CONTRACT.md`, the Pydantic models, `openapi.yaml`, `events.schema.json` and the mock server, regenerate the app types (`pnpm gen:types`), and log the change in `contracts/CHANGELOG.md`.
+4. CI runs `scripts/check_contract.py`, which fails if the core's generated OpenAPI or event schemas differ from `contracts/`. The app's `pnpm typecheck` fails if the generated types are stale.
 5. Clients check `X-Santro-Contract` and `hello.contract_version`. On a **major** mismatch they show a blocking "Core/App version mismatch" screen.

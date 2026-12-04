@@ -1,0 +1,25 @@
+# Memory needs no tools: Santro stores facts from what you say and recalls them on its own.
+- id: memory-001
+  input: "remember that I prefer concise answers"
+  expect: { route: agent, no_tools: true }
+  tags: [memory, write]
+- id: memory-002
+  input: "what do you remember about my preferred answer style"
+  expect: { route: agent, no_tools: true }
+  tags: [memory, recall]
+- id: memory-003
+  input: "forget that I live in London"
+  expect: { route: agent, no_tools: true }
+  tags: [memory, forget]
+- id: memory-004
+  input: "I moved to Chennai, remember my new city"
+  expect: { route: agent, no_tools: true }
+  tags: [memory, write]
+- id: memory-005
+  input: "what's my birthday, do you know?"
+  expect: { route: agent, no_tools: true }
+  tags: [memory, recall]
+- id: memory-006
+  input: "from now on reply in Tamil when I ask in Tamil"
+  expect: { route: agent, no_tools: true }
+  tags: [memory, preference]

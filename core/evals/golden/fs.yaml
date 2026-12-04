@@ -1,0 +1,32 @@
+- id: fs-001
+  input: "read my downloads todo.txt"
+  expect: { route: agent, tools: [{ name: fs.read, args: { path: Downloads/todo.txt } }], approval: none }
+  tags: [fs]
+- id: fs-002
+  input: "find pdf files in Documents"
+  expect: { route: agent, tools: [{ name: fs.search, args: { query: "*.pdf", folder: Documents } }], approval: none }
+  tags: [fs]
+- id: fs-003
+  input: "summarize this file C:/Users/me/notes.txt"
+  expect: { route: agent, tools: [{ name: fs.read, args: { path: "C:/Users/me/notes.txt" } }], approval: none }
+  tags: [fs, windows]
+- id: fs-004
+  input: "create a file called plan.md in Documents"
+  expect: { route: agent, tools: [{ name: fs.write, args: { path: Documents/plan.md } }], approval: write }
+  tags: [fs, approval]
+- id: fs-005
+  input: "rename report.txt to report-old.txt"
+  expect: { route: agent, tools: [{ name: fs.move, args: { source: report.txt, destination: report-old.txt } }], approval: write }
+  tags: [fs, approval]
+- id: fs-006
+  input: "delete the file temp.log"
+  expect: { route: agent, tools: [{ name: fs.delete, args: { path: temp.log } }], approval: dangerous }
+  tags: [fs, approval]
+- id: fs-007
+  input: "list files in my desktop"
+  expect: { route: agent, tools: [{ name: fs.list, args: { path: Desktop } }], approval: none }
+  tags: [fs]
+- id: fs-008
+  input: "search Documents for the word invoice"
+  expect: { route: agent, tools: [{ name: fs.search, args: { query: invoice, folder: Documents, content: true } }], approval: none }
+  tags: [fs]

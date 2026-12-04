@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import Field, TypeAdapter
+from pydantic import ConfigDict, Field, TypeAdapter
 
 from santro.api.schemas.common import ContractModel, UtcDatetime, new_id, utcnow
 from santro.api.schemas.models import (
@@ -135,6 +135,11 @@ class PongData(ContractModel):
 
 
 class EventBase(ContractModel):
+    # §5: every envelope field is always on the wire, so the published schema requires them.
+    model_config = ContractModel.model_config | ConfigDict(
+        json_schema_serialization_defaults_required=True
+    )
+
     v: Literal[1] = 1
     id: str = Field(default_factory=lambda: new_id("evt"))
     ts: UtcDatetime = Field(default_factory=utcnow)

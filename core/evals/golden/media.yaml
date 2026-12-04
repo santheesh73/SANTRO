@@ -1,0 +1,66 @@
+- id: media-001
+  input: "santro, play next song"
+  expect:
+    route: fast
+    tools:
+      - name: media.next
+        args: {}
+    no_tools: false
+    approval: none
+    reply_contains: []
+  tags: ["media"]
+- id: media-002
+  input: "pause the music"
+  expect:
+    route: fast
+    tools:
+      - name: media.play_pause
+        args: {}
+    no_tools: false
+    approval: none
+    reply_contains: []
+  tags: ["media"]
+- id: media-003
+  input: "go back one track"
+  expect:
+    route: fast
+    tools:
+      - name: media.previous
+        args: {}
+    no_tools: false
+    approval: none
+    reply_contains: []
+  tags: ["media"]
+- id: media-004
+  input: "what is the system volume"
+  expect:
+    route: fast
+    tools:
+      - name: media.volume_get
+        args: {}
+    no_tools: false
+    approval: none
+    reply_contains: []
+  tags: ["media"]
+- id: media-005
+  input: "set volume to 35 percent"
+  expect:
+    route: fast
+    tools:
+      - name: media.volume_set
+        args: {"level": 35}
+    no_tools: false
+    approval: none
+    reply_contains: []
+  tags: ["media"]
+- id: media-006
+  input: "mute the speakers"
+  expect:
+    route: fast
+    tools:
+      - name: media.mute
+        args: {"on": true}
+    no_tools: false
+    approval: none
+    reply_contains: []
+  tags: ["media"]

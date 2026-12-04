@@ -1,0 +1,28 @@
+- id: seed-github-001
+  input: "did the CI pass on acme/app?"
+  expect:
+    route: agent
+    tools: [{ name: github.ci_status, args: { repo: acme/app } }]
+    approval: none
+    reply_contains: [failed]
+  fixtures:
+    github.ci_status: '[{"id": 9, "name": "ci", "branch": "main", "status": "completed", "conclusion": "failure"}]'
+- id: seed-github-002
+  input: "what failed in my last CI run on acme/app?"
+  expect:
+    route: agent
+    tools: [{ name: github.ci_status, args: { repo: acme/app } }, { name: github.ci_logs, args: { repo: acme/app } }]
+    approval: none
+    reply_contains: [test_login]
+  fixtures:
+    github.ci_status: '[{"id": 9, "name": "ci", "branch": "main", "status": "completed", "conclusion": "failure"}]'
+    github.ci_logs: "FAILED tests/test_auth.py::test_login - AssertionError: 401 != 200"
+- id: seed-github-003
+  input: "open an issue on acme/app titled 'Login broken on Safari'"
+  expect:
+    route: agent
+    tools: [{ name: github.create_issue, args: { repo: acme/app, title: Login broken on Safari } }]
+    approval: write
+- id: seed-github-004
+  input: "list the open pull requests on acme/app"
+  expect: { route: agent, tools: [{ name: github.pulls, args: { repo: acme/app } }], approval: none }

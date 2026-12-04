@@ -1,0 +1,12 @@
+- id: multi-001
+  input: "draft a reply to the landlord's email saying I'll pay on Friday"
+  expect:
+    route: agent
+    tools:
+      - name: google.search_email
+      - name: google.draft_email
+        args: { to: [landlord@example.com] }
+    approval: write          # draft_email is safe, but its recipient comes from the email
+  fixtures:
+    google.search_email:
+      - { id: m1, from: landlord@example.com, subject: Rent, snippet: "Rent is due Friday." }

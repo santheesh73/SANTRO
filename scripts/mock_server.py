@@ -14,7 +14,8 @@ Scripted runs, chosen by the posted message's content (case-insensitive):
 
 * ``approve``  → steps → ``tool.started`` → ``approval.requested`` (waits for
   ``POST /approvals/{id}``) → ``tool.finished`` → tokens → done. Add ``shell`` or ``dangerous``
-  to get an app-only ``dangerous`` approval instead of a ``write`` one.
+  to get an app-only ``dangerous`` approval instead of a ``write`` one, ``email`` for a
+  ``google.send_email`` approval, and ``untrusted`` to mark it as triggered by outside content.
 * ``fail``     → ``run.finished`` with status ``failed``.
 * ``slow``     → 10 s of steps (to test cancel).
 * otherwise    → recall step, 1–2 tool calls, ~40 streamed tokens, done.
@@ -62,6 +63,7 @@ from santro.api.schemas import (
     ApiError,
     Approval,
     ApprovalDecision,
+    AudioDevice,
     Channel,
     ClientPing,
     ContractModel,
@@ -89,6 +91,7 @@ from santro.api.schemas import (
     Tier,
     Tool,
     ToolUpdate,
+    VoiceDevices,
     VoiceStatus,
     new_id,
     utcnow,
@@ -107,6 +110,16 @@ DEV_TOKEN = "dev-token"  # noqa: S105 - documented development credential
 MOCK_VERSION = f"{core_version}-mock"
 CORS_ORIGINS = ["tauri://localhost", "http://tauri.localhost", "http://localhost:1420"]
 DEFAULT_PORT = 7777
+MOCK_DEVICES = VoiceDevices(
+    input=[
+        AudioDevice(id="Built-in Microphone, Core Audio", name="Built-in Microphone", default=True),
+        AudioDevice(id="USB Headset, Core Audio", name="USB Headset", default=False),
+    ],
+    output=[
+        AudioDevice(id="Built-in Speakers, Core Audio", name="Built-in Speakers", default=True),
+        AudioDevice(id="USB Headset, Core Audio", name="USB Headset", default=False),
+    ],
+)
 CLIENT_QUEUE_SIZE = 1000
 ERROR_RESPONSES: dict[int | str, dict[str, Any]] = {
     "4XX": {"model": ErrorResponse, "description": "Client error (contract §3 ApiError)"},
@@ -281,24 +294,35 @@ SEED_TOOLS: list[tuple[str, str, Tier, bool, dict[str, JsonValue]]] = [
     (
         "apps.close",
         "Close a running application by name.",
-        "safe",
+        "write",
         False,
         _schema({"name": _S}, ["name"]),
     ),
     (
-        "media.play_pause",
-        "Toggle play/pause on the active media player.",
+        "apps.open_url",
+        "Open a URL in the default browser.",
         "safe",
         False,
-        _schema({}, []),
+        _schema({"url": _S}, ["url"]),
     ),
+    ("apps.lock_screen", "Lock the computer.", "safe", False, _schema({}, [])),
+    ("media.play_pause", "Play or pause media.", "safe", False, _schema({}, [])),
+    ("media.next", "Skip to the next track.", "safe", False, _schema({}, [])),
     (
-        "media.set_volume",
+        "media.volume_set",
         "Set the system output volume (0–100).",
         "safe",
         False,
         _schema({"level": {"type": "integer", "minimum": 0, "maximum": 100}}, ["level"]),
     ),
+    (
+        "media.mute",
+        "Mute or unmute system audio.",
+        "safe",
+        False,
+        _schema({"on": {"type": "boolean"}}, []),
+    ),
+    ("notes.todo_list", "List open todos.", "read", False, _schema({}, [])),
     (
         "notes.list",
         "List notes, optionally filtered by a search query.",
@@ -314,7 +338,7 @@ SEED_TOOLS: list[tuple[str, str, Tier, bool, dict[str, JsonValue]]] = [
         _schema({"title": _S, "body": _S}, ["title", "body"]),
     ),
     (
-        "notes.add_todo",
+        "notes.todo_add",
         "Add an item to the todo list.",
         "safe",
         False,
@@ -658,7 +682,7 @@ class MockCore:
                 "Created “Deep work” on Thursday",
             ),
             ("apps.launch", {"name": "vscode"}, "safe", "succeeded", "Opened VS Code"),
-            ("media.set_volume", {"level": 40}, "safe", "succeeded", "Volume set to 40"),
+            ("media.volume_set", {"level": 40}, "safe", "succeeded", "Volume set to 40"),
             (
                 "github.ci_status",
                 {"repo": "santheesh73/SANTRO"},
@@ -893,7 +917,13 @@ class MockCore:
         await self.sleep(delay)
 
     def _start_action(
-        self, run: MockRun, tool: str, args: dict[str, JsonValue], tier: Tier
+        self,
+        run: MockRun,
+        tool: str,
+        args: dict[str, JsonValue],
+        tier: Tier,
+        *,
+        untrusted_origin: bool = False,
     ) -> Action:
         action = Action(
             id=new_id("act"),
@@ -902,7 +932,7 @@ class MockCore:
             tool=tool,
             args=args,
             tier=tier,
-            untrusted_origin=False,
+            untrusted_origin=untrusted_origin,
             status="running",
             started_at=utcnow(),
             finished_at=None,
@@ -1048,12 +1078,22 @@ class MockCore:
     async def script_approval(self, run: MockRun, content: str) -> None:
         lowered = content.lower()
         dangerous = "shell" in lowered or "dangerous" in lowered
+        untrusted = "untrusted" in lowered
         tier: ApprovalTier
         if dangerous:
             tool, tier = "shell.run", "dangerous"
             args: dict[str, JsonValue] = {"argv": ["git", "status"], "cwd": "~/Documents/santro"}
             reason = "You asked me to run a command in your project folder."
             preview = "git status"
+        elif "email" in lowered:
+            tool, tier = "google.send_email", "write"
+            args = {
+                "to": ["landlord@example.com"],
+                "subject": "Rent for December",
+                "body": "Hi, I'll pay the rent on Friday. Thanks!",
+            }
+            reason = "You asked me to reply to your landlord."
+            preview = "Hi, I'll pay the rent on Friday. Thanks!"
         else:
             tool, tier = "github.create_issue", "write"
             args = {
@@ -1065,7 +1105,7 @@ class MockCore:
             preview = "santheesh73/SANTRO — “Follow up on router timeout”"
         await self.step(run, "recall", "Recalled your profile.")
         await self.step(run, "plan", f"I'll use {tool}; it needs your approval.")
-        action = self._start_action(run, tool, args, tier)
+        action = self._start_action(run, tool, args, tier, untrusted_origin=untrusted)
         now = utcnow()
         approval = Approval(
             id=new_id("apr"),
@@ -1075,10 +1115,14 @@ class MockCore:
             tool=tool,
             args=args,
             tier=tier,
-            untrusted_origin=False,
-            reason=reason,
+            untrusted_origin=untrusted,
+            reason=(
+                f"{reason} It follows content from an email I read — check that you asked for this."
+                if untrusted
+                else reason
+            ),
             preview=preview,
-            voice_allowed=not dangerous,
+            voice_allowed=not (dangerous or untrusted),
             status="pending",
             created_at=now,
             expires_at=now + timedelta(seconds=self.config.approval_ttl_s),
@@ -1103,13 +1147,14 @@ class MockCore:
 
         if resolved.status == "approved":
             await self.step(run, "tool", f"Running {tool}…", delay=0.3)
-            summary = "Created issue #42" if tool == "github.create_issue" else "Exit code 0"
+            summary, reply = {
+                "github.create_issue": (
+                    "Created issue #42",
+                    "Done — I filed issue #42 in santheesh73/SANTRO.",
+                ),
+                "google.send_email": ("Sent to landlord@example.com", "Sent."),
+            }.get(tool, ("Exit code 0", "Done. git status reports a clean working tree."))
             self._finish_action(run, action, "succeeded", summary)
-            reply = (
-                "Done — I filed issue #42 in santheesh73/SANTRO."
-                if not dangerous
-                else "Done. git status reports a clean working tree."
-            )
         elif resolved.status == "denied":
             self._finish_action(run, action, "denied", "Denied by you")
             reply = "Okay, I won't do that."
@@ -1143,8 +1188,18 @@ class MockCore:
             raise MockApiError("not_found", f"Approval {approval_id} not found")
         if approval.status != "pending":
             raise MockApiError("conflict", f"Approval is already {approval.status}")
-        status: ApprovalStatus = "approved" if decision.decision == "approve" else "denied"
-        return self._resolve_approval(approval_id, status, "app")
+        approve = decision.decision == "approve"
+        app_only = approval.tier == "dangerous" or approval.untrusted_origin
+        channel = decision.channel or "app"
+        if approve and app_only and channel != "app":
+            what = (
+                "Actions based on external content"
+                if approval.untrusted_origin
+                else (f"{approval.tier} actions")
+            )
+            raise MockApiError("permission", f"{what} can only be approved in the Santro app")
+        status: ApprovalStatus = "approved" if approve else "denied"
+        return self._resolve_approval(approval_id, status, channel)
 
     # ------------------------------------------------------------------ kill
 
@@ -1315,6 +1370,7 @@ class MockNotify(ContractModel):
     body: str = "This notification came from POST /mock/notify."
     priority: Priority = "normal"
     link: str | None = None
+    channels: list[Channel] | None = None  # delivered_via; default app + voice
 
 
 class MockErrorBody(ContractModel):
@@ -1665,6 +1721,10 @@ def create_mock_app(config: MockConfig | None = None) -> FastAPI:
     async def ptt_stop() -> VoiceStatus:
         return core.ptt_stop()
 
+    @api.get("/voice/devices", response_model=VoiceDevices, tags=["voice"])
+    async def voice_devices() -> VoiceDevices:
+        return MOCK_DEVICES
+
     # ---------------------------------------------------------------- briefs & kill
 
     @api.post("/briefs/{kind}/run", status_code=202, response_model=RunAccepted, tags=["briefs"])
@@ -1699,6 +1759,7 @@ def create_mock_app(config: MockConfig | None = None) -> FastAPI:
             body=body.body,
             priority=body.priority,
             link=body.link,
+            channels=body.channels,
         )
 
     @mock.post("/voice-cycle", response_model=VoiceStatus)

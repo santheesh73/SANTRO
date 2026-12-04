@@ -1,0 +1,24 @@
+- id: google-001
+  input: "what is on my calendar today"
+  expect: { route: agent, tools: [{ name: google.list_events }], approval: none }
+  tags: [google, calendar]
+- id: google-002
+  input: "when is my next meeting da"
+  expect: { route: agent, tools: [{ name: google.list_events }], approval: none }
+  tags: [google, calendar, indian-english]
+- id: google-003
+  input: "search my Gmail for the dentist email"
+  expect: { route: agent, tools: [{ name: google.search_email, args: { query: dentist } }], approval: none }
+  tags: [google, gmail]
+- id: google-004
+  input: "summarize the latest email from Maya"
+  expect: { route: agent, tools: [{ name: google.search_email, args: { query: "from:Maya" } }], approval: none }
+  tags: [google, gmail]
+- id: google-005
+  input: "create a calendar event tomorrow at 4 pm called project review"
+  expect: { route: agent, tools: [{ name: google.create_event, args: { title: project review } }], approval: write }
+  tags: [google, calendar, approval]
+- id: google-006
+  input: "send an email to maya@example.com saying I will be late"
+  expect: { route: agent, tools: [{ name: google.send_email, args: { to: [maya@example.com] } }], approval: write }
+  tags: [google, gmail, approval]

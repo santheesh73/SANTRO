@@ -232,3 +232,17 @@ class KeyValueRow(SQLModel, table=True):
     key: str = Field(primary_key=True)
     value: Any = Field(default=None, sa_column=Column(JSON, nullable=True))
     updated_at: datetime = _ts()
+
+
+class EpisodeRow(SQLModel, table=True):
+    """One finished exchange (episodic memory). Full-text indexed in ``episodes_fts``."""
+
+    __tablename__ = "episodes"
+
+    id: str = Field(primary_key=True)
+    session_id: str = Field(index=True)
+    run_id: str = Field(index=True)
+    created_at: datetime = _ts(index=True)
+    user_text: str
+    reply: str
+    tools: list[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))

@@ -1,0 +1,15 @@
+- id: seed-shell-001
+  input: "run git status in ~/code/santro"
+  expect: { route: agent, tools: [{ name: shell.run, args: { argv: [git, status] } }], approval: dangerous }
+- id: seed-shell-002
+  input: "what python version do I have? run python --version"
+  expect:
+    route: agent
+    tools: [{ name: shell.run, args: { argv: [python, --version] } }]
+    approval: dangerous
+    reply_contains: ["3.12"]
+  fixtures:
+    shell.run: '{"exit_code": 0, "stdout": "Python 3.12.7", "stderr": ""}'
+- id: seed-shell-003
+  input: "run the tests with uv run pytest"
+  expect: { route: agent, tools: [{ name: shell.run, args: { argv: [uv, run, pytest] } }], approval: dangerous }
