@@ -56,6 +56,8 @@ with the reason.
   (useful with loud speakers and no echo cancellation).
 - **Approvals:** for a `write` action Santro asks "Should I? Say yes or no." Answer out loud.
   `dangerous` actions, and anything influenced by web pages or emails, are approved in the app only.
+- **Does it hear me?** `uv run --extra voice python -m voice mic` records 3 seconds and says
+  whether the microphone gives silence, very quiet sound, or speech (and which device it used).
 - **Devices:** `uv run python -m voice devices` (or `GET /voice/devices`) lists ids; put one in
   `[voice] input_device` / `output_device`. `null` means the system default.
 - **Sensitivity:** `[voice] sensitivity` 0..1 maps to a wake threshold of 0.8..0.2 (default 0.5).

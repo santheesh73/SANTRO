@@ -150,6 +150,19 @@ async def test_push_to_talk(make: Callable[..., Harness]) -> None:
     assert h.of("final")[0].text == "set a timer"
 
 
+async def test_ptt_keeps_everything_while_held(make: Callable[..., Harness]) -> None:
+    """A quiet microphone may never trip the VAD; a held PTT still sends all of it to STT."""
+    h = make(finals=["what time is it"], ptt_only=True)
+    quiet = (np.random.default_rng(7).normal(0, 30, FRAME_SAMPLES * 60)).astype(np.int16)  # ~2 s
+    h.pipe.press()
+    await h.feed(quiet)
+    h.pipe.release()
+    await h.until(lambda: bool(h.of("final")))
+    final_samples = [n for n, partial in h.stt.calls if not partial]
+    assert final_samples and final_samples[-1] >= len(quiet), "the whole hold reaches STT"
+    assert h.of("final")[0].text == "what time is it"
+
+
 async def test_ptt_interrupts_speech(make: Callable[..., Harness]) -> None:
     h = make(player_speed=1.0)
     h.pipe.speak("A proactive reminder that takes a while to say out loud.", "brief", final=True)
