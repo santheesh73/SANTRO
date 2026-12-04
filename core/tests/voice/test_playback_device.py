@@ -6,7 +6,7 @@ from __future__ import annotations
 import sys
 import threading
 import types
-from typing import Any
+from typing import Any, ClassVar
 
 import numpy as np
 import pytest
@@ -22,7 +22,7 @@ class FakeOutputStream:
     """Plays on a thread like PortAudio: calls ``callback`` until it raises CallbackStop, then
     ``finished_callback``, whose return value must be None (CFFI ``void``)."""
 
-    returned: list[Any] = []
+    returned: ClassVar[list[Any]] = []
 
     def __init__(self, **kwargs: Any) -> None:
         self.callback = kwargs["callback"]
