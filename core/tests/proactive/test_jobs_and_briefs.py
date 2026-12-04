@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
@@ -340,7 +341,10 @@ async def test_sample_morning_brief(tmp_path: Path, capsys: pytest.CaptureFixtur
         brief = await runner.compose("morning")
     rendered = f"{brief.text}\n\n---\nSpoken: {brief.speakable}\n"
     with capsys.disabled():
-        print("\n" + rendered)  # noqa: T201 - C9 asks for the sample brief in the test output
+        # The console may not be UTF-8 (Windows CI uses cp1252): replace what it can't show.
+        encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
+        shown = rendered.encode(encoding, errors="replace").decode(encoding)
+        print("\n" + shown)  # noqa: T201 - C9 asks for the sample brief in the test output
     assert brief.skipped == []
     assert [s.name for s in brief.sections] == [
         "weather", "calendar", "email", "github", "jobs", "todos", "focus",
