@@ -111,6 +111,12 @@ CASES: list[tuple[str, str, str | None, dict[str, Any]]] = [
     ("never mind", "cancel", None, {}),
     ("forget it", "cancel", None, {}),
     ("are you there", "presence", None, {}),
+    # Found on Santheesh's PC (Telegram): needs no model
+    ("What is the current time", "time", None, {}),
+    ("what's the exact time now", "time", None, {}),
+    ("current time please", "time", None, {}),
+    ("what is the current date", "date", None, {}),
+    ("what date is it today", "date", None, {}),
     # C10 golden-eval findings: Indian-English particles, focus, start, volume, help, titles
     ("open vs code da", "open_app", "apps.launch", {"name": "vscode"}),
     ("santro, play next song", "media_next", "media.next", {}),

@@ -39,6 +39,17 @@ os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
 LOOPBACK_HOSTS = ("localhost", "127.0.0.1", "::1")
 
 
+def unreachable(api_base: str | None) -> str:
+    """What to tell the user when the model server can't be reached."""
+    if not api_base:
+        return "I can't reach the cloud model right now."
+    return (
+        f"My AI model isn't running (Ollama at {api_base}). Start Ollama and pull your model "
+        "(e.g. `ollama pull qwen3:4b`). Quick commands like “what time is it” or “add milk to "
+        "my todos” still work."
+    )
+
+
 def ensure_loopback_bypasses_proxy() -> None:
     """Make every HTTP client (LiteLLM's httpx included) talk to Ollama directly.
 
@@ -211,7 +222,7 @@ class LLMClient:
         target = self._fake_target(role) if self.provider == "fake" else self.target(role)
         if target.api_base and not (await self.probe()).reachable:
             # Fail fast: a refused connection can take seconds per attempt (Windows).
-            raise SantroError("unavailable", f"Can't reach the model server at {target.api_base}")
+            raise SantroError("unavailable", unreachable(target.api_base))
         async with self._span(role, target, run_id, session_id) as span:
             try:
                 async with asyncio.timeout(timeout):
@@ -539,8 +550,7 @@ def _map_litellm_error(exc: Exception, target: ModelTarget) -> SantroError:
             f"The model {target.model} is not installed. Run: ollama pull {target.model}",
         )
     if "connection" in name.lower() or "connect" in lowered or "refused" in lowered:
-        where = target.api_base or "the cloud provider"
-        return SantroError("unavailable", f"Can't reach the model server at {where}")
+        return SantroError("unavailable", unreachable(target.api_base))
     if "authentication" in name.lower() or "api key" in lowered:
         return SantroError("unavailable", "The cloud API key was rejected")
     if "ratelimit" in name.lower():

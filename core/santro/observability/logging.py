@@ -107,7 +107,12 @@ def configure_logging(logs_dir: Path | None, *, level: str = "info", console: bo
                 foreign_pre_chain=shared,
                 processors=[
                     structlog.stdlib.ProcessorFormatter.remove_processors_meta,
-                    structlog.dev.ConsoleRenderer(colors=sys.stderr.isatty()),
+                    # Plain tracebacks: Rich's default prints every local variable, which takes
+                    # seconds on the event loop and can print secrets (tokens) to the console.
+                    structlog.dev.ConsoleRenderer(
+                        colors=sys.stderr.isatty(),
+                        exception_formatter=structlog.dev.plain_traceback,
+                    ),
                 ],
             )
         )

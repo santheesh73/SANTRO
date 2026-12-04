@@ -161,6 +161,15 @@ async def test_untrusted_approval_is_app_only(bot: tuple[TelegramBridge, FakeTel
     await asyncio.wait_for(reply, 10)
 
 
+async def test_voice_notes_get_an_explanation(bot: tuple[TelegramBridge, FakeTelegram]) -> None:
+    bridge, telegram = bot
+    await bridge.on_voice_note(STRANGER)
+    assert telegram.sent == []
+    await bridge.on_voice_note(CHAT)
+    assert telegram.sent[-1][2] == telegram_bot.VOICE_NOTE_REPLY
+    assert "type it" in telegram_bot.VOICE_NOTE_REPLY
+
+
 async def test_failed_run_and_bad_buttons(bot: tuple[TelegramBridge, FakeTelegram]) -> None:
     bridge, telegram = bot
     await bridge.on_text(CHAT, "this will fail")
@@ -245,14 +254,22 @@ class RecordingBridge:
     async def on_button(self, chat_id: int, query_id: str, data: str) -> None:
         self.calls.append(("button", chat_id, query_id, data))
 
+    async def on_voice_note(self, chat_id: int) -> None:
+        self.calls.append(("voice", chat_id))
+
 
 async def test_handlers_route_updates_to_the_bridge() -> None:
     application = MagicMock()
     bridge = RecordingBridge()
     register_handlers(application, bridge)  # type: ignore[arg-type]
     handlers = [call.args[0] for call in application.add_handler.call_args_list]
-    assert [type(h) for h in handlers] == [CommandHandler, MessageHandler, CallbackQueryHandler]
-    commands, texts, buttons = handlers
+    assert [type(h) for h in handlers] == [
+        CommandHandler,
+        MessageHandler,
+        MessageHandler,
+        CallbackQueryHandler,
+    ]
+    commands, texts, voices, buttons = handlers
     assert commands.commands == frozenset({"status", "kill"})
 
     chat = SimpleNamespace(id=CHAT)
@@ -267,10 +284,12 @@ async def test_handlers_route_updates_to_the_bridge() -> None:
     )
     query = SimpleNamespace(id="q1", data="ap:apr_1:y", message=SimpleNamespace(chat=chat))
     await buttons.callback(SimpleNamespace(callback_query=query), None)
+    await voices.callback(SimpleNamespace(effective_chat=chat), None)
     assert bridge.calls == [
         ("text", CHAT, "hi"),
         ("command", CHAT, "kill", ["now"]),
         ("button", CHAT, "q1", "ap:apr_1:y"),
+        ("voice", CHAT),
     ]
 
 
