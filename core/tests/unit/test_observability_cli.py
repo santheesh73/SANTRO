@@ -125,3 +125,56 @@ def test_console_tracebacks_are_plain_and_never_show_locals(
     err = capsys.readouterr().err
     assert "RuntimeError: boom" in err and "Traceback" in err
     assert "sk-secret-in-a-local" not in err, "locals must not be rendered"
+
+
+def test_websocket_tokens_never_reach_the_console_or_the_log_file(paths: SantroPaths) -> None:
+    """uvicorn logs the WebSocket path with its query string (``?token=…``): every handler
+    Santro installs masks it, whoever logged the record."""
+    import io
+
+    from santro.observability.logging import RedactQuerySecrets
+
+    secret = "".join(["c68b1dcc", "92ffc884"])
+    stream = io.StringIO()
+    handler = logging.StreamHandler(stream)
+    handler.addFilter(RedactQuerySecrets())
+    logger = logging.getLogger("test.uvicorn-like")
+    logger.addHandler(handler)
+    logger.propagate = False
+    try:
+        logger.warning(
+            '%s - "WebSocket %s" [accepted]',
+            "127.0.0.1:50333",
+            f"/api/v1/events?token={secret}&x=1",
+        )
+    finally:
+        logger.removeHandler(handler)
+    assert secret not in stream.getvalue()
+    assert "/api/v1/events?token=***&x=1" in stream.getvalue()
+
+    configure_logging(paths.logs, level="info", console=True)
+    try:
+        handlers = logging.getLogger().handlers
+        assert len(handlers) == 2, "the log file and the console"
+        for installed in handlers:
+            assert any(isinstance(f, RedactQuerySecrets) for f in installed.filters), installed
+    finally:
+        configure_logging(None, console=False)
+
+
+def test_init_writes_this_pcs_time_zone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import tzlocal
+
+    import santro.__main__ as cli
+
+    monkeypatch.setenv("SANTRO_HOME", str(tmp_path))
+    monkeypatch.setattr(tzlocal, "get_localzone_name", lambda: "Asia/Kolkata")
+    assert main(["init"]) == 0
+    assert 'timezone = "Asia/Kolkata"' in (tmp_path / "santro.toml").read_text()
+
+    monkeypatch.setattr(tzlocal, "get_localzone_name", lambda: "Not/AZone")
+    assert cli.local_timezone() == "UTC"
+    monkeypatch.setattr(tzlocal, "get_localzone_name", lambda: "Etc/UTC")
+    assert cli.local_timezone() == "UTC"

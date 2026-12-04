@@ -32,15 +32,33 @@ STARTER_TOML = """\
 
 [user]
 name = "Santheesh"
-timezone = "UTC"
+timezone = "{timezone}"
 """
+
+
+def local_timezone() -> str:
+    """This PC's IANA time zone (e.g. ``Asia/Kolkata``; Windows names are mapped), or UTC."""
+    from zoneinfo import ZoneInfo
+
+    try:
+        import tzlocal
+
+        name = tzlocal.get_localzone_name()
+        if name:
+            ZoneInfo(name)  # make sure Python knows it
+            return name.removeprefix("Etc/") if name in ("Etc/UTC", "Etc/GMT") else name
+    except Exception:  # noqa: S110 - any failure falls back to UTC
+        pass
+    return "UTC"
 
 
 async def _init(env: CoreEnv) -> int:
     paths = get_paths(env.home).ensure()
     configure_logging(paths.logs, level=env.log_level, console=False)
     if not paths.config_file.exists():
-        paths.config_file.write_text(STARTER_TOML, encoding="utf-8")
+        paths.config_file.write_text(
+            STARTER_TOML.format(timezone=local_timezone()), encoding="utf-8"
+        )
     ensure_token(paths.auth_token)
     try:
         settings = SettingsStore(paths).load()

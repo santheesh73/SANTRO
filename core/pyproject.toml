@@ -41,6 +41,7 @@ dependencies = [
     "rich==15.0.0",
     "python-telegram-bot==21.11.1",
     "feedparser==6.0.14",
+    "tzlocal==5.4.5",
 ]
 
 [project.optional-dependencies]
