@@ -82,6 +82,17 @@ class VoiceStatus(ContractModel):
     reason: str | None
 
 
+class AudioDevice(ContractModel):
+    id: str
+    name: str
+    default: bool
+
+
+class VoiceDevices(ContractModel):
+    input: list[AudioDevice]
+    output: list[AudioDevice]
+
+
 class Health(ContractModel):
     status: Literal["ok", "degraded", "starting"]
     version: str
@@ -257,6 +268,8 @@ class VoiceSettings(ContractModel):
     sensitivity: float = Field(default=0.5, ge=0, le=1)
     barge_in: bool = True
     ptt_only: bool = False
+    input_device: str | None = None
+    output_device: str | None = None
 
 
 class QuietHoursSettings(ContractModel):

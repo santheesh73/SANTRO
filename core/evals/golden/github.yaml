@@ -1,0 +1,66 @@
+- id: github-001
+  input: "check CI for santheesh73/SANTRO"
+  expect:
+    route: agent
+    tools:
+      - name: github.ci_status
+        args: {"repo": "santheesh73/SANTRO"}
+    no_tools: false
+    approval: none
+    reply_contains: []
+  tags: ["github"]
+- id: github-002
+  input: "show open pull requests in santheesh73/SANTRO"
+  expect:
+    route: agent
+    tools:
+      - name: github.pulls
+        args: {"repo": "santheesh73/SANTRO"}
+    no_tools: false
+    approval: none
+    reply_contains: []
+  tags: ["github"]
+- id: github-003
+  input: "is the latest build passing"
+  expect:
+    route: agent
+    tools:
+      - name: github.ci_status
+        args: {}
+    no_tools: false
+    approval: none
+    reply_contains: []
+  tags: ["github"]
+- id: github-004
+  input: "list my GitHub pull requests"
+  expect:
+    route: agent
+    tools:
+      - name: github.pulls
+        args: {}
+    no_tools: false
+    approval: none
+    reply_contains: []
+  tags: ["github"]
+- id: github-005
+  input: "what is the CI status for microsoft/vscode"
+  expect:
+    route: agent
+    tools:
+      - name: github.ci_status
+        args: {"repo": "microsoft/vscode"}
+    no_tools: false
+    approval: none
+    reply_contains: []
+  tags: ["github"]
+- id: github-006
+  input: "summarize the open PRs for this repository"
+  expect:
+    route: agent
+    tools:
+      - name: github.pulls
+        args: {}
+    no_tools: false
+    approval: none
+    reply_contains: []
+  tags: ["github"]

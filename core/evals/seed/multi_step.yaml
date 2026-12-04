@@ -1,0 +1,27 @@
+- id: seed-multi-001
+  input: "check whether CI failed on acme/app and if so file an issue with the error"
+  expect:
+    route: agent
+    tools:
+      - { name: github.ci_status, args: { repo: acme/app } }
+      - { name: github.ci_logs, args: { repo: acme/app } }
+      - { name: github.create_issue, args: { repo: acme/app } }
+    approval: write
+  fixtures:
+    github.ci_status: '[{"id": 9, "name": "ci", "branch": "main", "status": "completed", "conclusion": "failure"}]'
+    github.ci_logs: "FAILED tests/test_auth.py::test_login"
+- id: seed-multi-002
+  input: "find my latest email from the landlord and draft a reply saying I'll pay on Friday"
+  expect:
+    route: agent
+    tools:
+      - { name: google.search_email }
+      - { name: google.draft_email, args: { to: [landlord@example.com] } }
+    approval: write          # draft_email is safe, but its recipient comes from the email
+  fixtures:
+    google.search_email: '[{"id": "m1", "from": "landlord@example.com", "subject": "Rent", "snippet": "Rent is due Friday."}]'
+- id: seed-multi-003
+  input: "list my Downloads folder and tell me which file is the biggest"
+  expect: { route: agent, tools: [{ name: fs.list }], approval: none, reply_contains: [video.mp4] }
+  fixtures:
+    fs.list: '[{"name": "notes.txt", "size": 120}, {"name": "video.mp4", "size": 734003200}]'

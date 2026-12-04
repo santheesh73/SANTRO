@@ -13,7 +13,7 @@ from sqlmodel import SQLModel
 from santro.api.schemas import Session, new_id, utcnow
 from santro.config.paths import SantroPaths
 from santro.storage import open_database, run_migrations
-from santro.storage.db import sqlite_url
+from santro.storage.db import include_object, sqlite_url
 from santro.storage.models import (
     ActionRow,
     ApprovalRow,
@@ -55,7 +55,8 @@ def test_models_and_migrations_agree(paths: SantroPaths) -> None:
     engine = create_engine(sqlite_url(paths.db, driver="pysqlite"))
     try:
         with engine.connect() as conn:
-            diff = compare_metadata(MigrationContext.configure(conn), SQLModel.metadata)
+            context = MigrationContext.configure(conn, opts={"include_object": include_object})
+            diff = compare_metadata(context, SQLModel.metadata)
     finally:
         engine.dispose()
     assert diff == []

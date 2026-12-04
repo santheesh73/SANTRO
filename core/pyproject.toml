@@ -21,21 +21,59 @@ dependencies = [
     "tomli-w==1.2.0",
     "tzdata==2026.6",
     "uvloop==0.23.0; sys_platform != 'win32'",
+    "litellm==1.110.2",
+    "langgraph==1.2.24",
+    "langgraph-checkpoint-sqlite==3.1.3",
+    "lancedb==0.41.0",
+    "pyarrow==26.0.1",
+    "watchdog==7.1.1",
+    "pypdf==7.1.1",
+    "python-docx==1.2.0",
+    "mcp==2.3.0",
+    "jsonschema==4.26.0",
+    "playwright==1.65.2",
+    "apscheduler==3.11.3",
+    "ddgs==9.16.1",
+    "trafilatura==2.4.0",
+    "psutil==7.2.2",
+    "pycaw==20260927 ; sys_platform == 'win32'",
+    "typer==0.29.3",
+    "rich==15.0.0",
+    "python-telegram-bot==21.11.1",
+    "feedparser==6.0.14",
+    "tzlocal==5.4.5",
 ]
 
 [project.optional-dependencies]
-# Filled in P7 (sounddevice, silero-vad, openwakeword, faster-whisper, kokoro, piper-tts, pyzmq).
-voice = []
+# The voice process (python -m voice). VAD and wake word run on onnxruntime directly (no torch,
+# no tflite); see docs/VOICE.md. espeak-ng (via espeakng-loader), phonemizer and piper-tts are
+# GPL-3.0: fine for personal use; a redistributed bundle must follow the GPL.
+voice = [
+    "numpy==2.5.5",
+    "onnxruntime==1.32.0",
+    "pyzmq==27.3.0",
+    "sounddevice==0.5.6",
+    "faster-whisper==1.2.1",
+    "kokoro-onnx==0.6.1",
+    "piper-tts==1.8.0",
+]
+# Training a custom wake word (models/wakeword/train_hey_santro.py); used with the voice extra.
+wakeword = [
+    "onnx==1.23.2",
+]
 dev = [
     "pytest==9.2.0",
     "pytest-asyncio==1.5.0",
     "pytest-cov==7.1.0",
+    "pytest-timeout==2.4.0",
     "respx==0.23.1",
+    "freezegun==1.5.5",
     "ruff==0.17.6",
     "mypy==2.4.1",
     "websockets==17.4",
     "pyyaml==6.0.4",
     "types-pyyaml==6.0.12.20250915",
+    "types-jsonschema==4.26.0.20261006",
     "pre-commit==4.7.0",
 ]
 
@@ -47,7 +85,7 @@ requires = ["hatchling==1.33.0"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["santro"]
+packages = ["santro", "voice"]
 
 # ---------------------------------------------------------------- quality
 
@@ -56,12 +94,17 @@ python_version = "3.12"
 strict = true
 plugins = ["pydantic.mypy"]
 warn_unreachable = true
-files = ["santro"]
+files = ["santro", "voice"]
 # Alembic revision files are generated code.
 exclude = ["santro/storage/migrations/versions/"]
 
 [[tool.mypy.overrides]]
-module = ["ulid.*"]
+module = ["ulid.*", "apscheduler.*", "pycaw.*", "comtypes.*", "ddgs.*", "trafilatura.*", "feedparser.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# Untyped voice engines (the voice extra); our wrappers type their boundaries.
+module = ["onnxruntime.*", "faster_whisper.*", "sounddevice.*", "kokoro_onnx.*", "piper.*", "av.*"]
 ignore_missing_imports = true
 
 [tool.pydantic-mypy]
@@ -74,7 +117,21 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 addopts = "-ra"
+# A hung test fails with a traceback instead of stalling CI (thread method works on Windows).
+timeout = 120
+timeout_method = "thread"
+filterwarnings = [
+    # LiteLLM's own TypedDicts use ReadOnly; harmless pydantic notice.
+    "ignore:Item 'index' on TypedDict class:UserWarning",
+    # ddgs pulls in urllib3's SOCKS extra check; we never use a SOCKS proxy.
+    "ignore::urllib3.exceptions.DependencyWarning",
+]
 
 [tool.coverage.run]
-source = ["santro"]
+source = ["santro", "voice"]
 branch = true
+
+[dependency-groups]
+dev = [
+    "types-psutil==7.2.2.20261122",
+]

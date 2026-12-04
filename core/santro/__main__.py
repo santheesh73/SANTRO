@@ -5,20 +5,26 @@
 
 from __future__ import annotations
 
-import argparse
 import asyncio
 import sys
 from collections.abc import Sequence
+from enum import StrEnum
+from pathlib import Path
+from typing import Annotated
+
+import typer
 
 from santro import __version__
 from santro.api.schemas import CONTRACT_VERSION
 from santro.config import CoreEnv, SettingsError, SettingsStore, get_paths
 from santro.config.token import ensure_token
 from santro.observability import configure_logging
+from santro.observability.console import utf8_stdio
 from santro.storage import open_database
 
 HOST = "127.0.0.1"
 DEFAULT_PORT = 7777
+GRACEFUL_SHUTDOWN_S = 5
 
 STARTER_TOML = """\
 # Santro user settings. Every key is optional; see santro.example.toml in the repository for
@@ -26,15 +32,33 @@ STARTER_TOML = """\
 
 [user]
 name = "Santheesh"
-timezone = "UTC"
+timezone = "{timezone}"
 """
+
+
+def local_timezone() -> str:
+    """This PC's IANA time zone (e.g. ``Asia/Kolkata``; Windows names are mapped), or UTC."""
+    from zoneinfo import ZoneInfo
+
+    try:
+        import tzlocal
+
+        name = tzlocal.get_localzone_name()
+        if name:
+            ZoneInfo(name)  # make sure Python knows it
+            return name.removeprefix("Etc/") if name in ("Etc/UTC", "Etc/GMT") else name
+    except Exception:  # noqa: S110 - any failure falls back to UTC
+        pass
+    return "UTC"
 
 
 async def _init(env: CoreEnv) -> int:
     paths = get_paths(env.home).ensure()
     configure_logging(paths.logs, level=env.log_level, console=False)
     if not paths.config_file.exists():
-        paths.config_file.write_text(STARTER_TOML, encoding="utf-8")
+        paths.config_file.write_text(
+            STARTER_TOML.format(timezone=local_timezone()), encoding="utf-8"
+        )
     ensure_token(paths.auth_token)
     try:
         settings = SettingsStore(paths).load()
@@ -57,7 +81,16 @@ def _serve(port: int) -> int:
     from santro.app import create_app
 
     # Contract §0: loopback only. uvicorn picks uvloop automatically where it is installed.
-    uvicorn.run(create_app(), host=HOST, port=port, log_config=None, access_log=False)
+    # Open WebSockets get GRACEFUL_SHUTDOWN_S to close before uvicorn cancels them; then the
+    # lifespan stops every subsystem (each bounded, see santro.app.stop_within).
+    uvicorn.run(
+        create_app(),
+        host=HOST,
+        port=port,
+        log_config=None,
+        access_log=False,
+        timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_S,
+    )
     return 0
 
 
@@ -78,27 +111,126 @@ def _paths(env: CoreEnv) -> int:
     return 0
 
 
-def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="santro", description="Santro Core")
-    parser.add_argument(
-        "--version", action="version", version=f"santro {__version__} (contract {CONTRACT_VERSION})"
+def register_core_commands(app: typer.Typer) -> None:
+    """Add the core-track commands to the ``santro`` Typer app (``santro.interfaces.cli``)."""
+
+    def done(code: int) -> None:
+        if code:
+            raise typer.Exit(code)
+
+    @app.command()
+    def serve(port: Annotated[int, typer.Option(hidden=True)] = DEFAULT_PORT) -> None:
+        """Run the core daemon (the default when no command is given)."""
+        done(_serve(port))
+
+    @app.command()
+    def init() -> None:
+        """Create SANTRO_HOME, config, auth token and database."""
+        done(asyncio.run(_init(CoreEnv())))
+
+    @app.command()
+    def paths() -> None:
+        """Print the files and folders Santro uses."""
+        done(_paths(CoreEnv()))
+
+    @app.command()
+    def doctor(
+        as_json: Annotated[bool, typer.Option("--json", help="machine-readable output")] = False,
+    ) -> None:
+        """Check Ollama, models, microphone, keyring, port and database."""
+        from santro.observability import doctor as checks
+
+        env = CoreEnv()
+        done(checks.main(get_paths(env.home), env, as_json=as_json))
+
+    auth = typer.Typer(
+        help="Connect GitHub or Google (secrets go to the OS keyring).", no_args_is_help=True
     )
-    sub = parser.add_subparsers(dest="command")
-    serve = sub.add_parser("serve", help="run the core daemon (default)")
-    serve.add_argument("--port", type=int, default=DEFAULT_PORT, help=argparse.SUPPRESS)
-    sub.add_parser("init", help="create SANTRO_HOME, config, auth token and database")
-    sub.add_parser("paths", help="print the files and folders Santro uses")
-    return parser
+    app.add_typer(auth, name="auth")
+
+    @auth.command("github")
+    def auth_github(
+        token_stdin: Annotated[
+            bool, typer.Option("--token-stdin", help="read the token from stdin, not a prompt")
+        ] = False,
+    ) -> None:
+        """Store a GitHub personal access token."""
+        from santro.tools.integrations import auth as flows
+
+        token = sys.stdin.readline() if token_stdin else None
+        done(asyncio.run(flows.github_login(flows.AuthIO(), token)))
+
+    @auth.command("google")
+    def auth_google(
+        client_secrets: Annotated[
+            Path | None,
+            typer.Option(help="the Desktop-app OAuth client JSON (first time only)"),
+        ] = None,
+    ) -> None:
+        """Sign in to Google (Gmail + Calendar)."""
+        from santro.tools.integrations import auth as flows
+
+        done(asyncio.run(flows.google_login(flows.AuthIO(), client_secrets)))
+
+    @auth.command("telegram")
+    def auth_telegram(
+        token_stdin: Annotated[
+            bool, typer.Option("--token-stdin", help="read the token from stdin, not a prompt")
+        ] = False,
+    ) -> None:
+        """Store the Telegram bot token from @BotFather."""
+        from santro.interfaces import telegram_bot
+
+        done(telegram_bot.store_token(sys.stdin.readline() if token_stdin else None))
+
+    @auth.command("status")
+    def auth_status() -> None:
+        """Check the stored connections (read-only calls)."""
+        from santro.tools.integrations import auth as flows
+
+        done(asyncio.run(flows.status(flows.AuthIO())))
+
+    @auth.command("logout")
+    def auth_logout(service: Annotated[Service, typer.Argument()]) -> None:
+        """Remove a connection from the keyring."""
+        from santro.tools.integrations import auth as flows
+
+        done(asyncio.run(flows.logout(flows.AuthIO(), service.value)))
+
+
+class Service(StrEnum):
+    github = "github"
+    google = "google"
+
+
+def build_app() -> typer.Typer:
+    from santro.interfaces import cli
+
+    def default() -> None:
+        if code := _serve(DEFAULT_PORT):
+            raise typer.Exit(code)
+
+    app = cli.build_app(
+        default=default, version=f"santro {__version__} (contract {CONTRACT_VERSION})"
+    )
+    register_core_commands(app)
+    cli.register_bot_command(app)
+    return app
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
-    env = CoreEnv()
-    if args.command == "init":
-        return asyncio.run(_init(env))
-    if args.command == "paths":
-        return _paths(env)
-    return _serve(getattr(args, "port", DEFAULT_PORT))
+    utf8_stdio()
+    app = build_app()
+    try:
+        result = app(args=list(argv) if argv is not None else None, standalone_mode=False)
+    except typer.Abort:
+        return 1
+    except typer.TyperException as exc:  # usage errors (unknown command, bad option…)
+        show = getattr(exc, "show", None)
+        if callable(show):
+            show()
+        return int(getattr(exc, "exit_code", 2))
+    return result if isinstance(result, int) else 0
 
 
 if __name__ == "__main__":

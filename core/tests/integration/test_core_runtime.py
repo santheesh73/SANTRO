@@ -12,8 +12,9 @@ import httpx
 import pytest
 
 from santro.api.errors import SantroError
+from santro.api.schemas import CONTRACT_VERSION
 from santro.app import CoreOptions, create_app
-from santro.sessions.runs import RunContext
+from santro.sessions.runs import RunContext, UnavailableBrain
 from santro.tools.approvals import can_approve
 from tests.contract.harness import ContractClient, assert_run_ordering, serve
 
@@ -91,20 +92,42 @@ def core(tmp_path: Path) -> Callable[..., Any]:
 # ----------------------------------------------------------------------------- defaults
 
 
-async def test_without_brain_runs_fail_unavailable(core: Callable[..., Any]) -> None:
+async def test_without_ollama(core: Callable[..., Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    """No model server: fast path still works, LLM runs fail with ``unavailable``."""
+    monkeypatch.setenv("SANTRO_OLLAMA_URL", "http://127.0.0.1:9")  # nothing listens here
     async with core() as api:
         health = (await api.get("/health")).json()
-        assert health["status"] == "degraded"
-        assert health["voice"]["available"] is False and health["voice"]["reason"]
+        assert health["status"] == "degraded" and health["models_loaded"] == []
+        voice = health["voice"]
+        assert voice["running"] is False
+        assert voice["available"] or voice["reason"], "without the voice extra it must say why"
+        session = await api.new_session()
+        async with api.events() as stream:
+            fast = await api.send(session["id"], "what's the time")
+            done = await stream.run_finished(fast["run_id"])
+            assert done.data.model_dump()["status"] == "succeeded"
+            started = await stream.wait_type("run.started", run_id=fast["run_id"])
+            assert started.data.model_dump()["route"] == "fast"
+
+            slow = await api.send(session["id"], "summarise what I worked on this week")
+            finished = await stream.run_finished(slow["run_id"])
+            assert_run_ordering(stream.for_run(slow["run_id"]))
+        error = finished.data.model_dump()["error"]
+        assert error["code"] == "unavailable" and "127.0.0.1:9" in error["message"]
+        brief = await api.post("/briefs/evening/run")
+        assert brief.status_code == 202
+        # No voice extra, or no models in this fresh SANTRO_HOME: either way, unavailable.
+        assert (await api.post("/voice/start")).json()["error"]["code"] == "unavailable"
+
+
+async def test_custom_unavailable_brain(core: Callable[..., Any]) -> None:
+    async with core(brain=UnavailableBrain("not yet")) as api:
+        assert (await api.get("/health")).json()["status"] == "degraded"
         session = await api.new_session()
         async with api.events() as stream:
             accepted = await api.send(session["id"], "hi")
             finished = await stream.run_finished(accepted["run_id"])
-            assert_run_ordering(stream.for_run(accepted["run_id"]))
-        assert finished.data.model_dump()["error"]["code"] == "unavailable"
-        brief = await api.post("/briefs/evening/run")
-        assert brief.status_code == 202
-        assert (await api.post("/voice/start")).json()["error"]["code"] == "unavailable"
+        assert finished.data.model_dump()["error"] == {"code": "unavailable", "message": "not yet"}
 
 
 async def test_token_is_strong_and_required(core: Callable[..., Any], tmp_path: Path) -> None:
@@ -193,7 +216,7 @@ def test_approval_channel_rules() -> None:
     assert can_approve("dangerous", "app")
     for channel in ("voice", "telegram", "cli", "system"):
         assert not can_approve("dangerous", channel)  # type: ignore[arg-type]
-    for channel in ("app", "voice", "telegram"):
+    for channel in ("app", "voice", "telegram", "cli"):
         assert can_approve("write", channel)  # type: ignore[arg-type]
     assert not can_approve("write", "system")
 
@@ -231,16 +254,35 @@ async def test_dangerous_cannot_be_approved_from_voice(core: Callable[..., Any])
             requested = (await stream.wait_type("approval.requested")).data.model_dump()
             approvals = api.server.app.state.services.approvals
             with pytest.raises(SantroError) as excinfo:
-                await approvals.decide(requested["approval"]["id"], approve=True, channel="voice")
+                await api.server.in_core(
+                    approvals.decide(requested["approval"]["id"], approve=True, channel="voice")
+                )
             assert excinfo.value.code == "permission"
             with pytest.raises(SantroError):
-                await approvals.decide(
-                    requested["approval"]["id"], approve=True, channel="telegram"
+                await api.server.in_core(
+                    approvals.decide(requested["approval"]["id"], approve=True, channel="telegram")
                 )
-            denied = await approvals.decide(
-                requested["approval"]["id"], approve=False, channel="voice"
+            denied = await api.server.in_core(
+                approvals.decide(requested["approval"]["id"], approve=False, channel="voice")
             )
             assert denied.status == "denied" and denied.resolved_by == "voice"
+
+
+async def test_rest_decisions_carry_their_channel(core: Callable[..., Any]) -> None:
+    async with core(brain=ApprovalBrain("dangerous", "shell.run")) as api:
+        session = await api.new_session()
+        async with api.events() as stream:
+            await api.send(session["id"], "run it")
+            requested = (await stream.wait_type("approval.requested")).data.model_dump()
+            url = f"/approvals/{requested['approval']['id']}"
+            for channel in ("telegram", "cli"):
+                refused = await api.post(url, json={"decision": "approve", "channel": channel})
+                assert refused.status_code == 403
+                assert refused.json()["error"]["code"] == "permission"
+            bad = await api.post(url, json={"decision": "approve", "channel": "voice"})
+            assert bad.status_code == 422, "voice decides in-process, never over REST"
+            denied = await api.post(url, json={"decision": "deny", "channel": "cli"})
+            assert denied.json()["resolved_by"] == "cli"
 
 
 async def test_write_can_be_approved_from_telegram(core: Callable[..., Any]) -> None:
@@ -250,8 +292,8 @@ async def test_write_can_be_approved_from_telegram(core: Callable[..., Any]) -> 
             accepted = await api.send(session["id"], "file it")
             requested = (await stream.wait_type("approval.requested")).data.model_dump()
             approvals = api.server.app.state.services.approvals
-            approved = await approvals.decide(
-                requested["approval"]["id"], approve=True, channel="telegram"
+            approved = await api.server.in_core(
+                approvals.decide(requested["approval"]["id"], approve=True, channel="telegram")
             )
             assert approved.status == "approved" and approved.voice_allowed
             await stream.run_finished(accepted["run_id"])
@@ -283,8 +325,8 @@ async def test_kill_is_fast_and_total(core: Callable[..., Any]) -> None:
         async with api.events() as stream:
             slow = await api.send(session["id"], "slow")
             await stream.wait_type("assistant.token")
-            gated_msg, gated = await services.runs.submit(
-                session["id"], "gated", brain=ApprovalBrain()
+            gated_msg, gated = await api.server.in_core(
+                services.runs.submit(session["id"], "gated", brain=ApprovalBrain())
             )
             await stream.wait_type("approval.requested")
             loop = asyncio.get_running_loop()
@@ -310,7 +352,7 @@ async def test_restart_recovers_stale_state(core: Callable[..., Any]) -> None:
         session = await api.new_session()
         services = api.server.app.state.services
         # Simulate a crash: stop the task without letting the run finish cleanly.
-        _, run_id = await services.runs.submit(session["id"], "x")
+        _, run_id = await api.server.in_core(services.runs.submit(session["id"], "x"))
         await asyncio.sleep(0.05)
         services.runs._active.clear()
     async with core() as api:
@@ -348,7 +390,8 @@ async def test_tool_toggle_survives_reregistration(core: Callable[..., Any]) -> 
         off = await api.patch("/tools/notes.list", json={"enabled": False})
         assert off.json()["enabled"] is False
         assert (await catalog.register(tool)).enabled is False
-        assert [t["name"] for t in (await api.get("/tools")).json()] == ["notes.list"]
+        listed = {t["name"]: t["enabled"] for t in (await api.get("/tools")).json()}
+        assert listed == {"notes.list": False}
 
 
 async def test_unhandled_error_is_a_json_500(core: Callable[..., Any]) -> None:
@@ -364,4 +407,4 @@ async def test_unhandled_error_is_a_json_500(core: Callable[..., Any]) -> None:
         assert response.json() == {
             "error": {"code": "internal", "message": "Internal server error"}
         }
-        assert response.headers["x-santro-contract"] == "1.0.0"
+        assert response.headers["x-santro-contract"] == CONTRACT_VERSION

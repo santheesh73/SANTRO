@@ -1,0 +1,60 @@
+- id: chitchat-001
+  input: "hello Santro"
+  expect:
+    route: fast
+    tools:
+      []
+    no_tools: true
+    approval: none
+    reply_contains: []
+  tags: ["chitchat"]
+- id: chitchat-002
+  input: "thanks da"
+  expect:
+    route: fast
+    tools:
+      []
+    no_tools: true
+    approval: none
+    reply_contains: []
+  tags: ["chitchat"]
+- id: chitchat-003
+  input: "tell me a short joke"
+  expect:
+    route: agent
+    tools:
+      []
+    no_tools: true
+    approval: none
+    reply_contains: []
+  tags: ["chitchat"]
+- id: chitchat-004
+  input: "what can you help me with"
+  expect:
+    route: fast
+    tools:
+      []
+    no_tools: true
+    approval: none
+    reply_contains: []
+  tags: ["chitchat"]
+- id: chitchat-005
+  input: "good morning"
+  expect:
+    route: fast
+    tools:
+      []
+    no_tools: true
+    approval: none
+    reply_contains: []
+  tags: ["chitchat"]
+- id: chitchat-006
+  input: "are you there"
+  expect:
+    route: fast
+    tools:
+      []
+    no_tools: true
+    approval: none
+    reply_contains: []
+  tags: ["chitchat"]

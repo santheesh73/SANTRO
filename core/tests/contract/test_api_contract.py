@@ -28,6 +28,7 @@ from santro.api.schemas import (
     Session,
     Settings,
     Tool,
+    VoiceDevices,
     VoiceStatus,
 )
 from tests.contract.harness import ContractClient, LiveServer, assert_run_ordering
@@ -63,6 +64,7 @@ AUTHED: list[tuple[str, str, dict[str, Any] | None]] = [
     ("POST", "/voice/unmute", None),
     ("POST", "/voice/ptt/start", None),
     ("POST", "/voice/ptt/stop", None),
+    ("GET", "/voice/devices", None),
     ("POST", "/briefs/morning/run", None),
     ("POST", "/kill", None),
 ]
@@ -417,6 +419,16 @@ async def test_voice_endpoints_return_status(api: ContractClient, path: str) -> 
     health = Health.model_validate((await api.get("/health")).json())
     if not health.voice.available:
         assert health.voice.reason, "unavailable voice must say why"
+
+
+async def test_voice_devices(api: ContractClient) -> None:
+    response = await api.get("/voice/devices")
+    if response.status_code == 200:
+        devices = VoiceDevices.model_validate(response.json())
+        for device in [*devices.input, *devices.output]:
+            assert device.id and device.name
+    else:  # no voice extra or no audio stack on this machine
+        assert_error(response, 503, "unavailable")
 
 
 async def test_brief_run(api: ContractClient) -> None:

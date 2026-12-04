@@ -35,6 +35,11 @@ class SantroPaths:
         return self.home / "santro.db"
 
     @property
+    def checkpoints(self) -> Path:
+        """LangGraph agent checkpoints (separate file: no lock contention with ``santro.db``)."""
+        return self.home / "checkpoints.db"
+
+    @property
     def lancedb(self) -> Path:
         return self.home / "lancedb"
 
@@ -49,6 +54,11 @@ class SantroPaths:
     @property
     def wakeword(self) -> Path:
         return self.home / "wakeword"
+
+    @property
+    def voice_models(self) -> Path:
+        """Speech models fetched by ``python -m voice setup`` (whisper, wake word, TTS)."""
+        return self.home / "models" / "voice"
 
     @property
     def logs(self) -> Path:

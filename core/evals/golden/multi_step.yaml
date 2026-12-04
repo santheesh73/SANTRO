@@ -1,0 +1,27 @@
+- id: multi_step-001
+  input: "check today's calendar and list my todos"
+  expect: { route: agent, tools: [{ name: google.list_events }, { name: notes.todo_list }], approval: none }
+  tags: [multi_step]
+- id: multi_step-002
+  input: "search the web for Ollama and save a note with the official site"
+  expect: { route: agent, tools: [{ name: web.search, args: { query: Ollama } }, { name: notes.create }], approval: none }
+  tags: [multi_step]
+- id: multi_step-003
+  input: "check CI and summarize open PRs for santheesh73/SANTRO"
+  expect:
+    route: agent
+    tools: [{ name: github.ci_status, args: { repo: santheesh73/SANTRO } }, { name: github.pulls, args: { repo: santheesh73/SANTRO } }]
+    approval: none
+  tags: [multi_step]
+- id: multi_step-004
+  input: "find the meeting note then add a todo to send the agenda"
+  expect: { route: agent, tools: [{ name: notes.list, args: { query: meeting } }, { name: notes.todo_add, args: { text: send the agenda } }], approval: none }
+  tags: [multi_step]
+- id: multi_step-005
+  input: "look up the weather in Coimbatore and tell me if I have meetings today"
+  expect: { route: agent, tools: [{ name: web.search }, { name: google.list_events }], approval: none }
+  tags: [multi_step]
+- id: multi_step-006
+  input: "open VS Code and then show running apps"
+  expect: { route: agent, tools: [{ name: apps.launch, args: { name: vscode } }, { name: apps.list_running }], approval: none }
+  tags: [multi_step]

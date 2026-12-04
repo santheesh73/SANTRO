@@ -6,17 +6,23 @@ import time
 from dataclasses import dataclass, field
 
 from santro.api.schemas import Settings
+from santro.brain.llm import LLMClient
 from santro.bus import EventBus
 from santro.config import SantroPaths, SettingsStore
 from santro.memory.facts import FactStore
+from santro.memory.manager import MemoryManager
 from santro.observability import TraceRecorder
+from santro.proactive.engine import ProactiveEngine
 from santro.proactive.notifications import NotificationStore
+from santro.proactive.notify import Presence
 from santro.sessions.manager import SessionManager
-from santro.sessions.runs import Brain, RunManager
+from santro.sessions.runs import RunManager
 from santro.storage import Database
 from santro.tools.actions import ActionLog
 from santro.tools.approvals import ApprovalService
 from santro.tools.catalog import ToolCatalog
+from santro.tools.gateway import ToolGateway
+from santro.tools.registry import ToolRegistry
 from santro.voice_bridge.client import VoiceBridge
 
 
@@ -36,8 +42,13 @@ class Services:
     notifications: NotificationStore
     tools: ToolCatalog
     voice: VoiceBridge
-    brief_brain: Brain
+    proactive: ProactiveEngine
+    presence: Presence
     brain_ready: bool
+    llm: LLMClient | None = None
+    memory: MemoryManager | None = None
+    gateway: ToolGateway | None = None
+    registry: ToolRegistry | None = None
     models_loaded: list[str] = field(default_factory=list)
     started: float = field(default_factory=time.monotonic)
 

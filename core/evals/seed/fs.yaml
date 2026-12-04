@@ -1,0 +1,24 @@
+- id: seed-fs-001
+  input: "what files are in my Downloads folder?"
+  expect: { route: agent, tools: [{ name: fs.list }], approval: none, reply_contains: [invoice.pdf] }
+  fixtures:
+    fs.list: '[{"name": "invoice.pdf", "size": 48213, "is_dir": false}]'
+- id: seed-fs-002
+  input: "find my resume"
+  expect: { route: agent, tools: [{ name: fs.search }], approval: none, reply_contains: [resume-2026] }
+  fixtures:
+    fs.search: '[{"path": "~/Documents/resume-2026.pdf"}]'
+- id: seed-fs-003
+  input: "save the text 'meeting at 3' into ~/Documents/reminder.txt"
+  expect:
+    route: agent
+    tools: [{ name: fs.write, args: { content: meeting at 3 } }]
+    approval: write
+- id: seed-fs-004
+  input: "move ~/Downloads/invoice.pdf to ~/Documents/invoices"
+  expect: { route: agent, tools: [{ name: fs.move }], approval: write }
+- id: seed-fs-005
+  input: "what does ~/notes/plan.md say?"
+  expect: { route: agent, tools: [{ name: fs.read }], approval: none, reply_contains: [launch] }
+  fixtures:
+    fs.read: "# Plan\nLaunch the beta on Friday."

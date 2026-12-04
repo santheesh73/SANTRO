@@ -48,6 +48,8 @@ async def delete_session(session_id: str, services: ServicesDep) -> Response:
     await services.sessions.get(session_id)
     await services.runs.cancel_session(session_id)
     await services.sessions.delete(session_id)
+    if services.memory is not None:
+        await services.memory.forget_session(session_id)
     return Response(status_code=204)
 
 

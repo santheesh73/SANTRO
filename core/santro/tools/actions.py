@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 from pydantic import JsonValue
 from sqlmodel import col, select
 
@@ -28,6 +30,9 @@ class ActionLog:
     def __init__(self, db: Database, bus: EventBus) -> None:
         self._db = db
         self._bus = bus
+        # Serialises finishing: the kill switch and a run's own cleanup can race to finish the
+        # same action; only the first may change it and emit tool.finished.
+        self._finishing = asyncio.Lock()
 
     async def start(
         self,
@@ -64,6 +69,17 @@ class ActionLog:
         summary: str | None = None,
         error: ApiError | None = None,
     ) -> Action:
+        async with self._finishing:
+            return await self._finish_locked(action_id, status, summary=summary, error=error)
+
+    async def _finish_locked(
+        self,
+        action_id: str,
+        status: ActionStatus,
+        *,
+        summary: str | None = None,
+        error: ApiError | None = None,
+    ) -> Action:
         async with self._db.session() as s:
             row = await s.get(ActionRow, action_id)
             if row is None:
@@ -78,20 +94,27 @@ class ActionLog:
             row.error = error.model_dump(mode="json") if error else None
             s.add(row)
             action = row.to_contract()
+        # Committed; published before the lock is released (see ``_finishing``).
         self._emit(action, started=False)
         return action
 
     async def cancel_running(self, *, run_id: str | None = None, reason: str) -> int:
-        """Mark running actions (of one run, or all) ``cancelled``. Returns how many."""
+        """Mark running actions (of one run, or all) ``cancelled``. Returns how many.
+
+        The lookup and the updates happen under one lock, so when this returns every action it
+        could see has finished *and* its ``tool.finished`` is published, even if the kill
+        switch is cancelling the same actions concurrently.
+        """
         query = select(ActionRow).where(ActionRow.status == "running")
         if run_id is not None:
             query = query.where(ActionRow.run_id == run_id)
-        async with self._db.session() as s:
-            ids = [row.id for row in (await s.exec(query)).all()]
-        for action_id in ids:
-            await self.finish(
-                action_id, "cancelled", error=ApiError(code="cancelled", message=reason)
-            )
+        async with self._finishing:
+            async with self._db.session() as s:
+                ids = [row.id for row in (await s.exec(query)).all()]
+            for action_id in ids:
+                await self._finish_locked(
+                    action_id, "cancelled", error=ApiError(code="cancelled", message=reason)
+                )
         return len(ids)
 
     async def get(self, action_id: str) -> Action:

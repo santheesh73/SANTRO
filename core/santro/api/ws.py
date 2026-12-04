@@ -47,6 +47,7 @@ async def events(websocket: WebSocket) -> None:
 
     idle_timeout: float = getattr(websocket.app.state, "ws_idle_timeout_s", IDLE_TIMEOUT_S)
     subscription = services.bus.subscribe(name="ws")
+    services.presence.connected()
     hello = HelloEvent(
         data=HelloData(
             contract_version=CONTRACT_VERSION,
@@ -105,6 +106,7 @@ async def events(websocket: WebSocket) -> None:
     except WebSocketDisconnect:
         pass
     finally:
+        services.presence.disconnected()
         subscription.close()
         for task in tasks:
             task.cancel()

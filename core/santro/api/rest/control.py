@@ -19,16 +19,7 @@ log = structlog.get_logger(__name__)
 
 @router.post("/briefs/{kind}/run", status_code=202, response_model=RunAccepted, tags=["briefs"])
 async def run_brief(kind: Literal["morning", "evening"], services: ServicesDep) -> RunAccepted:
-    session = await services.sessions.find_or_create(BRIEFS_SESSION_TITLE, "system")
-    _, run_id = await services.runs.submit(
-        session.id,
-        f"Run the {kind} brief",
-        role="system",
-        channel="system",
-        route="agent",
-        brain=services.brief_brain,
-    )
-    return RunAccepted(run_id=run_id)
+    return RunAccepted(run_id=await services.proactive.run_brief(kind))
 
 
 @router.post("/kill", response_model=KillResult, tags=["control"])

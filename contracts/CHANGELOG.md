@@ -4,6 +4,59 @@ All changes to the Santro contract (`CONTRACT.md`, `openapi.yaml`, `events.schem
 Versioning is semver: **patch** = docs only, **minor** = additive, **major** = breaking.
 Every entry names the accepted `REQ-…` (if any) and the files touched.
 
+## 1.4.0 — 2026-11-29
+
+- Additive (§4, §3): `POST /approvals/{id}` takes an optional `channel` (`app` | `telegram` |
+  `cli`, default `app`), so the Telegram bot and the CLI decide approvals over REST as
+  themselves. Approving a `dangerous` or `untrusted_origin` approval from `telegram` or `cli` is
+  `403 permission`; denying is always allowed. `write` approvals may now also be approved from
+  the CLI. The mock enforces the same rule (it didn't check tiers before). Files: `CONTRACT.md`,
+  `santro.api.schemas`, the core's approval route and rule, `scripts/mock_server.py`,
+  `openapi.yaml`, `events.schema.json` (version), the app's generated types.
+
+## 1.3.0 — 2026-11-29
+
+- Additive (§9): `openapi.yaml` now carries the `benchmark.json` schema as
+  `components.schemas.Benchmark` (+ `GpuInfo`), so the app's types for it are generated instead
+  of hand-written. No endpoint or event changed. Files: `CONTRACT.md`, `santro.api.schemas`
+  (version), `scripts/check_contract.py`, `openapi.yaml`, `events.schema.json` (version), the
+  app's generated types.
+
+## 1.2.3 — 2026-11-29
+
+- Docs (§11): the mock's approval scenario can also produce a `google.send_email` approval
+  (`email`) and an `untrusted_origin` approval (`untrusted`), and its TTL is `--approval-ttl`.
+  This adds no API change. Files: `CONTRACT.md`, `scripts/mock_server.py`, `openapi.yaml`,
+  `events.schema.json` (version only), and the app's generated types.
+
+## 1.2.2 — 2026-11-29
+
+- Ownership: Claude Code owns both tracks (§0, §12 split into "core track" and "app track");
+  §13 drops the request step, and Claude Code applies changes directly. `REQUESTS.md` is closed.
+- REQ-005 (Codex's REQ-002): every event envelope field is required in `events.schema.json`.
+  This is no wire change; §5 already guaranteed them.
+- REQ-004 (Codex's REQ-001): the `app` CI job (no contract change).
+- Files: `CONTRACT.md`, `REQUESTS.md`, `events.schema.json`, `openapi.yaml` (version), the app's
+  generated types.
+
+## 1.2.1 — 2026-11-25
+
+- REQ-003 (docs): `core/evals/seed/*.yaml` (Claude Code's eval cases, §8 format) added to §12
+  and §8. Files: `CONTRACT.md`, `openapi.yaml`, `events.schema.json` (version only).
+
+## 1.2.0 — 2026-11-24
+
+- REQ-002 (additive): eval cases may carry `fixtures` (simulated tool results by tool name); §8
+  now states how tools are simulated and how a case is graded. `SANTRO_HOME/backups/` listed.
+  Files: `CONTRACT.md`, `openapi.yaml`, `events.schema.json` (version only),
+  `santro.api.schemas` (`EvalCase`).
+
+## 1.1.0 — 2026-11-24
+
+- REQ-001 (additive): `Settings.voice.input_device` and `output_device`; `GET /voice/devices`
+  returning `VoiceDevices` (`AudioDevice[]` inputs and outputs). `SANTRO_HOME/models/voice/` listed.
+  Files: `CONTRACT.md`, `openapi.yaml`, `santro.api.schemas`, `scripts/mock_server.py`.
+
 ## 1.0.0 — 2026-11-22
 
 - Initial contract: transport & auth (§1), conventions (§2), data models (§3), REST endpoints (§4),

@@ -3,7 +3,7 @@
   "$id": "https://santro.local/contracts/events.schema.json",
   "title": "Santro WebSocket events",
   "description": "Server → client events (contract §5). Every message is one of oneOf, discriminated by `type`. The only client → server message is $defs/ClientPing.",
-  "x-contract-version": "1.0.0",
+  "x-contract-version": "1.4.0",
   "$defs": {
     "Action": {
       "additionalProperties": false,
@@ -215,6 +215,11 @@
         }
       },
       "required": [
+        "v",
+        "id",
+        "ts",
+        "session_id",
+        "type",
         "data"
       ],
       "title": "AgentStepEvent",
@@ -435,6 +440,11 @@
         }
       },
       "required": [
+        "v",
+        "id",
+        "ts",
+        "session_id",
+        "type",
         "data"
       ],
       "title": "ApprovalRequestedEvent",
@@ -481,6 +491,11 @@
         }
       },
       "required": [
+        "v",
+        "id",
+        "ts",
+        "session_id",
+        "type",
         "data"
       ],
       "title": "ApprovalResolvedEvent",
@@ -545,6 +560,11 @@
         }
       },
       "required": [
+        "v",
+        "id",
+        "ts",
+        "session_id",
+        "type",
         "data"
       ],
       "title": "AssistantDoneEvent",
@@ -615,6 +635,11 @@
         }
       },
       "required": [
+        "v",
+        "id",
+        "ts",
+        "session_id",
+        "type",
         "data"
       ],
       "title": "AssistantTokenEvent",
@@ -835,6 +860,11 @@
         }
       },
       "required": [
+        "v",
+        "id",
+        "ts",
+        "session_id",
+        "type",
         "data"
       ],
       "title": "ErrorEvent",
@@ -1022,6 +1052,11 @@
         }
       },
       "required": [
+        "v",
+        "id",
+        "ts",
+        "session_id",
+        "type",
         "data"
       ],
       "title": "HelloEvent",
@@ -1145,6 +1180,11 @@
         }
       },
       "required": [
+        "v",
+        "id",
+        "ts",
+        "session_id",
+        "type",
         "data"
       ],
       "title": "MemoryUpdatedEvent",
@@ -1441,6 +1481,11 @@
         }
       },
       "required": [
+        "v",
+        "id",
+        "ts",
+        "session_id",
+        "type",
         "data"
       ],
       "title": "NotificationEvent",
@@ -1492,6 +1537,14 @@
           "$ref": "#/$defs/PongData"
         }
       },
+      "required": [
+        "v",
+        "id",
+        "ts",
+        "session_id",
+        "type",
+        "data"
+      ],
       "title": "PongEvent",
       "type": "object"
     },
@@ -1604,6 +1657,11 @@
         }
       },
       "required": [
+        "v",
+        "id",
+        "ts",
+        "session_id",
+        "type",
         "data"
       ],
       "title": "RunFinishedEvent",
@@ -1691,6 +1749,11 @@
         }
       },
       "required": [
+        "v",
+        "id",
+        "ts",
+        "session_id",
+        "type",
         "data"
       ],
       "title": "RunStartedEvent",
@@ -1799,6 +1862,11 @@
         }
       },
       "required": [
+        "v",
+        "id",
+        "ts",
+        "session_id",
+        "type",
         "data"
       ],
       "title": "SessionUpdatedEvent",
@@ -1912,6 +1980,11 @@
         }
       },
       "required": [
+        "v",
+        "id",
+        "ts",
+        "session_id",
+        "type",
         "data"
       ],
       "title": "SettingsUpdatedEvent",
@@ -1996,6 +2069,11 @@
         }
       },
       "required": [
+        "v",
+        "id",
+        "ts",
+        "session_id",
+        "type",
         "data"
       ],
       "title": "SttFinalEvent",
@@ -2061,6 +2139,11 @@
         }
       },
       "required": [
+        "v",
+        "id",
+        "ts",
+        "session_id",
+        "type",
         "data"
       ],
       "title": "SttPartialEvent",
@@ -2149,6 +2232,11 @@
         }
       },
       "required": [
+        "v",
+        "id",
+        "ts",
+        "session_id",
+        "type",
         "data"
       ],
       "title": "ToolFinishedEvent",
@@ -2195,6 +2283,11 @@
         }
       },
       "required": [
+        "v",
+        "id",
+        "ts",
+        "session_id",
+        "type",
         "data"
       ],
       "title": "ToolStartedEvent",
@@ -2326,6 +2419,11 @@
         }
       },
       "required": [
+        "v",
+        "id",
+        "ts",
+        "session_id",
+        "type",
         "data"
       ],
       "title": "VoiceLevelEvent",
@@ -2361,6 +2459,30 @@
           "default": false,
           "title": "Ptt Only",
           "type": "boolean"
+        },
+        "input_device": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Input Device"
+        },
+        "output_device": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Output Device"
         }
       },
       "title": "VoiceSettings",
@@ -2429,6 +2551,11 @@
         }
       },
       "required": [
+        "v",
+        "id",
+        "ts",
+        "session_id",
+        "type",
         "data"
       ],
       "title": "VoiceStateEvent",

@@ -4,3 +4,4 @@
 *.png binary
 *.onnx binary
 *.wav binary
+*.tiktoken binary

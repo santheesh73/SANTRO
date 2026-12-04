@@ -57,6 +57,28 @@ def redact_secrets(_logger: WrappedLogger, _method: str, event_dict: EventDict) 
     return event_dict
 
 
+# ``token=…`` in a URL (the WebSocket's ``?token=`` from contract §5), as uvicorn logs it.
+_QUERY_TOKEN = re.compile(r"(?i)\b(token|access_token|api[_-]?key)=[^&\s\"']+")
+
+
+def redact_text(text: str) -> str:
+    """Mask ``token=…`` style secrets in free text (URLs in log lines)."""
+    return _QUERY_TOKEN.sub(lambda m: f"{m.group(1)}={REDACTED}", text)
+
+
+class RedactQuerySecrets(logging.Filter):
+    """Scrubs every record a handler writes, including other libraries' (uvicorn logs the
+    WebSocket path with its query string, which carries the token)."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.msg, str):
+            message = record.getMessage()
+            cleaned = redact_text(message)
+            if cleaned != message:
+                record.msg, record.args = cleaned, None
+        return True
+
+
 def _shared_processors() -> list[Processor]:
     return [
         structlog.contextvars.merge_contextvars,
@@ -98,6 +120,7 @@ def configure_logging(logs_dir: Path | None, *, level: str = "info", console: bo
                 ],
             )
         )
+        file_handler.addFilter(RedactQuerySecrets())
         root.addHandler(file_handler)
 
     if console:
@@ -107,10 +130,16 @@ def configure_logging(logs_dir: Path | None, *, level: str = "info", console: bo
                 foreign_pre_chain=shared,
                 processors=[
                     structlog.stdlib.ProcessorFormatter.remove_processors_meta,
-                    structlog.dev.ConsoleRenderer(colors=sys.stderr.isatty()),
+                    # Plain tracebacks: Rich's default prints every local variable, which takes
+                    # seconds on the event loop and can print secrets (tokens) to the console.
+                    structlog.dev.ConsoleRenderer(
+                        colors=sys.stderr.isatty(),
+                        exception_formatter=structlog.dev.plain_traceback,
+                    ),
                 ],
             )
         )
+        console_handler.addFilter(RedactQuerySecrets())
         root.addHandler(console_handler)
 
     # Keep noisy libraries quiet unless debugging.
