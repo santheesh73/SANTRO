@@ -503,13 +503,15 @@ _RULES: list[tuple[str, Matcher]] = [
         ),
     ),
     (
-        r"^(?:what(?:'s| is)\s+the\s+time|what\s+time\s+is\s+it|(?:tell\s+me\s+)?the\s+time|time|"
-        r"current\s+time|what\s+time\s+it\s+is)(?:\s+(?:now|right now))?$",
+        r"^(?:what(?:'s| is)\s+the\s+(?:current\s+|exact\s+)?time|what\s+time\s+is\s+it|"
+        r"(?:tell\s+me\s+)?the\s+(?:current\s+|exact\s+)?time|time|(?:current|exact)\s+time|"
+        r"what\s+time\s+it\s+is)(?:\s+(?:now|right now|here))?$",
         _time,
     ),
     (
-        r"^(?:what(?:'s| is)\s+(?:the\s+date|today's\s+date|the\s+date\s+today|the\s+date\s+"
-        r"today)|what\s+date\s+is\s+it|today's\s+date|date|what(?:'s| is)\s+today)$",
+        r"^(?:what(?:'s| is)\s+(?:the\s+(?:current\s+)?date|today's\s+date|the\s+date\s+today)|"
+        r"what\s+date\s+is\s+it(?:\s+today)?|today's\s+date|(?:current\s+)?date|"
+        r"what(?:'s| is)\s+today)$",
         _date,
     ),
     (

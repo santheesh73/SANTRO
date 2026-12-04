@@ -54,6 +54,10 @@ SESSION_TITLE = "Telegram"
 EARLY_RUNS = 20  # events for runs we haven't registered yet (the POST raced the stream)
 
 Button = tuple[str, str]  # (label, callback data)
+VOICE_NOTE_REPLY = (
+    "I can't listen to voice messages here yet. Please type it. "
+    "To talk to me, use the PC: say “hey jarvis” (or hold Ctrl+Alt+Space in the app)."
+)
 
 
 class Sender(Protocol):
@@ -314,6 +318,15 @@ class TelegramBridge:
         message_id = await self.sender.send(chat_id, "…")
         await self.stream(accepted.run_id, RunView(chat_id, message_id))
 
+    async def on_voice_note(self, chat_id: int) -> None:
+        """Voice notes aren't transcribed here (speech runs on the PC): explain, don't ignore."""
+        if not self.allowed(chat_id):
+            return
+        await self.sender.send(
+            chat_id,
+            VOICE_NOTE_REPLY,
+        )
+
     async def on_command(self, chat_id: int, command: str, args: list[str]) -> None:
         if not self.allowed(chat_id):
             return
@@ -440,6 +453,10 @@ def register_handlers(application: Any, bridge: TelegramBridge) -> None:
             name = message.text.split()[0].lstrip("/").split("@")[0].lower()
             await bridge.on_command(update.effective_chat.id, name, list(context.args or []))
 
+    async def voice_note(update: Any, _context: Any) -> None:
+        if update.effective_chat:
+            await bridge.on_voice_note(update.effective_chat.id)
+
     async def button(update: Any, _context: Any) -> None:
         query = update.callback_query
         if query and query.message and query.data:
@@ -447,6 +464,9 @@ def register_handlers(application: Any, bridge: TelegramBridge) -> None:
 
     application.add_handler(CommandHandler(list(bridge.commands), command, block=False))
     application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, text, block=False))
+    application.add_handler(
+        MessageHandler(filters.VOICE | filters.AUDIO | filters.VIDEO_NOTE, voice_note, block=False)
+    )
     application.add_handler(CallbackQueryHandler(button, block=False))
 
 

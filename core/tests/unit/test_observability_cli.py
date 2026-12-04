@@ -104,3 +104,24 @@ def test_cli_paths_and_help(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["--version"]) == 0
     assert "contract" in capsys.readouterr().out
     assert main(["no-such-command"]) == 2
+
+
+def test_console_tracebacks_are_plain_and_never_show_locals(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure_logging(None, level="info", console=True)
+    try:
+
+        def fail(api_token: str) -> None:
+            raise RuntimeError("boom")
+
+        secret = "-".join(["sk", "secret", "in", "a", "local"])  # not in any source line
+        try:
+            fail(secret)
+        except RuntimeError:
+            structlog.get_logger("test").exception("it.failed")
+    finally:
+        configure_logging(None, console=False)
+    err = capsys.readouterr().err
+    assert "RuntimeError: boom" in err and "Traceback" in err
+    assert "sk-secret-in-a-local" not in err, "locals must not be rendered"

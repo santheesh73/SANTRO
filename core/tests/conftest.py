@@ -8,6 +8,7 @@ from pathlib import Path
 
 import keyring
 import pytest
+import structlog
 from keyring.backend import KeyringBackend
 from keyring.errors import PasswordDeleteError
 
@@ -71,3 +72,16 @@ def paths(tmp_path: Path) -> SantroPaths:
 def lab_spec() -> ServerSpec:
     """The lab MCP test server (tests/tools/servers/lab_server.py)."""
     return ServerSpec("lab", [sys.executable, str(LAB_SERVER)])
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _plain_tracebacks_in_unconfigured_logs() -> None:
+    """Cores built with ``configure_logs=False`` use structlog's defaults; with Rich installed
+    those render every local of every frame, which takes seconds per exception. Keep the
+    defaults but use plain tracebacks (as ``configure_logging`` does)."""
+    processors = list(structlog.get_config()["processors"])
+    if processors and isinstance(processors[-1], structlog.dev.ConsoleRenderer):
+        processors[-1] = structlog.dev.ConsoleRenderer(
+            exception_formatter=structlog.dev.plain_traceback
+        )
+        structlog.configure(processors=processors)
