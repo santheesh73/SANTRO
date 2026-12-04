@@ -111,6 +111,12 @@ CASES: list[tuple[str, str, str | None, dict[str, Any]]] = [
     ("never mind", "cancel", None, {}),
     ("forget it", "cancel", None, {}),
     ("are you there", "presence", None, {}),
+    # Found on Santheesh's PC (voice): the wake word is often in the transcript
+    ("Hey Jarvis, what time is it?", "time", None, {}),
+    ("Jarvis, what time is it?", "time", None, {}),
+    ("vis, what time is it?", "time", None, {}),
+    ("hey jarvis open notepad", "open_app", "apps.launch", {"name": "notepad"}),
+    ("hey santro, set the volume to 30", "volume_set", "media.volume_set", {"level": 30}),
     # Found on Santheesh's PC (Telegram): needs no model
     ("What is the current time", "time", None, {}),
     ("what's the exact time now", "time", None, {}),
