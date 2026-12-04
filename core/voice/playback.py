@@ -74,6 +74,12 @@ class SoundDevicePlayer:
             if position >= len(audio):
                 raise sd.CallbackStop
 
+        def finished() -> None:
+            # Must return None: sounddevice calls this through CFFI with a ``void`` return type,
+            # and any other value is an error (a pop-up on Windows, where the voice process has
+            # no console). A lambda here returned call_soon_threadsafe's Handle.
+            loop.call_soon_threadsafe(done.set)
+
         self._playing = True
         try:
             with sd.OutputStream(
@@ -84,7 +90,7 @@ class SoundDevicePlayer:
                 latency="low",
                 device=self.device,
                 callback=callback,
-                finished_callback=lambda: loop.call_soon_threadsafe(done.set),
+                finished_callback=finished,
             ):
                 await done.wait()
         finally:
