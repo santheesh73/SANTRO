@@ -6,3 +6,7 @@ allowBuilds:
 
 overrides:
   rollup: npm:@rollup/wasm-node@^4.68.8
+  # Security fixes for development tools (pnpm audit): eslint's cross-spawn and
+  # typescript-eslint's minimatch, until their parents require the patched versions.
+  cross-spawn: ^7.1.1
+  minimatch@11: ^11.0.10

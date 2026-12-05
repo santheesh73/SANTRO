@@ -23,6 +23,7 @@ KEYRING_SERVICE = "santro"
 # Keyring entry names (not secrets themselves).
 GITHUB_TOKEN = "github_token"  # noqa: S105
 GOOGLE_OAUTH = "google_oauth"
+# pragma: allowlist nextline secret
 GEMINI_API_KEY = "gemini_api_key"
 
 
