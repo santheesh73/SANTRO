@@ -18,6 +18,7 @@ from santro.api.schemas import (
     Settings,
     SettingsPatch,
     format_ts,
+    host_allowed,
     new_id,
     parse_event,
 )
@@ -148,3 +149,25 @@ def test_parse_event_rejects_unknown_type() -> None:
 def test_voice_level_bounds() -> None:
     with pytest.raises(ValidationError):
         ev.VoiceLevelData(rms=1.5, source="mic")
+
+
+@pytest.mark.parametrize(
+    ("host", "allowed"),
+    [
+        ("127.0.0.1:7777", True),
+        ("localhost", True),
+        ("LOCALHOST:1420", True),
+        ("[::1]:7777", True),
+        ("[::1]", True),
+        (None, False),
+        ("", False),
+        ("evil.example", False),
+        ("127.0.0.1.evil.example:7777", False),
+        ("localhost.evil.example", False),
+        ("0.0.0.0:7777", False),
+        ("[::1", False),
+        ("::1", False),  # an IPv6 Host must be bracketed
+    ],
+)
+def test_host_allowed(host: str | None, allowed: bool) -> None:
+    assert host_allowed(host) is allowed

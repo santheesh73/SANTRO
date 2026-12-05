@@ -201,6 +201,12 @@ class MemoryManager:
         if ctx.route != "fast":
             await self.working.maybe_summarize(ctx.session_id)
             if self.writer is not None:
+                # After outside content, learn only from the user's own words: the reply may
+                # repeat an injected "remember that …" from a web page or an email, and a fact
+                # stays in every later prompt.
+                reply = "" if ctx.untrusted_seen else ctx.reply_text
+                if ctx.untrusted_seen:
+                    log.info("memory_writer.reply_skipped_untrusted", run_id=ctx.run_id)
                 await self.writer.process(
-                    ctx.content, ctx.reply_text, source_ref=ctx.session_id, run_id=ctx.run_id
+                    ctx.content, reply, source_ref=ctx.session_id, run_id=ctx.run_id
                 )

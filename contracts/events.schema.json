@@ -3,7 +3,7 @@
   "$id": "https://santro.local/contracts/events.schema.json",
   "title": "Santro WebSocket events",
   "description": "Server → client events (contract §5). Every message is one of oneOf, discriminated by `type`. The only client → server message is $defs/ClientPing.",
-  "x-contract-version": "1.4.0",
+  "x-contract-version": "1.5.0",
   "$defs": {
     "Action": {
       "additionalProperties": false,

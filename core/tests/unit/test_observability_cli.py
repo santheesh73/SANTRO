@@ -23,6 +23,7 @@ def test_redaction() -> None:
         "info",
         {
             "event": "x",
+            # pragma: allowlist nextline secret
             "api_key": "sk-123",
             "headers": {"Authorization": "Bearer abc", "accept": "json"},
             "body": "y" * 500,

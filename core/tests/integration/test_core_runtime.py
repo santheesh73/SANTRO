@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import tomllib
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
@@ -10,6 +11,9 @@ from typing import Any
 
 import httpx
 import pytest
+import structlog
+import structlog.testing
+import websockets
 
 from santro.api.errors import SantroError
 from santro.api.schemas import CONTRACT_VERSION
@@ -137,6 +141,26 @@ async def test_token_is_strong_and_required(core: Callable[..., Any], tmp_path: 
         async with httpx.AsyncClient(base_url=api.server.base_url) as anon:
             weak = await anon.get("/sessions", headers={"Authorization": "Bearer dev-token"})
             assert weak.status_code == 401
+
+
+async def test_rejected_tokens_are_logged_without_the_token(core: Callable[..., Any]) -> None:
+    bad = "not-the-token-0123456789"
+    async with core() as api:
+        with structlog.testing.capture_logs() as logs:
+            async with httpx.AsyncClient(base_url=api.server.base_url) as anon:
+                await anon.get("/sessions")
+                await anon.get("/sessions", headers={"Authorization": f"Bearer {bad}"})
+            async with websockets.connect(api.server.ws_url(bad)) as ws:
+                with contextlib.suppress(websockets.ConnectionClosed):
+                    await ws.recv()
+    rejected = [entry for entry in logs if entry["event"] == "auth.rejected"]
+    assert [(e["method"], e["path"]) for e in rejected] == [
+        ("GET", "/api/v1/sessions"),
+        ("GET", "/api/v1/sessions"),
+        ("WS", "/api/v1/events"),
+    ]
+    assert [e.get("had_token") for e in rejected[:2]] == [False, True]
+    assert bad not in repr(logs), "the attempted token is never logged"
 
 
 # ----------------------------------------------------------------------------- run lifecycle

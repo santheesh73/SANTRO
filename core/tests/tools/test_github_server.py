@@ -38,6 +38,7 @@ def run_json(run_id: int, conclusion: str | None = "failure") -> dict[str, Any]:
         "status": "completed",
         "conclusion": conclusion,
         "head_branch": "main",
+        # pragma: allowlist nextline secret
         "head_sha": "f3a852896a8f9fcfa4714a0110c7034f99721831",
         "event": "push",
         "created_at": "2026-11-23T16:08:32Z",
