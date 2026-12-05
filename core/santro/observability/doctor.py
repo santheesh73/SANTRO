@@ -10,9 +10,11 @@ from __future__ import annotations
 import asyncio
 import importlib.util
 import json
+import os
 import shutil
 import socket
 import sqlite3
+import stat
 import subprocess
 import sys
 import time
@@ -292,9 +294,91 @@ async def check_voice_models(ctx: DoctorContext) -> Check:
     return Check("voice models", "ok", f"downloaded{note}")
 
 
+BROAD_SIDS: dict[str, str] = {
+    "S-1-1-0": "Everyone",
+    "S-1-5-11": "Authenticated Users",
+    "S-1-5-32-545": "Users",
+    "S-1-5-7": "Anonymous",
+}
+"""Windows groups that would let *other* accounts on this PC read Santro's data (by SID, so the
+check works whatever the Windows language)."""
+
+_ACL_SCRIPT = (
+    "(Get-Acl -LiteralPath '{path}').Access | ForEach-Object {{ "
+    "$_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value "
+    "+ ' ' + $_.AccessControlType }}"
+)
+
+
+def broad_principals(acl_lines: list[str]) -> list[str]:
+    """Names of the broad groups that an ``Allow`` entry grants (from ``_ACL_SCRIPT`` output)."""
+    found: list[str] = []
+    for line in acl_lines:
+        sid, _, kind = line.strip().partition(" ")
+        name = BROAD_SIDS.get(sid)
+        if name is not None and kind.strip().lower() == "allow" and name not in found:
+            found.append(name)
+    return found
+
+
+def _windows_acl(path: str) -> list[str]:
+    script = _ACL_SCRIPT.format(path=path.replace("'", "''"))
+    done = subprocess.run(  # noqa: S603 - fixed program, path passed as a quoted literal
+        ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],  # noqa: S607
+        capture_output=True,
+        text=True,
+        timeout=20,
+        check=True,
+    )
+    return done.stdout.splitlines()
+
+
+def windows_lockdown_command(home: str) -> str:
+    """The PowerShell line that limits ``home`` to you, SYSTEM and Administrators (by SID)."""
+    return (
+        f'icacls "{home}" /inheritance:r /grant:r "${{env:USERNAME}}:(OI)(CI)F" '
+        '"*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F"'
+    )
+
+
+async def check_privacy(ctx: DoctorContext) -> Check:
+    """Can other accounts on this PC read ``SANTRO_HOME`` (token, database, notes)?"""
+    home = ctx.paths.home
+    if not home.is_dir():
+        return Check("privacy", "warn", "no Santro home yet", "Run `santro init`.")
+    if os.name == "nt":
+        try:
+            lines = await asyncio.to_thread(_windows_acl, str(home))
+        except (OSError, subprocess.SubprocessError) as exc:
+            return Check("privacy", "warn", f"couldn't read the folder's permissions ({exc})")
+        broad = broad_principals(lines)
+        if broad:
+            return Check(
+                "privacy",
+                "warn",
+                f"{home} is readable by {', '.join(broad)} (other accounts on this PC)",
+                f"In PowerShell: {windows_lockdown_command(str(home))}",
+            )
+        return Check("privacy", "ok", f"{home} is private to your account")
+    loose = [
+        path.name
+        for path in (home, ctx.paths.auth_token)
+        if path.exists() and stat.S_IMODE(path.stat().st_mode) & 0o077
+    ]
+    if loose:
+        return Check(
+            "privacy",
+            "warn",
+            f"other users can open: {', '.join(loose)}",
+            f"chmod 700 {home} && chmod 600 {ctx.paths.auth_token}",
+        )
+    return Check("privacy", "ok", f"{home} is private to your account")
+
+
 CHECKS: tuple[CheckFn, ...] = (
     check_home,
     check_settings,
+    check_privacy,
     check_database,
     check_ollama,
     check_keyring,

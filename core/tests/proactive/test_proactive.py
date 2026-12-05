@@ -314,6 +314,7 @@ async def test_ci_watcher_fires_on_its_interval(
             "status": "completed",
             "conclusion": conclusion,
             "head_branch": branch,
+            # pragma: allowlist nextline secret
             "head_sha": "abcdef1234567",
             "event": "push",
             "created_at": "2026-11-25T09:00:00Z",

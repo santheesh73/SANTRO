@@ -105,6 +105,9 @@ class RunContext:
     """The client's forced ``mode`` (``None`` = automatic)."""
     scratch: dict[str, object] = field(default_factory=dict)
     """Per-run state a brain can keep between ``route()`` and ``handle()``."""
+    untrusted_seen: bool = False
+    """Set by the Tool Gateway once a tool returned outside content (a web page, an email…):
+    the reply may then repeat text Santro must not learn from (see the memory writer)."""
     _reply_id: str | None = None
     _reply: list[str] = field(default_factory=list)
     _done: Message | None = None

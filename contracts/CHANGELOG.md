@@ -4,6 +4,18 @@ All changes to the Santro contract (`CONTRACT.md`, `openapi.yaml`, `events.schem
 Versioning is semver: **patch** = docs only, **minor** = additive, **major** = breaking.
 Every entry names the accepted `REQ-…` (if any) and the files touched.
 
+## 1.5.0 — 2026-12-05
+
+- Additive (§0, §1): the core and the mock answer only a loopback `Host` (`127.0.0.1`,
+  `localhost`, `[::1]`, any port); anything else is `403 permission` before auth, and a
+  WebSocket upgrade is refused with 403 (DNS rebinding). Every HTTP response also carries
+  `X-Content-Type-Options: nosniff`, `Cache-Control: no-store`, `X-Frame-Options: DENY` and
+  `Referrer-Policy: no-referrer`. §0's header row no longer names a stale version. Clients
+  already send a loopback host, so none changes. Files: `CONTRACT.md`, `santro.api.schemas`
+  (`LOOPBACK_HOSTS`, `SECURITY_HEADERS`, `host_allowed`, version), the core's
+  `ContractMiddleware`, `scripts/mock_server.py`, `openapi.yaml`, `events.schema.json`
+  (version), the app's generated types.
+
 ## 1.4.0 — 2026-11-29
 
 - Additive (§4, §3): `POST /approvals/{id}` takes an optional `channel` (`app` | `telegram` |

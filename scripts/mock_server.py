@@ -59,6 +59,7 @@ from santro.api.schemas import (
     CONTRACT_HEADER,
     CONTRACT_VERSION,
     ERROR_HTTP_STATUS,
+    SECURITY_HEADERS,
     Action,
     ApiError,
     Approval,
@@ -93,6 +94,7 @@ from santro.api.schemas import (
     ToolUpdate,
     VoiceDevices,
     VoiceStatus,
+    host_allowed,
     new_id,
     utcnow,
 )
@@ -153,13 +155,26 @@ def error_response(error: ApiError) -> JSONResponse:
 
 
 class ContractMiddleware:
-    """Outermost ASGI layer: ``X-Santro-Contract`` on every response + JSON 500s for crashes."""
+    """Outermost ASGI layer, as in the core: loopback ``Host`` only (contract §1),
+    ``X-Santro-Contract`` + security headers on every response, JSON 500s for crashes."""
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http":
+        if scope["type"] not in ("http", "websocket"):
+            await self.app(scope, receive, send)
+            return
+        host = next((bytes(v).decode("latin-1") for k, v in scope["headers"] if k == b"host"), None)
+        if not host_allowed(host):
+            if scope["type"] == "websocket":
+                await send({"type": "websocket.close", "code": 1008})
+                return
+            refused = error_response(ApiError(code="permission", message="Host not allowed"))
+            refused.headers.update({CONTRACT_HEADER: CONTRACT_VERSION, **dict(SECURITY_HEADERS)})
+            await refused(scope, receive, send)
+            return
+        if scope["type"] == "websocket":
             await self.app(scope, receive, send)
             return
         started = False
@@ -170,6 +185,12 @@ class ContractMiddleware:
                 started = True
                 headers = list(message.get("headers", []))
                 headers.append((CONTRACT_HEADER.lower().encode(), CONTRACT_VERSION.encode()))
+                present = {name.lower() for name, _ in headers}
+                headers.extend(
+                    (name.encode(), value.encode())
+                    for name, value in SECURITY_HEADERS
+                    if name.encode() not in present
+                )
                 message["headers"] = headers
             await send(message)
 

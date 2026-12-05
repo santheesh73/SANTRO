@@ -6,8 +6,8 @@ works offline by default, and has no telemetry.
 | Part | What it is | Status |
 |---|---|---|
 | **Santro Core** (`core/`) | Python daemon on `127.0.0.1:7777`: brain, memory, tools, voice, proactive engine | P0–P11 built |
-| **Santro App** (`app/`) | Tauri 2 desktop app, plus plug-ins (`docs/KICKOFF_APP.md`) | C1–C4 built; C5–C11 next |
-| **Contract** (`contracts/`) | The single interface between the two | v1.2.2 |
+| **Santro App** (`app/`) | Tauri 2 desktop app, plus plug-ins (`docs/KICKOFF_APP.md`) | C1–C11 built |
+| **Contract** (`contracts/`) | The single interface between the two | v1.5.0 |
 
 ## Quick start
 
@@ -33,8 +33,8 @@ uv run santro doctor
 ```
 
 **2. Pull your profile's models.** The profile comes from `~/.santro/benchmark.json`, written
-by Codex's setup scripts, or from `profile = …` in `santro.toml`. Without either, Santro uses
-`lite`.
+by the setup scripts (`scripts/setup.ps1`, `scripts/setup.sh`), or from `profile = …` in
+`santro.toml`. Without either, Santro uses `lite`.
 
 | Profile | For | Pull |
 |---|---|---|

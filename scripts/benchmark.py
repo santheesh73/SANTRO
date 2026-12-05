@@ -109,6 +109,7 @@ def cpu_name() -> str:
         import winreg
 
         with contextlib.suppress(OSError):
+            # pragma: allowlist nextline secret
             key_path = r"HARDWARE\DESCRIPTION\System\CentralProcessor\0"
             with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, key_path) as key:
                 return str(winreg.QueryValueEx(key, "ProcessorNameString")[0]).strip() or fallback

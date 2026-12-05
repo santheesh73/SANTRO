@@ -8,7 +8,9 @@ This page explains what keeps that safe, and where the limits are.
 | Threat | Protection |
 |---|---|
 | Other devices on your network | The core binds to `127.0.0.1` only (contract §0); nothing listens on other interfaces. |
-| Other programs on the PC calling the API | Every endpoint except `/health` needs the token in `SANTRO_HOME/auth_token`: 32 random bytes, `chmod 600`, compared in constant time. The WebSocket closes with `4401` on a bad token. |
+| Web pages using DNS rebinding (their own domain pointed at `127.0.0.1`) | The core answers only `Host: 127.0.0.1`, `localhost` or `[::1]`; anything else is refused before auth (D145). Every response also carries `nosniff`, `no-store`, `X-Frame-Options: DENY` and `no-referrer`. |
+| Other programs on the PC calling the API | Every endpoint except `/health` needs the token in `SANTRO_HOME/auth_token`: 32 random bytes, `chmod 600`, compared in constant time. The WebSocket closes with `4401` on a bad token. Every rejected attempt is logged as `auth.rejected` (path and method, never the token), so `logs/santro.log` shows if something keeps trying. |
+| Other accounts on the same PC | On Windows, `.santro` in your user folder is private to you (the profile's permissions). `santro doctor`'s **privacy** check warns if Everyone, Users or Authenticated Users can open it, which happens if you move it to another drive such as `D:\`, and prints the `icacls` command that fixes it. On macOS/Linux a new home is `chmod 700`. |
 | The token leaking into logs | Every log record, Santro's and other libraries' (uvicorn logs the WebSocket URL), has `token=…` masked before it reaches the console or `logs/santro.log`; secret-looking fields are masked too, and exception output never includes local variables (D139, D141). If a token was ever exposed, delete `SANTRO_HOME/auth_token` and restart: the core creates a new one, and the app and CLI read it from the file. |
 | Web pages in your browser calling the API | CORS allows only the app's origins (`tauri://localhost`, `http://tauri.localhost`, `http://localhost:1420`), and the token is still required. |
 | The model doing something you didn't ask for | The model never touches the OS. Every action goes through the Tool Gateway: per-tool tiers, approvals, an audit log (`/actions`) and a kill switch (`POST /kill`, under 500 ms). |
@@ -17,6 +19,7 @@ This page explains what keeps that safe, and where the limits are.
 | Secrets leaking | Tokens and OAuth credentials live in the OS keyring (`santro auth …`), never in files or settings. Logs redact secret-looking keys and shorten email bodies and prompts. The memory writer strips keys, passwords and card numbers before anything reaches a model or the database. |
 | Data leaving the PC | No telemetry. LiteLLM is forced offline and tokenizers ship with Santro (D30, D48). The only outbound connections are the ones you enable: Ollama (local), GitHub/Google once connected, Gemini only if you turn cloud on, web pages the browser tool opens, and model downloads during setup. |
 | A plug-in misbehaving | Watchers and brief sections may call **read-tier** tools only. Each tool server is a separate process; a crash fails that call and the server restarts. |
+| Vulnerable dependencies or a committed secret | CI's `security` workflow runs on every push and weekly: `pip-audit`, `pnpm audit` and `cargo audit` against the locked versions, and `detect-secrets` over every file (D148). |
 | Losing data to a bad update | `santro.db` is backed up on every start, before migrations (`backups/`, last 5). |
 
 ## Tiers
@@ -46,8 +49,23 @@ This page explains what keeps that safe, and where the limits are.
   content.
 - **Allowed roots and allowlists that are too broad.** `allowed_roots = ["~"]`, or adding
   `powershell`/`bash` to the shell allowlist, widens what an approved action can do.
+- **Someone else at your PC or near the microphone.** Voice approves `write` actions ("yes"),
+  and anyone signed in to your Windows account can use the app. Lock the PC when you leave
+  (Win+L), set `[voice] ptt_only = true` in shared rooms, and keep the Telegram app locked.
+- **A stolen laptop.** `santro.db`, notes and memories are plain files. Turn on BitLocker
+  (Windows) or FileVault (macOS) so the disk is encrypted at rest.
 - **Cloud mode.** With `[cloud] enabled = true`, planning and long-context prompts go to Gemini.
   It's off by default.
+
+## Your checklist
+
+1. `uv run santro doctor`: every line ok (fix any **privacy** warning first).
+2. Keep `[fs] allowed_roots` and the `[shell] allowlist` small. Never add `powershell`, `cmd`
+   or `bash` to the allowlist.
+3. Telegram: set `[telegram] allowed_chat_id` to your own chat only.
+4. Lock the PC when you step away; turn on BitLocker.
+5. If the token was ever exposed (a screenshot, a pasted log), delete `SANTRO_HOME/auth_token`
+   and restart the core.
 
 ## Reporting a problem
 

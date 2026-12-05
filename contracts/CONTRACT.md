@@ -1,4 +1,4 @@
-# SANTRO CONTRACT — v1.4.0
+# SANTRO CONTRACT — v1.5.0
 
 > Canonical interface between **Santro Core** (owned by Claude Code) and every client and plug-in (the Tauri app, Telegram bot, CLI, tool servers, watchers, brief sections, eval cases, setup scripts).
 > **Owner:** Claude Code (sole agent; builds both the core track and the app track). **Change process:** see §13.
@@ -9,12 +9,12 @@
 
 | Item | Value |
 |---|---|
-| Contract version | `1.4.0` (semver) |
+| Contract version | `1.5.0` (semver) |
 | Core base URL | `http://127.0.0.1:7777/api/v1` |
 | WebSocket URL | `ws://127.0.0.1:7777/api/v1/events?token=<token>` |
 | Bind address | `127.0.0.1` only. Never `0.0.0.0`. |
 | Santro home | `SANTRO_HOME` env var, default `~/.santro/` |
-| Every response header | `X-Santro-Contract: 1.2.3` |
+| Every response header | `X-Santro-Contract: <contract version>`, plus the security headers in §1 |
 
 **Files in `SANTRO_HOME`:**
 ```
@@ -40,6 +40,8 @@
 - WebSocket auth: query param `?token=<token>`. Invalid token: close code `4401`.
 - `GET /health` is the **only** unauthenticated endpoint.
 - CORS: allow origins `tauri://localhost`, `http://tauri.localhost`, `http://localhost:1420` (Vite dev).
+- Host: the `Host` header must name `127.0.0.1`, `localhost` or `[::1]` (any port). Any other name, or none, is refused before auth with `403 permission` (WebSocket: the upgrade is refused with HTTP 403). This stops DNS rebinding, where a web page's own domain is pointed at `127.0.0.1`.
+- Security headers on every HTTP response (errors included): `X-Content-Type-Options: nosniff`, `Cache-Control: no-store`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`.
 
 ---
 

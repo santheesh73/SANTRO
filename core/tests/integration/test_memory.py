@@ -167,6 +167,7 @@ async def test_secrets_are_never_stored(open_core: Callable[..., Any]) -> None:
     fake = FakeLLM()
     fake.push(
         facts_json(
+            # pragma: allowlist nextline secret
             {"kind": "profile", "key": "openai_key", "content": "sk-proj-abcdefghijklmnop123456"},
             {"kind": "semantic", "content": "Santheesh's bank card is 4111 1111 1111 1111"},
             {"kind": "profile", "key": "wifi", "content": "the wifi password is hunter2"},
