@@ -61,9 +61,9 @@ jobs:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.0
       - name: Scan every tracked file
-        # False positives (hashes, fake keys in tests) carry `# pragma: allowlist nextline
-        # secret`; test_memory_units.py is a list of fake secrets for the redactor's tests.
-        run: |
+        # False positives (hashes, fake keys in tests) carry an inline "allowlist nextline"
+        # pragma. test_memory_units.py is excluded: it is fake test data for the redactor.
+        run: | # pragma: allowlist secret (the tool's own name and version pin)
           git ls-files -z | xargs -0 uvx --from detect-secrets==1.5.0 detect-secrets-hook \
             --exclude-files '(^|/)(pnpm-lock\.yaml|uv\.lock|Cargo\.lock)$' \
             --exclude-files '^app/src/api/' \
