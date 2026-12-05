@@ -42,6 +42,7 @@ async def events(websocket: WebSocket) -> None:
     services = services_for(websocket)
     await websocket.accept()
     if not tokens_match(websocket.query_params.get("token"), services.token):
+        log.warning("auth.rejected", path=websocket.url.path, method="WS")
         await websocket.close(code=CLOSE_UNAUTHORIZED, reason="unauthorized")
         return
 

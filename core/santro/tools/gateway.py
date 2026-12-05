@@ -221,6 +221,8 @@ class ToolGateway:
             )
             raw = clip(result.content)
             content = untrusted_block(spec.name, raw) if spec.untrusted_output else raw
+            if spec.untrusted_output:
+                ctx.untrusted_seen = True
             return ToolOutcome(
                 ok=True,
                 content=content,
