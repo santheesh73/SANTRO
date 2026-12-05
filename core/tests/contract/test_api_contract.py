@@ -94,6 +94,63 @@ async def test_health_is_public_and_versioned(live: LiveServer) -> None:
     assert health.uptime_s >= 0
 
 
+SECURITY_HEADERS = {
+    "x-content-type-options": "nosniff",
+    "cache-control": "no-store",
+    "x-frame-options": "DENY",
+    "referrer-policy": "no-referrer",
+}
+
+
+async def test_security_headers_on_every_response(live: LiveServer) -> None:
+    async with httpx.AsyncClient(base_url=live.base_url) as http:
+        responses = [await http.get("/health"), await http.get("/sessions")]  # 200 and 401
+    for response in responses:
+        for name, value in SECURITY_HEADERS.items():
+            assert response.headers.get(name) == value, (response.url, name)
+
+
+@pytest.mark.parametrize("host", ["localhost", "127.0.0.1", "[::1]"])
+async def test_loopback_host_names_are_accepted(live: LiveServer, host: str) -> None:
+    async with httpx.AsyncClient(base_url=live.base_url) as http:
+        response = await http.get("/health", headers={"Host": f"{host}:{live.port}"})
+    assert response.status_code == 200
+
+
+@pytest.mark.parametrize("host", ["evil.example", "evil.example:7777", "192.168.1.5:7777", ""])
+async def test_other_host_names_are_refused(live: LiveServer, token: str, host: str) -> None:
+    """DNS rebinding: a web page whose domain now resolves to 127.0.0.1 is still refused."""
+    auth = {"Authorization": f"Bearer {token}"}
+    async with httpx.AsyncClient(base_url=live.base_url) as http:
+        public = await http.get("/health", headers={"Host": host})
+        authed = await http.get("/sessions", headers={"Host": host, **auth})
+    for response in (public, authed):
+        assert_error(response, 403, "permission")
+        assert response.headers["x-santro-contract"] == CONTRACT_VERSION
+        assert response.headers["x-content-type-options"] == "nosniff"
+
+
+async def _ws_handshake_status(live: LiveServer, token: str, host: str) -> int:
+    """Raw WebSocket upgrade with a chosen ``Host`` (clients always send the URL's own)."""
+    reader, writer = await asyncio.open_connection("127.0.0.1", live.port)
+    request = (
+        f"GET /api/v1/events?token={token} HTTP/1.1\r\n"
+        f"Host: {host}\r\n"
+        "Upgrade: websocket\r\nConnection: Upgrade\r\n"
+        "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
+    )
+    writer.write(request.encode())
+    await writer.drain()
+    status_line = await asyncio.wait_for(reader.readline(), timeout=10)
+    writer.close()
+    return int(status_line.split()[1])
+
+
+async def test_websocket_with_another_host_is_refused(live: LiveServer, token: str) -> None:
+    assert await _ws_handshake_status(live, token, f"127.0.0.1:{live.port}") == 101
+    assert await _ws_handshake_status(live, token, "evil.example") == 403
+
+
 @pytest.mark.parametrize(("method", "path", "body"), AUTHED)
 async def test_every_endpoint_requires_token(
     live: LiveServer, method: str, path: str, body: dict[str, Any] | None

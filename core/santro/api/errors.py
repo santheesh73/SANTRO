@@ -1,7 +1,8 @@
 """Contract error handling: ``SantroError`` → ``{"error": ApiError}`` with the §3 HTTP status.
 
-Also the outermost ASGI layer that stamps ``X-Santro-Contract`` on every HTTP response and turns
-crashes into a JSON ``internal`` error (never a stack trace).
+Also the outermost ASGI layer: it refuses any ``Host`` but loopback (DNS rebinding), stamps
+``X-Santro-Contract`` and the security headers on every HTTP response, and turns crashes into a
+JSON ``internal`` error (never a stack trace).
 """
 
 from __future__ import annotations
@@ -19,9 +20,11 @@ from santro.api.schemas import (
     CONTRACT_HEADER,
     CONTRACT_VERSION,
     ERROR_HTTP_STATUS,
+    SECURITY_HEADERS,
     ApiError,
     ErrorCode,
     ErrorResponse,
+    host_allowed,
 )
 
 log = structlog.get_logger(__name__)
@@ -98,13 +101,20 @@ def install_error_handlers(app: FastAPI) -> None:
 
 
 class ContractMiddleware:
-    """Outermost ASGI layer: contract header on every response + JSON 500 for crashes."""
+    """Outermost ASGI layer: loopback ``Host`` only, contract + security headers on every
+    response, JSON 500 for crashes."""
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http":
+        if scope["type"] not in ("http", "websocket"):
+            await self.app(scope, receive, send)
+            return
+        if not host_allowed(_header(scope, b"host")):
+            await _refuse_host(scope, receive, send)
+            return
+        if scope["type"] == "websocket":
             await self.app(scope, receive, send)
             return
         started = False
@@ -113,9 +123,7 @@ class ContractMiddleware:
             nonlocal started
             if message["type"] == "http.response.start":
                 started = True
-                headers = list(message.get("headers", []))
-                headers.append((CONTRACT_HEADER.lower().encode(), CONTRACT_VERSION.encode()))
-                message["headers"] = headers
+                message["headers"] = stamp_headers(list(message.get("headers", [])))
             await send(message)
 
         try:
@@ -126,3 +134,31 @@ class ContractMiddleware:
                 raise
             response = error_response(ApiError(code="internal", message="Internal server error"))
             await response(scope, receive, send_with_header)
+
+
+def stamp_headers(headers: list[tuple[bytes, bytes]]) -> list[tuple[bytes, bytes]]:
+    """Add ``X-Santro-Contract`` and the contract's security headers to a response."""
+    present = {name.lower() for name, _ in headers}
+    headers.append((CONTRACT_HEADER.lower().encode(), CONTRACT_VERSION.encode()))
+    for name, value in SECURITY_HEADERS:
+        if name.encode() not in present:
+            headers.append((name.encode(), value.encode()))
+    return headers
+
+
+def _header(scope: Scope, name: bytes) -> str | None:
+    for key, value in scope.get("headers", []):
+        if key.lower() == name:
+            return bytes(value).decode("latin-1")
+    return None
+
+
+async def _refuse_host(scope: Scope, receive: Receive, send: Send) -> None:
+    # Log the name only: a Host header is short and carries no secret.
+    log.warning("api.host_rejected", host=(_header(scope, b"host") or "")[:100])
+    if scope["type"] == "websocket":
+        await send({"type": "websocket.close", "code": 1008})  # before accept → HTTP 403
+        return
+    response = error_response(ApiError(code="permission", message="Host not allowed"))
+    response.headers.update({CONTRACT_HEADER: CONTRACT_VERSION, **dict(SECURITY_HEADERS)})
+    await response(scope, receive, send)
