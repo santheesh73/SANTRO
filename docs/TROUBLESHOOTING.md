@@ -20,6 +20,8 @@ All of them rotate. Secrets are redacted, so a log is safe to attach to an issue
 | The core isn't running | `uv run santro` (or `uv run python -m santro`). |
 | Wrong token (the app shows "Core rejected the access token") | The app reads `~/.santro/auth_token`. If you set `SANTRO_HOME`, the app must see the same value, or paste the token in Settings. |
 | Port 7777 is taken | `santro doctor` says by what. Close that program. |
+| `403 permission: Host not allowed` | Something called the core by a name other than `127.0.0.1`, `localhost` or `[::1]` (a LAN IP, a custom hosts-file name). Use `http://127.0.0.1:7777`. This refusal is what stops web pages using DNS rebinding. |
+| `santro doctor`: **privacy** warns | Other accounts on this PC can open `.santro` (usually after moving it to another drive). Run the `icacls …` (Windows) or `chmod …` command it prints, then run doctor again. |
 | "Core/App version mismatch" | The app and core are on different contract majors. Update both to the same release. |
 
 ## Replies fail or are slow
