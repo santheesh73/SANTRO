@@ -89,7 +89,13 @@ class SantroPaths:
         )
 
     def ensure(self) -> SantroPaths:
-        """Create the home directory tree (idempotent)."""
+        """Create the home directory tree (idempotent). A new home is private to its owner on
+        POSIX (``chmod 700``); on Windows it inherits the user profile's ACL. ``santro doctor``
+        checks both (its ``privacy`` check)."""
+        created = not self.home.exists()
+        self.home.mkdir(parents=True, exist_ok=True)
+        if created and os.name == "posix":
+            self.home.chmod(0o700)
         for directory in self.directories():
             directory.mkdir(parents=True, exist_ok=True)
         return self

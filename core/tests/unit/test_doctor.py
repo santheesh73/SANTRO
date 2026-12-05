@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import os
 import socket
 import sqlite3
+import types
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -16,12 +18,14 @@ from santro.observability import doctor
 from santro.observability.doctor import (
     Check,
     DoctorContext,
+    broad_principals,
     check_database,
     check_home,
     check_keyring,
     check_microphone,
     check_ollama,
     check_port,
+    check_privacy,
     check_settings,
     render,
     run_checks,
@@ -187,3 +191,53 @@ def test_cli_exit_code(
     assert "✗ ollama" in capsys.readouterr().out
     assert main(["doctor", "--json"]) == 1
     assert '"status": "fail"' in capsys.readouterr().out
+
+
+# ----------------------------------------------------------------------------- privacy
+
+posix_only = pytest.mark.skipif(os.name != "posix", reason="POSIX file modes")
+
+
+@posix_only
+def test_a_new_home_is_private(tmp_path: Path) -> None:
+    home = tmp_path / "fresh"
+    get_paths(home).ensure()
+    assert home.stat().st_mode & 0o777 == 0o700
+
+
+@posix_only
+async def test_privacy_on_posix(ctx: DoctorContext) -> None:
+    ctx.paths.home.chmod(0o700)
+    ctx.paths.auth_token.write_text("t", encoding="utf-8")
+    ctx.paths.auth_token.chmod(0o600)
+    assert (await check_privacy(ctx)).status == "ok"
+    ctx.paths.auth_token.chmod(0o644)
+    loose_token = await check_privacy(ctx)
+    assert loose_token.status == "warn" and "auth_token" in loose_token.detail
+    ctx.paths.home.chmod(0o755)
+    loose_home = await check_privacy(ctx)
+    assert loose_home.status == "warn" and "chmod 700" in (loose_home.fix or "")
+
+
+def test_broad_principals_by_sid() -> None:
+    lines = [
+        "S-1-5-21-1-2-3-1001 Allow",  # you
+        "S-1-5-18 Allow",  # SYSTEM
+        "S-1-5-32-544 Allow",  # Administrators
+        "S-1-5-11 Allow",  # Authenticated Users
+        "S-1-5-32-545 Allow",
+        "S-1-1-0 Deny",  # a Deny entry for Everyone takes access away
+        "",
+    ]
+    assert broad_principals(lines) == ["Authenticated Users", "Users"]
+
+
+async def test_privacy_on_windows(ctx: DoctorContext, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(doctor, "os", types.SimpleNamespace(name="nt"))
+    acl = ["S-1-5-21-1-2-3-1001 Allow", "S-1-5-18 Allow"]
+    monkeypatch.setattr(doctor, "_windows_acl", lambda _path: acl)
+    assert (await check_privacy(ctx)).status == "ok"
+    acl.append("S-1-5-11 Allow")  # e.g. SANTRO_HOME moved to D:\
+    shared = await check_privacy(ctx)
+    assert shared.status == "warn" and "Authenticated Users" in shared.detail
+    assert shared.fix is not None and "/inheritance:r" in shared.fix and "*S-1-5-18" in shared.fix
