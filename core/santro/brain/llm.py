@@ -390,6 +390,7 @@ def model_pulled(model: str, pulled: list[str]) -> bool:
 BUNDLED_TOKENIZERS: dict[str, tuple[str, str]] = {
     "https://openaipublic.blob.core.windows.net/encodings/cl100k_base.tiktoken": (
         "cl100k_base.tiktoken",
+        # pragma: allowlist nextline secret
         "223921b76ee99bde995b7ff738513eef100fb51d18c93597a113bcffe865b2a7",
     ),
 }

@@ -1,0 +1,70 @@
+name: security
+
+# Known vulnerabilities in dependencies and secrets in the code. Weekly as well, because new
+# advisories appear for code that hasn't changed.
+on:
+  push:
+    branches: [main, "claude/**", "codex/**"]
+  pull_request:
+  schedule:
+    - cron: "17 3 * * 1" # Mondays 03:17 UTC
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    name: Python dependencies (pip-audit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+      - name: Audit the locked versions, every extra included
+        run: |
+          uv export --frozen --all-extras --no-hashes --no-emit-workspace \
+            --format requirements-txt -o "$RUNNER_TEMP/requirements.txt"
+          uvx pip-audit -r "$RUNNER_TEMP/requirements.txt" --disable-pip --no-deps \
+            --progress-spinner off
+
+  app:
+    name: app dependencies (pnpm audit · cargo audit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: app/package.json
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: npm packages (development tools included)
+        working-directory: app
+        run: pnpm audit
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+      - name: Rust crates (fails on vulnerabilities; unmaintained/yanked are warnings)
+        working-directory: app/src-tauri
+        run: cargo audit
+
+  secrets:
+    name: secrets in the code (detect-secrets)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+      - name: Scan every tracked file
+        # False positives (hashes, fake keys in tests) carry `# pragma: allowlist nextline
+        # secret`; test_memory_units.py is a list of fake secrets for the redactor's tests.
+        run: |
+          git ls-files -z | xargs -0 uvx --from detect-secrets==1.5.0 detect-secrets-hook \
+            --exclude-files '(^|/)(pnpm-lock\.yaml|uv\.lock|Cargo\.lock)$' \
+            --exclude-files '^app/src/api/' \
+            --exclude-files '^core/tests/unit/test_memory_units\.py$'
