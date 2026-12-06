@@ -2,20 +2,36 @@
 // same value registers a system-wide shortcut in the desktop app and matches key events in the
 // window (the browser, dev mode, or when the OS refused the global shortcut).
 
-export type HotkeyAction = "ptt" | "kill" | "toggle-window" | "command-palette" | null;
-export type BindableAction = "ptt" | "kill" | "toggleWindow";
+export type ModeSlotAction = "mode-1" | "mode-2" | "mode-3" | "mode-4";
+export type HotkeyAction =
+  "ptt" | "kill" | "toggle-window" | "command-palette" | "next-mode" | ModeSlotAction | null;
+export type BindableAction = "ptt" | "kill" | "toggleWindow" | "nextMode";
 export type HotkeyBindings = Record<BindableAction, string>;
 
 export const DEFAULT_BINDINGS: HotkeyBindings = {
   ptt: "CommandOrControl+Alt+Space",
   kill: "CommandOrControl+Alt+K",
   toggleWindow: "CommandOrControl+Alt+S",
+  nextMode: "CommandOrControl+Alt+M",
 };
+
+/** Ctrl/Cmd+Alt+1–4: the first four voice modes in display order (not rebindable). */
+export const MODE_SLOTS: Record<ModeSlotAction, string> = {
+  "mode-1": "CommandOrControl+Alt+1",
+  "mode-2": "CommandOrControl+Alt+2",
+  "mode-3": "CommandOrControl+Alt+3",
+  "mode-4": "CommandOrControl+Alt+4",
+};
+
+export function slotIndex(action: ModeSlotAction): number {
+  return Number(action.slice(5)) - 1;
+}
 
 export const BINDING_LABELS: Record<BindableAction, string> = {
   ptt: "Hold to talk",
   kill: "Kill switch",
   toggleWindow: "Show / hide Santro",
+  nextMode: "Next voice mode",
 };
 
 type KeyLike = Pick<KeyboardEvent, "ctrlKey" | "metaKey" | "altKey" | "code" | "key"> & {
@@ -140,7 +156,11 @@ export function validateBindings(
     }
     const normal = JSON.stringify(parsed);
     const other = seen.get(normal);
+    const slot = Object.values(MODE_SLOTS).some(
+      (fixed) => JSON.stringify(parseAccelerator(fixed)) === normal,
+    );
     if (other) problems[action] = `Already used for “${BINDING_LABELS[other]}”.`;
+    else if (slot) problems[action] = "Ctrl+Alt+1–4 pick voice modes.";
     else seen.set(normal, action);
   }
   return problems;
@@ -153,6 +173,9 @@ export function mapHotkey(
   if (matchesAccelerator(bindings.ptt, event)) return "ptt";
   if (matchesAccelerator(bindings.kill, event)) return "kill";
   if (matchesAccelerator(bindings.toggleWindow, event)) return "toggle-window";
+  if (matchesAccelerator(bindings.nextMode, event)) return "next-mode";
+  for (const [action, accelerator] of Object.entries(MODE_SLOTS))
+    if (matchesAccelerator(accelerator, event)) return action as ModeSlotAction;
   if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "k")
     return "command-palette";
   return null;

@@ -5,7 +5,13 @@ import { DEFAULT_BINDINGS, validateBindings } from "../features/hotkeys/mapHotke
 import type { HotkeyBindings } from "../features/hotkeys/mapHotkey";
 import { readPreference, writePreference } from "./bridge";
 
-const bindingsSchema = z.object({ ptt: z.string(), kill: z.string(), toggleWindow: z.string() });
+const bindingsSchema = z.object({
+  ptt: z.string(),
+  kill: z.string(),
+  toggleWindow: z.string(),
+  // Added with voice modes: bindings saved before it keep working.
+  nextMode: z.string().default(DEFAULT_BINDINGS.nextMode),
+});
 
 type Prefs = {
   loaded: boolean;

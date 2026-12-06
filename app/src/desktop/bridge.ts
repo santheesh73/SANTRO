@@ -4,7 +4,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import type { components } from "../api/schema";
 
 type VoiceState = components["schemas"]["VoiceStatus"]["state"];
-export type TrayAction = "ptt" | "mute" | "brief" | "kill";
+export type TrayAction = "ptt" | "mute" | "brief" | "kill" | "next-mode" | `mode:${string}`;
 export type ShortcutHandler = (state: "Pressed" | "Released") => void;
 
 export const desktop = (): boolean => isTauri();
@@ -17,6 +17,11 @@ export function trayStateFor(state: VoiceState, running: boolean): string {
 
 export async function setTrayState(state: string): Promise<void> {
   if (desktop()) await invoke("set_tray_state", { state }).catch(() => undefined);
+}
+
+/** Tick the active mode in the tray's Mode submenu. */
+export async function setTrayMode(mode: string): Promise<void> {
+  if (desktop()) await invoke("set_tray_mode", { mode }).catch(() => undefined);
 }
 
 export async function toggleMainWindow(): Promise<void> {
