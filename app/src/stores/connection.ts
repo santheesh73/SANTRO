@@ -6,6 +6,7 @@ import type { Health } from "../api/client";
 import type { SantroEvent } from "../api/events";
 import { subscribeToCore } from "../api/ws";
 import { resetVoice, useVoice } from "./voice";
+import { resetMode, useMode } from "./mode";
 import { useApprovals } from "./approvals";
 import { useRuns } from "./runs";
 import { dispatchCaption } from "./captions";
@@ -68,6 +69,10 @@ export function dispatchCoreEvent(event: SantroEvent) {
         problem: null,
       });
       useVoice.setState({ status: event.data.voice, level: 0 });
+      useMode.getState().setActive(event.data.active_mode);
+      break;
+    case "mode.changed":
+      useMode.getState().setActive(event.data.mode);
       break;
     case "voice.state":
       useVoice.setState(({ status }) => ({
@@ -103,6 +108,7 @@ export function startConnection(queryClient: QueryClient, override: string | nul
   activeToken = override;
   useConnection.setState(initial);
   resetVoice();
+  resetMode();
 
   function mismatch(error: ContractMismatch) {
     clearInterval(healthPoll);

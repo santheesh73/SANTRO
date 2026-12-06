@@ -60,6 +60,12 @@ const sample: Settings = {
   ingest: { folders: [] },
   fs: { allowed_roots: ["~/Documents"] },
   shell: { allowlist: ["git"] },
+  modes: {
+    active: "normal",
+    confirm_on_switch: true,
+    earcons: true,
+    auto_switch: { enabled: false, rules: [] },
+  },
 };
 
 function field(section: SectionKey, path: string): FieldSpec {
