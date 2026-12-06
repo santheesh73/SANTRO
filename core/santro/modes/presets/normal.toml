@@ -1,0 +1,18 @@
+# Normal mode: the base Santro persona and the voice in [models] tts_voice. No effects.
+id = "normal"
+name = "Normal"
+tagline = "Natural, clear and calm."
+confirmations = ["Back to normal.", "Normal mode. Calm and clear."]
+sample = "Hi, I'm Santro. Calm, clear, and ready when you are."
+
+[tts]
+speed = 1.0  # kokoro_voice / piper_model unset: Normal uses models.tts_voice
+
+[style]
+overlay = "normal"
+max_spoken_sentences = 2
+
+[ui]
+accent = "#22d3ee"
+orb_palette = ["#7dedff", "#22d3ee", "#0e7490"]
+icon = "circle"

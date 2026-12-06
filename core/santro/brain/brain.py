@@ -20,6 +20,8 @@ from santro.brain.llm import LLMClient, ModelRole, TextDelta
 from santro.brain.router import Decision, Router
 from santro.memory.facts import FactStore
 from santro.memory.manager import MemoryManager
+from santro.modes import ModeManager
+from santro.modes.wording import line
 from santro.sessions.manager import SessionManager
 from santro.sessions.runs import RunContext
 from santro.tools.catalog import ToolCatalog
@@ -47,6 +49,7 @@ class SantroBrain:
         checkpointer: BaseCheckpointSaver[Any] | None = None,
         memory: MemoryManager | None = None,
         voices: VoiceSwitcher | None = None,
+        modes: ModeManager | None = None,
     ) -> None:
         self.llm = llm
         self.tools = tools
@@ -54,11 +57,12 @@ class SantroBrain:
         self.sessions = sessions
         self.facts = facts
         self.voice = voice
-        self.fastpath = fastpath or FastPath()
+        self.fastpath = fastpath or FastPath(modes.registry.ids if modes is not None else None)
         self.router = router or Router(llm, self.fastpath)
         self.checkpointer = checkpointer
         self.memory = memory
         self.voices = voices
+        self.modes = modes
 
     # ------------------------------------------------------------------ route
 
@@ -144,8 +148,50 @@ class SantroBrain:
             memories=memories,
             voice=ctx.channel == "voice",
             summary=summary,
+            style=self._style(ctx),
         )
         return built.messages
+
+    def _style(self, ctx: RunContext) -> str | None:
+        """The run's mode overlay, from the settings snapshot taken at ``run.started``."""
+        if self.modes is None:
+            return None
+        snapshot = self.modes.snapshot(ctx.settings.modes.active)
+        return snapshot.overlay if snapshot.id != "normal" else None
+
+    def _mode_id(self, ctx: RunContext) -> str:
+        if self.modes is None:
+            return "normal"
+        return self.modes.mode(ctx.settings.modes.active).id
+
+    async def _mode_command(self, ctx: RunContext, intent: Intent) -> str:
+        if self.modes is None:
+            return "I can't change modes here."
+        if intent.internal == "mode_query":
+            active = self.modes.mode()
+            return f"I'm in {active.name} mode: {active.tagline[:1].lower()}{active.tagline[1:]}"
+        wanted = intent.args.get("mode")
+        ids = [
+            i
+            for i in self.modes.registry.ids()
+            if self.modes.registry.available(self.modes.mode(i), self.modes.settings)
+        ]
+        if wanted is None:  # "next mode": cycle in display order
+            current = self.modes.active_id
+            wanted = ids[(ids.index(current) + 1) % len(ids)] if current in ids else ids[0]
+        mode = self.modes.registry.get(str(wanted))
+        if mode is None:
+            names = ", ".join(self.modes.mode(i).name for i in ids[:-1])
+            return (
+                f"I don't have a {wanted} mode. I have {names} and {self.modes.mode(ids[-1]).name}."
+            )
+        if mode.id == self.modes.active_id:
+            return f"I'm already in {mode.name} mode."
+        try:
+            await self.modes.switch(mode.id, source=ctx.channel)
+        except SantroError as exc:
+            return f"I can't switch to {mode.name} mode: {exc.message}"
+        return self.modes.confirmation(mode.id)
 
     async def _chitchat(self, ctx: RunContext, messages: list[dict[str, Any]]) -> None:
         async for event in self.llm.stream(
@@ -177,8 +223,11 @@ class SantroBrain:
                 return
             await ctx.reply(await self.voices.switch(intent.args["gender"]), intent=intent.name)
             return
+        if intent.internal in ("mode_switch", "mode_query"):
+            await ctx.reply(await self._mode_command(ctx, intent), intent=intent.name)
+            return
         if intent.tool is None:
-            await ctx.reply(intent.reply, intent=intent.name)
+            await ctx.reply(self._worded(ctx, intent, intent.reply), intent=intent.name)
             return
         if not self.tools.available(intent.tool):
             server = intent.tool.split(".", 1)[0]
@@ -189,10 +238,18 @@ class SantroBrain:
             return
         outcome = await self.tools.run(ctx, intent.tool, intent.args)
         if outcome.ok:
-            text = intent.formatter(outcome.content) if intent.formatter else intent.reply
+            text = (
+                intent.formatter(outcome.content)
+                if intent.formatter
+                else self._worded(ctx, intent, intent.reply)
+            )
         elif outcome.status in ("denied", "cancelled"):
             text = "Okay, I won't."
         else:
             reason = outcome.error.message if outcome.error else "it failed"
             text = f"{intent.failure}: {reason}."
         await ctx.reply(text, intent=intent.name)
+
+    def _worded(self, ctx: RunContext, intent: Intent, text: str) -> str:
+        """A fixed success reply in the run's mode wording (errors stay plain)."""
+        return line(self._mode_id(ctx), intent.name, text, **intent.vars)

@@ -22,9 +22,11 @@ from voice.ipc import (
     EndReply,
     ErrorEvent,
     Handshake,
+    ModeVoice,
     Mute,
     Ptt,
     Reply,
+    SetMode,
     Shutdown,
     Speak,
     Start,
@@ -36,6 +38,7 @@ from voice.ipc import (
     encode_event,
 )
 from voice.pipeline import Engines, VoicePipeline
+from voice.voicebank import SynthFactory, VoiceBank
 
 log = structlog.get_logger(__name__)
 
@@ -68,18 +71,35 @@ class FakeWake:
         self._count = 0
 
 
-def build_tts(config: VoiceConfig, fake: FakeOptions | None) -> Any:
-    """The synthesizer for ``config.tts_engine``/``tts_voice`` (also used to switch voices)."""
-    if fake is not None:
-        from voice.tts import FakeTTS
+def config_mode(config: VoiceConfig) -> ModeVoice:
+    """The mode to speak in: ``config.mode``, else the plain configured voice."""
+    return config.mode or ModeVoice(engine=config.tts_engine, voice=config.tts_voice)
 
-        return FakeTTS(voice=config.tts_voice)
-    from voice.tts import KokoroTTS, PiperTTS
 
+def synth_factory(config: VoiceConfig, fake: FakeOptions | None) -> SynthFactory:
+    """Builds the engine for a mode's voice (Kokoro loads with the mode's first voice)."""
     model_dir = Path(config.model_dir)
-    if config.tts_engine == "kokoro":
-        return KokoroTTS(config.tts_voice, model_dir=model_dir, profile=config.profile)
-    return PiperTTS(config.tts_voice, model_dir=model_dir)
+
+    def build(mode: ModeVoice) -> Any:
+        if fake is not None:
+            from voice.tts import FakeTTS
+
+            return FakeTTS(voice=mode.voice)
+        from voice.tts import KokoroTTS, PiperTTS
+
+        if mode.engine == "kokoro":
+            first = mode.blend[0].voice if mode.blend else mode.voice
+            return KokoroTTS(first, model_dir=model_dir, profile=config.profile)
+        return PiperTTS(mode.voice, model_dir=model_dir)
+
+    return build
+
+
+def build_bank(config: VoiceConfig, fake: FakeOptions | None) -> VoiceBank:
+    """A voice bank with the configured mode already loaded (raises if it can't be)."""
+    bank = VoiceBank(synth_factory(config, fake))
+    bank.preload(config_mode(config))
+    return bank
 
 
 def build_engines(config: VoiceConfig, fake: FakeOptions | None) -> Engines:
@@ -88,13 +108,12 @@ def build_engines(config: VoiceConfig, fake: FakeOptions | None) -> Engines:
     if fake is not None:
         from voice.playback import FakePlayer
         from voice.stt import FakeSTT
-        from voice.tts import FakeTTS
 
         return Engines(
             vad=SileroVAD(),
             wake=FakeWake(fake.wake_after_frames),
             stt=FakeSTT(list(fake.transcripts)),
-            tts=FakeTTS(voice=config.tts_voice),
+            tts=build_bank(config, fake),
             player=FakePlayer(speed=fake.speed),
         )
     from voice.models import missing
@@ -108,7 +127,7 @@ def build_engines(config: VoiceConfig, fake: FakeOptions | None) -> Engines:
             "Voice models missing: " + ", ".join(absent) + ". Run `uv run python -m voice setup`."
         )
     model_dir = Path(config.model_dir)
-    tts = build_tts(config, None)
+    tts = build_bank(config, None)
     return Engines(
         vad=SileroVAD(),
         wake=WakeWordDetector(
@@ -191,16 +210,26 @@ class VoiceServer:
             self.pipeline = VoicePipeline(config, engines, self.publish)
             return
         current = self.pipeline.config
-        if (config.tts_engine, config.tts_voice) != (current.tts_engine, current.tts_voice):
-            # Load the new voice first: if it fails (not downloaded), the old one keeps
-            # speaking and the command reports why.
-            self.pipeline.engines.tts = await asyncio.to_thread(build_tts, config, self._fake)
-            log.info("voice.tts_switched", engine=config.tts_engine, voice=config.tts_voice)
+        if (config.model_dir, config.profile) != (current.model_dir, current.profile):
+            self.pipeline.engines.tts = await asyncio.to_thread(build_bank, config, self._fake)
+            self.pipeline.set_mode(config_mode(config))
+        elif config_mode(config).key != self.pipeline.mode.key:
+            await self._set_mode(config_mode(config))
         restart = config.input_device != current.input_device
         self.pipeline.apply(config)
         if restart and self._capture is not None:
             self._stop_capture()
             self._start_capture()
+
+    async def _set_mode(
+        self, mode: ModeVoice, *, announce: str | None = None, earcon: bool = False
+    ) -> None:
+        """Load the voice first: if it fails (not downloaded), the old one keeps speaking and
+        the command reports why. The switch then happens at the next sentence boundary."""
+        assert self.pipeline is not None
+        await self.pipeline.run_tts(self.pipeline.engines.tts.preload, mode)
+        self.pipeline.set_mode(mode, announce=announce, earcon=earcon)
+        log.info("voice.mode_set", mode=mode.id, engine=mode.engine, voice=mode.voice)
 
     # -- commands ----------------------------------------------------------------------
 
@@ -229,7 +258,19 @@ class VoiceServer:
         elif isinstance(command, Ptt):
             pipeline.press() if command.pressed else pipeline.release()
         elif isinstance(command, Speak):
-            pipeline.speak(command.text, command.reply_id, command.final)
+            if command.voice is not None:
+                await pipeline.run_tts(pipeline.engines.tts.preload, command.voice)
+            pipeline.speak(
+                command.text,
+                command.reply_id,
+                command.final,
+                voice=command.voice,
+                clear=command.clear,
+            )
+        elif isinstance(command, SetMode):
+            await self._set_mode(
+                command.mode, announce=command.announce, earcon=command.mode.earcon
+            )
         elif isinstance(command, EndReply):
             pipeline.end_reply(command.reply_id)
         elif isinstance(command, StopSpeaking):

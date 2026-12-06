@@ -55,6 +55,7 @@ async def events(websocket: WebSocket) -> None:
             server_version=__version__,
             voice=services.voice.status,
             pending_approvals=await services.approvals.pending_count(),
+            active_mode=services.modes.info(),
         )
     )
     outbox: asyncio.Queue[str] = asyncio.Queue()

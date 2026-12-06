@@ -1,0 +1,24 @@
+# Work mode: crisp, professional, outcome first.
+id = "work"
+name = "Work"
+tagline = "Crisp, concise and professional."
+confirmations = ["Work mode. Ready.", "Work mode on."]
+sample = "Work mode. Three items today: one review, two meetings, nothing overdue."
+
+[tts]
+kokoro_voice = "bf_emma"
+piper_model = "en_US-ryan-medium"
+speed = 1.08
+
+[fx]
+high_shelf_db = 1.0
+compressor = true
+
+[style]
+overlay = "work"
+max_spoken_sentences = 2
+
+[ui]
+accent = "#60a5fa"
+orb_palette = ["#cbd5e1", "#60a5fa", "#1e3a8a"]
+icon = "briefcase"

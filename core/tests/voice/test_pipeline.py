@@ -19,6 +19,7 @@ from voice.server import FakeWake
 from voice.stt import FakeSTT
 from voice.tts import FakeTTS
 from voice.vad import SileroVAD
+from voice.voicebank import VoiceBank
 
 SILENCE = np.zeros(FRAME_SAMPLES * 40, dtype=np.int16)  # 1.28 s
 
@@ -42,7 +43,11 @@ class Harness:
         self.pipe = VoicePipeline(
             config,
             Engines(
-                vad=SileroVAD(), wake=self.wake, stt=self.stt, tts=self.tts, player=self.player
+                vad=SileroVAD(),
+                wake=self.wake,
+                stt=self.stt,
+                tts=VoiceBank(lambda _mode: self.tts),
+                player=self.player,
             ),
             self.events.append,
             clock=self.clock,

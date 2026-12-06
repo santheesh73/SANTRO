@@ -1,0 +1,45 @@
+# Per-mode wording for fixed replies (fast path, brief greeting). Normal uses the code's own text.
+# Placeholders: {app}, {url}, {level}, {time}, {date}, {day}, {text}, {name}, {part}.
+# Only successful replies are restyled: errors and approvals are always said plainly.
+
+[monster]
+open_app = "{app}. Unleashed."
+close_app = "{app}. Gone."
+focus_app = "{app}. Front and centre."
+open_url = "Opening {url}. Let's go."
+volume_set = "Volume {level}. Locked in."
+time = "It's {time}. Make it count."
+todo_add = "“{text}” is on the list. Crush it."
+greeting = "Good {part}, {name}. Let's get to work."
+thanks = "Anytime. Let's keep rolling."
+presence = "Right here. Ready."
+morning_greeting = "Rise up, {name}. It's {day}, {date}."
+evening_greeting = "Evening, {name}. Let's wrap it up strong."
+
+[light]
+open_app = "Opening {app} for you!"
+close_app = "{app} is closed."
+focus_app = "Here's {app}!"
+open_url = "Opening {url} for you!"
+volume_set = "Volume's at {level}% now."
+time = "It's {time}."
+todo_add = "Added “{text}” to your todos. You've got this!"
+greeting = "Good {part}, {name}! Lovely to hear from you."
+thanks = "Aw, anytime!"
+presence = "I'm right here!"
+morning_greeting = "Good morning, {name}! It's {day}, {date}, and it's a fresh start."
+evening_greeting = "Good evening, {name}! Here's how today went."
+
+[work]
+open_app = "{app} opened."
+close_app = "{app} closed."
+focus_app = "{app} in front."
+open_url = "{url} opened."
+volume_set = "Volume {level}%."
+time = "{time}."
+todo_add = "Todo added: {text}."
+greeting = "Good {part}, {name}. Ready."
+thanks = "Noted."
+presence = "Here."
+morning_greeting = "Good morning, {name}. {day}, {date}. Summary follows."
+evening_greeting = "Good evening, {name}. Summary follows."

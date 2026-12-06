@@ -8,7 +8,7 @@ Tool names here are the contract between the fast path and the tool servers (``a
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -142,9 +142,13 @@ class Intent:
     """Prefix for the reply when the tool fails or isn't installed."""
     internal: str | None = None
     """Non-tool side effect the brain performs: ``stop_speaking`` | ``voice_mute`` |
-    ``voice_gender`` (``args["gender"]``: ``female``, ``male`` or ``None`` = the other one)."""
+    ``voice_gender`` (``args["gender"]``: ``female``, ``male`` or ``None`` = the other one) |
+    ``mode_switch`` (``args["mode"]``: a mode id, a custom name, or ``None`` = the next one) |
+    ``mode_query``."""
     formatter: Callable[[str], str] | None = None
     """Builds the reply from the tool's result (e.g. list todos, the volume level)."""
+    vars: dict[str, str] = field(default_factory=dict)
+    """Values for the voice mode's wording of ``reply`` (``santro/modes/lines.toml``)."""
 
 
 Matcher = Callable[[re.Match[str], Settings], Intent | None]
@@ -192,6 +196,7 @@ def _open_url(m: re.Match[str], _s: Settings) -> Intent:
         {"url": url},
         f"Opening {m['url']}.",
         "I couldn't open that link",
+        vars={"url": m["url"]},
     )
 
 
@@ -206,6 +211,7 @@ def _open_app(m: re.Match[str], _s: Settings) -> Intent | None:
         {"name": ident},
         f"Opening {display}.",
         f"I couldn't open {display}",
+        vars={"app": display},
     )
 
 
@@ -228,6 +234,7 @@ def _start_known_app(m: re.Match[str], _s: Settings) -> Intent | None:
         {"name": ident},
         f"Opening {display}.",
         f"I couldn't open {display}",
+        vars={"app": display},
     )
 
 
@@ -242,6 +249,7 @@ def _focus_app(m: re.Match[str], _s: Settings) -> Intent | None:
         {"name": ident},
         f"Switching to {display}.",
         f"I couldn't switch to {display}",
+        vars={"app": display},
     )
 
 
@@ -295,6 +303,7 @@ def _close_app(m: re.Match[str], _s: Settings) -> Intent | None:
         {"name": ident},
         f"Closing {display}.",
         f"I couldn't close {display}",
+        vars={"app": display},
     )
 
 
@@ -312,6 +321,7 @@ def _volume_set(m: re.Match[str], _s: Settings) -> Intent | None:
         {"level": level},
         f"Volume set to {level}%.",
         "I couldn't change the volume",
+        vars={"level": str(level)},
     )
 
 
@@ -323,7 +333,8 @@ def _fixed(intent: Intent) -> Matcher:
 
 
 def _time(_m: re.Match[str], s: Settings) -> Intent:
-    return Intent("time", reply=f"It's {_clock(_now(s))}.")
+    clock = _clock(_now(s))
+    return Intent("time", reply=f"It's {clock}.", vars={"time": clock})
 
 
 def _date(_m: re.Match[str], s: Settings) -> Intent:
@@ -350,6 +361,7 @@ def _add_todo(m: re.Match[str], _s: Settings) -> Intent | None:
         {"text": text},
         f"Added “{text}” to your todos.",
         "I couldn't add that to your todos",
+        vars={"text": text},
     )
 
 
@@ -379,7 +391,11 @@ def _take_note(m: re.Match[str], _s: Settings) -> Intent | None:
 def _greeting(_m: re.Match[str], s: Settings) -> Intent:
     hour = _now(s).hour
     part = "morning" if 5 <= hour < 12 else "afternoon" if 12 <= hour < 18 else "evening"
-    return Intent("greeting", reply=f"Good {part}, {s.user.name}. What can I do for you?")
+    return Intent(
+        "greeting",
+        reply=f"Good {part}, {s.user.name}. What can I do for you?",
+        vars={"part": part, "name": s.user.name},
+    )
 
 
 APP = r"(?P<app>[a-z0-9][\w .+&-]{0,40}?)"
@@ -392,6 +408,36 @@ _GENDER_WORDS = {
     "male": "male", "man": "male", "boy": "male", "guy": "male",
 }  # fmt: skip
 _G = r"(?P<g>female|male|woman|man|girl|boy|lady|guy)(?:'?s)?"
+
+
+# Voice modes. Synonyms map to the built-in ids; "X mode" with a switching verb also accepts a
+# custom mode's id, but only if that mode exists (so "switch to dark mode" goes to the agent).
+_MODE_WORDS = {
+    "monster": "monster", "beast": "monster", "hype": "monster", "power": "monster",
+    "light": "light", "sweet": "light", "soft": "light", "cute": "light", "gentle": "light",
+    "normal": "normal", "default": "normal", "regular": "normal", "standard": "normal",
+    "work": "work", "office": "work", "professional": "work", "focus": "work", "business": "work",
+}  # fmt: skip
+_M = (
+    r"(?P<m>monster|beast|hype|power|light|sweet|soft|cute|gentle|normal|default|regular|"
+    r"standard|work|office|professional|focus|business)"
+)
+_SWITCH = (
+    r"(?:switch\s+(?:to|into)|change\s+(?:to|into)|go\s+(?:to|into)|turn\s+on|activate|enable|"
+    r"enter|start|use|put\s+on|put\s+yourself\s+in|get\s+into|let's\s+(?:go|do)|i\s+want)"
+)
+# Tanglish: "monster mode on da", "work mode podu", "normal mode ku maaru"
+_TANGLISH = r"(?:\s+(?:on|podu|pannu|aagu|maaru|ku\s+maaru|ku\s+po|kku\s+maaru|please|now))*"
+
+
+def _mode_switch_normal_words(_m: re.Match[str], _s: Settings) -> Intent:
+    return Intent("mode_switch", args={"mode": "normal"}, internal="mode_switch")
+
+
+def _mode_switch(m: re.Match[str], _s: Settings) -> Intent:
+    word = m.groupdict().get("m") or m.groupdict().get("custom")
+    mode = _MODE_WORDS.get(word, word) if word else None
+    return Intent("mode_switch", args={"mode": mode}, internal="mode_switch")
 
 
 def _voice_gender(m: re.Match[str], _s: Settings) -> Intent:
@@ -622,6 +668,28 @@ _RULES: list[tuple[str, Matcher]] = [
         _voice_gender,
     ),
     (rf"^{_G}\s+voice$", _voice_gender),
+    (rf"^(?:{_SWITCH}\s+)?(?:the\s+|your\s+)?{_M}\s+mode{_TANGLISH}$", _mode_switch),
+    (rf"^{_M}\s+mode\s+(?:on|activate|activated|engaged)$", _mode_switch),
+    (r"^(?:be|get|go)\s+(?:a\s+)?(?P<m>monster|beast)$", _mode_switch),
+    (r"^(?:be|get)\s+(?P<m>sweet|soft|cute|gentle)(?:\s+(?:to\s+me|now))?$", _mode_switch),
+    (r"^be\s+(?:more\s+)?(?P<m>professional|normal)$", _mode_switch),
+    (r"^(?:back\s+to|go\s+back\s+to|return\s+to)\s+(?P<m>normal)(?:\s+mode)?$", _mode_switch),
+    (r"^(?:act|talk|speak)\s+(?P<m>normal|normally)$", _mode_switch_normal_words),
+    (
+        rf"^{_SWITCH}\s+(?:the\s+)?(?P<custom>[a-z][a-z0-9_-]{{1,31}})\s+mode{_TANGLISH}$",
+        _mode_switch,
+    ),
+    (
+        r"^(?:next\s+mode|change\s+(?:your\s+|the\s+)?mode|switch\s+(?:your\s+|the\s+)?mode|"
+        r"cycle\s+(?:the\s+)?modes?|mode\s+(?:maathu|change))$",
+        _mode_switch,
+    ),
+    (
+        r"^(?:what|which)(?:'s|\s+is)?\s+(?:mode\s+(?:are\s+you\s+in|is\s+(?:on|active))|"
+        r"(?:your|the)\s+(?:current\s+)?mode)$|^(?:what|which)\s+mode(?:\s+are\s+you)?(?:\s+in)?$|"
+        r"^(?:current|active)\s+mode$|^(?:enna|endha)\s+mode$",
+        _fixed(Intent("mode_query", internal="mode_query")),
+    ),
     (r"^(?:change|switch)\s+(?:your|the)\s+voice$", _voice_gender),
     (r"^(?:are\s+you\s+there|you\s+there|santro)$", _fixed(Intent("presence", reply="I'm here."))),
     (
@@ -639,12 +707,27 @@ INTENT_NAMES: tuple[str, ...] = (
     "unmute_audio", "media_pause", "media_play", "media_next", "media_previous", "time", "date",
     "day", "add_todo", "list_todos", "take_note", "lock_screen", "show_desktop", "greeting",
     "thanks", "stop_speaking", "voice_mute", "cancel", "presence", "focus_app", "volume_get",
-    "help", "voice_gender",
+    "help", "voice_gender", "mode_switch", "mode_query",
 )  # fmt: skip
 
 
+_BUILTIN_MODES = frozenset(_MODE_WORDS.values())
+
+
 class FastPath:
-    """``match()`` returns an :class:`Intent` or ``None`` (→ router / agent)."""
+    """``match()`` returns an :class:`Intent` or ``None`` (→ router / agent).
+
+    ``known_modes`` lists the mode ids that exist (built-in and custom), for "switch to X mode".
+    """
+
+    def __init__(self, known_modes: Callable[[], Collection[str]] | None = None) -> None:
+        self._known_modes = known_modes
+
+    def _unknown_mode(self, intent: Intent) -> bool:
+        mode = intent.args.get("mode") if intent.internal == "mode_switch" else None
+        if mode is None or mode in _BUILTIN_MODES:
+            return False
+        return self._known_modes is None or mode not in self._known_modes()
 
     def match(self, text: str, settings: Settings) -> Intent | None:
         if len(text) > 200 or "\n" in text.strip():
@@ -656,6 +739,6 @@ class FastPath:
             m = pattern.match(normalized)
             if m is not None:
                 intent = matcher(m, settings)
-                if intent is not None:
+                if intent is not None and not self._unknown_mode(intent):
                     return intent
         return None

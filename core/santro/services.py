@@ -11,6 +11,7 @@ from santro.bus import EventBus
 from santro.config import SantroPaths, SettingsStore
 from santro.memory.facts import FactStore
 from santro.memory.manager import MemoryManager
+from santro.modes import ModeManager
 from santro.observability import TraceRecorder
 from santro.proactive.engine import ProactiveEngine
 from santro.proactive.notifications import NotificationStore
@@ -45,6 +46,7 @@ class Services:
     proactive: ProactiveEngine
     presence: Presence
     brain_ready: bool
+    modes: ModeManager
     llm: LLMClient | None = None
     memory: MemoryManager | None = None
     gateway: ToolGateway | None = None

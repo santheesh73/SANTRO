@@ -56,6 +56,7 @@ voice = [
     "faster-whisper==1.2.1",
     "kokoro-onnx==0.6.1",
     "piper-tts==1.8.0",
+    "pedalboard==0.9.26",  # voice-mode effects (GPL-3.0, like piper-tts); optional at runtime
 ]
 # Training a custom wake word (models/wakeword/train_hey_santro.py); used with the voice extra.
 wakeword = [

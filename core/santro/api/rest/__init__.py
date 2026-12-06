@@ -11,6 +11,7 @@ from santro.api.rest import (
     control,
     health,
     memory,
+    modes,
     notifications,
     sessions,
     settings,
@@ -23,7 +24,7 @@ def build_router() -> APIRouter:
     root = APIRouter(prefix=API_PREFIX, responses=ERROR_RESPONSES)
     root.include_router(health.router)
     authed = APIRouter(dependencies=[Depends(require_token)])
-    for module in (sessions, approvals, memory, notifications, settings, voice, control):
+    for module in (sessions, approvals, memory, notifications, settings, voice, modes, control):
         authed.include_router(module.router)
     root.include_router(authed)
     return root
