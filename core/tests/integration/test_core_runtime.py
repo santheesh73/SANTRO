@@ -432,3 +432,42 @@ async def test_unhandled_error_is_a_json_500(core: Callable[..., Any]) -> None:
             "error": {"code": "internal", "message": "Internal server error"}
         }
         assert response.headers["x-santro-contract"] == CONTRACT_VERSION
+
+
+# ----------------------------------------------------------------------------- voices
+
+
+async def test_asking_for_a_female_voice(core: Callable[..., Any], tmp_path: Path) -> None:
+    """The fast path switches ``models.tts_voice`` once the voice is downloaded, and says so
+    when it isn't; the voice process hears about it through ``settings.updated``."""
+
+    async def ask(api: ContractClient, text: str) -> tuple[str, list[str]]:
+        session = await api.new_session()
+        async with api.events() as stream:
+            accepted = await api.send(session["id"], text)
+            await stream.run_finished(accepted["run_id"])
+            events = stream.for_run(accepted["run_id"])
+            types = [e.type for e in stream.events]
+        done = next(e for e in events if e.type == "assistant.done")
+        return done.data.model_dump()["message"]["content"], types
+
+    async with core() as api:
+        assert (await api.get("/settings")).json()["models"]["tts_voice"] == "en_GB-alan-medium"
+        reply, types = await ask(api, "use a female voice")
+        assert "isn't downloaded yet" in reply and "settings.updated" not in types
+        assert (await api.get("/settings")).json()["models"]["tts_voice"] == "en_GB-alan-medium"
+
+        jenny = tmp_path / "models" / "voice" / "piper" / "en_GB-jenny_dioco-medium.onnx"
+        jenny.parent.mkdir(parents=True, exist_ok=True)
+        jenny.write_bytes(b"onnx")
+        jenny.with_suffix(".onnx.json").write_text("{}")
+        reply, types = await ask(api, "Switch to a female voice")
+        assert reply == "Okay, I'll speak as Jenny now, a female voice."
+        assert "settings.updated" in types
+        assert (await api.get("/settings")).json()["models"]["tts_voice"] == (
+            "en_GB-jenny_dioco-medium"
+        )
+        reply, _ = await ask(api, "speak in a woman's voice")
+        assert reply.startswith("I'm already speaking as Jenny")
+    saved = tomllib.loads((tmp_path / "santro.toml").read_text())
+    assert saved["models"]["tts_voice"] == "en_GB-jenny_dioco-medium"

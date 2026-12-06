@@ -12,27 +12,13 @@ from typing import Protocol
 import numpy as np
 
 from voice.audio import Float32
-
-KOKORO_FULL = "kokoro-v1.0.onnx"
-KOKORO_INT8 = "kokoro-v1.0.int8.onnx"
-KOKORO_VOICES = "voices-v1.0.bin"
+from voice.voices import kokoro_files, piper_files
 
 
 class Synthesizer(Protocol):
     sample_rate: int
 
     def synthesize(self, text: str) -> Float32: ...
-
-
-def kokoro_files(model_dir: Path, profile: str) -> tuple[Path, Path]:
-    folder = model_dir / "kokoro"
-    model = KOKORO_INT8 if profile == "lite" else KOKORO_FULL
-    return folder / model, folder / KOKORO_VOICES
-
-
-def piper_files(model_dir: Path, voice: str) -> tuple[Path, Path]:
-    model = model_dir / "piper" / f"{voice}.onnx"
-    return model, model.with_suffix(".onnx.json")
 
 
 def kokoro_lang(voice: str) -> str:
@@ -89,7 +75,8 @@ class FakeTTS:
 
     sample_rate = 16_000
 
-    def __init__(self, ms_per_char: int = 40, max_ms: int = 3000) -> None:
+    def __init__(self, ms_per_char: int = 40, max_ms: int = 3000, voice: str = "fake") -> None:
+        self.voice = voice
         self.ms_per_char = ms_per_char
         self.max_ms = max_ms
         self.spoken: list[str] = []

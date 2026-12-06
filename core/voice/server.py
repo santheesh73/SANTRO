@@ -68,6 +68,20 @@ class FakeWake:
         self._count = 0
 
 
+def build_tts(config: VoiceConfig, fake: FakeOptions | None) -> Any:
+    """The synthesizer for ``config.tts_engine``/``tts_voice`` (also used to switch voices)."""
+    if fake is not None:
+        from voice.tts import FakeTTS
+
+        return FakeTTS(voice=config.tts_voice)
+    from voice.tts import KokoroTTS, PiperTTS
+
+    model_dir = Path(config.model_dir)
+    if config.tts_engine == "kokoro":
+        return KokoroTTS(config.tts_voice, model_dir=model_dir, profile=config.profile)
+    return PiperTTS(config.tts_voice, model_dir=model_dir)
+
+
 def build_engines(config: VoiceConfig, fake: FakeOptions | None) -> Engines:
     from voice.vad import SileroVAD
 
@@ -80,13 +94,12 @@ def build_engines(config: VoiceConfig, fake: FakeOptions | None) -> Engines:
             vad=SileroVAD(),
             wake=FakeWake(fake.wake_after_frames),
             stt=FakeSTT(list(fake.transcripts)),
-            tts=FakeTTS(),
+            tts=FakeTTS(voice=config.tts_voice),
             player=FakePlayer(speed=fake.speed),
         )
     from voice.models import missing
     from voice.playback import SoundDevicePlayer
     from voice.stt import WhisperSTT
-    from voice.tts import KokoroTTS, PiperTTS
     from voice.wakeword import WakeWordDetector, resolve_models
 
     absent = missing(config)
@@ -95,11 +108,7 @@ def build_engines(config: VoiceConfig, fake: FakeOptions | None) -> Engines:
             "Voice models missing: " + ", ".join(absent) + ". Run `uv run python -m voice setup`."
         )
     model_dir = Path(config.model_dir)
-    tts: Any
-    if config.tts_engine == "kokoro":
-        tts = KokoroTTS(config.tts_voice, model_dir=model_dir, profile=config.profile)
-    else:
-        tts = PiperTTS(config.tts_voice, model_dir=model_dir)
+    tts = build_tts(config, None)
     return Engines(
         vad=SileroVAD(),
         wake=WakeWordDetector(
@@ -181,7 +190,13 @@ class VoiceServer:
             engines = await asyncio.to_thread(build_engines, config, self._fake)
             self.pipeline = VoicePipeline(config, engines, self.publish)
             return
-        restart = config.input_device != self.pipeline.config.input_device
+        current = self.pipeline.config
+        if (config.tts_engine, config.tts_voice) != (current.tts_engine, current.tts_voice):
+            # Load the new voice first: if it fails (not downloaded), the old one keeps
+            # speaking and the command reports why.
+            self.pipeline.engines.tts = await asyncio.to_thread(build_tts, config, self._fake)
+            log.info("voice.tts_switched", engine=config.tts_engine, voice=config.tts_voice)
+        restart = config.input_device != current.input_device
         self.pipeline.apply(config)
         if restart and self._capture is not None:
             self._stop_capture()

@@ -47,6 +47,7 @@ from santro.tools.local import LocalTools
 from santro.tools.registry import ServerSpec, ToolRegistry, discover_servers
 from santro.tools.types import ToolExecutor
 from santro.voice_bridge.client import VoiceBridge
+from santro.voice_bridge.voices import VoiceSwitcher
 
 CORS_ORIGINS = ["tauri://localhost", "http://tauri.localhost", "http://localhost:1420"]
 
@@ -207,6 +208,7 @@ def create_app(options: CoreOptions | None = None) -> FastAPI:
                     voice=voice,
                     checkpointer=await _open_checkpointer(stack, paths),
                     memory=memory,
+                    voices=VoiceSwitcher(settings_store, bus, paths),
                 )
             runs = RunManager(
                 db=db,

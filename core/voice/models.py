@@ -14,7 +14,7 @@ from pathlib import Path
 import httpx
 
 from voice.ipc import VoiceConfig
-from voice.tts import KOKORO_VOICES, kokoro_files, piper_files
+from voice.voices import DEFAULTS, KOKORO_VOICES, kokoro_files, piper_files
 from voice.wakeword import EMBEDDING, FALLBACK, MELSPEC, OWW_RELEASE
 
 KOKORO_RELEASE = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/"
@@ -35,7 +35,8 @@ def piper_url(voice: str, suffix: str) -> str:
     return f"{PIPER_VOICES}{lang}/{region}/{name}/{quality}/{voice}{suffix}"
 
 
-def assets(config: VoiceConfig) -> list[Asset]:
+def assets(config: VoiceConfig, *, spare_voices: bool = True) -> list[Asset]:
+    """What ``setup`` fetches. ``spare_voices=False``: only what this config needs to run."""
     model_dir = Path(config.model_dir)
     oww = model_dir / "openwakeword"
     files = [
@@ -50,11 +51,17 @@ def assets(config: VoiceConfig) -> list[Asset]:
             Asset("tts", voices, KOKORO_RELEASE + KOKORO_VOICES),
         ]
     else:
-        model, meta = piper_files(model_dir, config.tts_voice)
-        files += [
-            Asset("tts", model, piper_url(config.tts_voice, ".onnx")),
-            Asset("tts", meta, piper_url(config.tts_voice, ".onnx.json")),
-        ]
+        # The configured voice plus a male and a female one, so "use a female voice" works
+        # offline (Kokoro keeps every voice in its one voices file).
+        wanted = [config.tts_voice]
+        if spare_voices:
+            wanted += [DEFAULTS[("piper", "male")], DEFAULTS[("piper", "female")]]
+        for voice in dict.fromkeys(wanted):
+            model, meta = piper_files(model_dir, voice)
+            files += [
+                Asset("tts", model, piper_url(voice, ".onnx")),
+                Asset("tts", meta, piper_url(voice, ".onnx.json")),
+            ]
     return files
 
 
@@ -73,7 +80,7 @@ def whisper_present(config: VoiceConfig) -> bool:
 
 def missing(config: VoiceConfig) -> list[str]:
     """Human-readable names of what isn't downloaded yet."""
-    names = [a.path.name for a in assets(config) if not a.path.exists()]
+    names = [a.path.name for a in assets(config, spare_voices=False) if not a.path.exists()]
     if not whisper_present(config):
         names.insert(0, f"whisper-{config.stt_model}")
     return names
