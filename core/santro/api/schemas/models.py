@@ -96,16 +96,81 @@ class VoiceDevices(ContractModel):
 VoiceGender = Literal["female", "male"]
 
 
+TtsEngine = Literal["kokoro", "piper"]
+
+
 class VoiceOption(ContractModel):
-    """A voice for ``models.tts_voice`` (``GET /voice/voices``, contract 1.6.0)."""
+    """A voice for ``models.tts_voice`` (``GET /voice/voices``; 1.6.0, ``language`` 1.7.0)."""
 
     id: str
     name: str
     gender: VoiceGender | None
     accent: str | None
-    engine: Literal["kokoro", "piper"]
+    language: str
+    engine: TtsEngine
     installed: bool
     current: bool
+
+
+# ----------------------------------------------------------------------------- voice modes (1.7.0)
+
+_MODE_ID = r"^[a-z][a-z0-9_-]{0,31}$"
+_HEX = r"^#[0-9a-fA-F]{6}$"
+ModeId = Annotated[str, Field(pattern=_MODE_ID, examples=["monster", "light", "normal", "work"])]
+"""Built-in: ``monster``, ``light``, ``normal`` (default), ``work``; custom ids are allowed."""
+HexColor = Annotated[str, Field(pattern=_HEX, examples=["#22d3ee"])]
+Weekday = Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+
+
+class ModeTts(ContractModel):
+    engine: TtsEngine
+    voice: str
+    speed: float = Field(ge=0.7, le=1.4)
+
+
+class ModeFx(ContractModel):
+    pitch_semitones: float = Field(0.0, ge=-6, le=6)
+    gain_db: float = Field(0.0, ge=-12, le=12)
+    low_shelf_db: float = Field(0.0, ge=-12, le=12)
+    high_shelf_db: float = Field(0.0, ge=-12, le=12)
+    compressor: bool = False
+    reverb_mix: float = Field(0.0, ge=0, le=0.3)
+    drive_db: float = Field(0.0, ge=0, le=6)
+
+
+def _three_colors(value: list[str]) -> list[str]:
+    if len(value) != 3:
+        raise ValueError("orb_palette needs exactly 3 colours")
+    return value
+
+
+OrbPalette = Annotated[
+    list[HexColor],
+    AfterValidator(_three_colors),
+    Field(description="Exactly 3 colours", examples=[["#22d3ee", "#0e7490", "#cffafe"]]),
+]
+"""Checked by a validator, not ``minItems``, so REST and event types are both ``string[]``."""
+
+
+class ModeUi(ContractModel):
+    accent: HexColor
+    orb_palette: OrbPalette
+    icon: str
+
+
+class VoiceModeInfo(ContractModel):
+    """A voice mode: how Santro sounds (voice, speed, effects) and talks (wording)."""
+
+    id: ModeId
+    name: str
+    tagline: str
+    builtin: bool
+    overridden: bool
+    tts: ModeTts
+    fx: ModeFx
+    ui: ModeUi
+    available: bool
+    warnings: list[str]
 
 
 class Health(ContractModel):
@@ -116,6 +181,7 @@ class Health(ContractModel):
     models_loaded: list[str]
     voice: VoiceStatus
     uptime_s: float
+    active_mode: ModeId
 
 
 # ----------------------------------------------------------------------------- sessions
@@ -131,9 +197,9 @@ class Session(ContractModel):
 
 
 class MessageMeta(ContractModel):
-    """Open-ended metadata; the three named keys are typed, extras are allowed.
+    """Open-ended metadata; the named keys are typed, extras are allowed.
 
-    Absent keys are omitted from JSON (contract: ``route?``, ``model?``, ``channel?``).
+    Absent keys are omitted from JSON (contract: ``route?``, ``model?``, ``channel?``, ``mode?``).
     """
 
     model_config = ConfigDict(extra="allow")
@@ -141,6 +207,7 @@ class MessageMeta(ContractModel):
     route: Route | None = Field(default=None, exclude_if=_is_none)
     model: str | None = Field(default=None, exclude_if=_is_none)
     channel: Channel | None = Field(default=None, exclude_if=_is_none)
+    mode: ModeId | None = Field(default=None, exclude_if=_is_none)
 
 
 class Message(ContractModel):
@@ -356,6 +423,27 @@ class ShellSettings(ContractModel):
     )
 
 
+class ModeRule(ContractModel):
+    """Auto-switch: ``mode`` from ``start`` to ``end`` (local time) on ``days``."""
+
+    mode: ModeId
+    days: list[Weekday] = Field(min_length=1)
+    start: HHMM
+    end: HHMM
+
+
+class AutoSwitchSettings(ContractModel):
+    enabled: bool = False
+    rules: list[ModeRule] = Field(default_factory=list)
+
+
+class ModeSettings(ContractModel):
+    active: ModeId = "normal"
+    confirm_on_switch: bool = True
+    earcons: bool = True
+    auto_switch: AutoSwitchSettings = Field(default_factory=AutoSwitchSettings)
+
+
 class Settings(ContractModel):
     """Effective user settings (contract §3).
 
@@ -375,3 +463,4 @@ class Settings(ContractModel):
     ingest: IngestSettings = Field(default_factory=IngestSettings)
     fs: FsSettings = Field(default_factory=FsSettings)
     shell: ShellSettings = Field(default_factory=ShellSettings)
+    modes: ModeSettings = Field(default_factory=ModeSettings)

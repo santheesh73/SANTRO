@@ -159,6 +159,7 @@ describe("the reply voice", () => {
       name: "Emma",
       gender: "female",
       accent: "British",
+      language: "en-GB",
       engine: "kokoro",
       installed: true,
       current: false,
