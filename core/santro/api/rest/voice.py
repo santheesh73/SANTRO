@@ -5,7 +5,8 @@ from __future__ import annotations
 from fastapi import APIRouter
 
 from santro.api.deps import ServicesDep
-from santro.api.schemas import VoiceDevices, VoiceStatus
+from santro.api.schemas import VoiceDevices, VoiceOption, VoiceStatus
+from santro.voice_bridge.voices import voice_options
 
 router = APIRouter()
 
@@ -43,3 +44,9 @@ async def ptt_stop(services: ServicesDep) -> VoiceStatus:
 @router.get("/voice/devices", response_model=VoiceDevices, tags=["voice"])
 async def voice_devices(services: ServicesDep) -> VoiceDevices:
     return await services.voice.devices()
+
+
+@router.get("/voice/voices", response_model=list[VoiceOption], tags=["voice"])
+async def voice_voices(services: ServicesDep) -> list[VoiceOption]:
+    """The voices for the engine in ``models.tts``; works without the voice extra."""
+    return voice_options(services.settings, services.paths)

@@ -4,6 +4,16 @@ All changes to the Santro contract (`CONTRACT.md`, `openapi.yaml`, `events.schem
 Versioning is semver: **patch** = docs only, **minor** = additive, **major** = breaking.
 Every entry names the accepted `REQ-…` (if any) and the files touched.
 
+## 1.6.0 — 2026-12-06
+
+- Additive (§3, §4, §11): `GET /voice/voices` returns `VoiceOption[]` (id, name, gender,
+  accent, engine, installed, current): a short list of male and female voices for the engine in
+  `models.tts`, so clients can offer a voice picker instead of a free-text field. Choosing still
+  goes through `PATCH /settings` (`models.tts_voice`); the voice process now switches voices
+  live. The mock serves the same catalog. Files: `CONTRACT.md`, `santro.api.schemas`
+  (`VoiceOption`, `VoiceGender`, version), the core's voice route, `scripts/mock_server.py`,
+  `openapi.yaml`, `events.schema.json` (version), the app's generated types.
+
 ## 1.5.0 — 2026-12-05
 
 - Additive (§0, §1): the core and the mock answer only a loopback `Host` (`127.0.0.1`,

@@ -29,6 +29,7 @@ from santro.api.schemas import (
     Settings,
     Tool,
     VoiceDevices,
+    VoiceOption,
     VoiceStatus,
 )
 from tests.contract.harness import ContractClient, LiveServer, assert_run_ordering
@@ -65,6 +66,7 @@ AUTHED: list[tuple[str, str, dict[str, Any] | None]] = [
     ("POST", "/voice/ptt/start", None),
     ("POST", "/voice/ptt/stop", None),
     ("GET", "/voice/devices", None),
+    ("GET", "/voice/voices", None),
     ("POST", "/briefs/morning/run", None),
     ("POST", "/kill", None),
 ]
@@ -486,6 +488,31 @@ async def test_voice_devices(api: ContractClient) -> None:
             assert device.id and device.name
     else:  # no voice extra or no audio stack on this machine
         assert_error(response, 503, "unavailable")
+
+
+async def test_voice_voices_offer_both_genders(api: ContractClient) -> None:
+    settings = (await api.get("/settings")).json()
+    response = await api.get("/voice/voices")
+    assert response.status_code == 200, response.text
+    options = [VoiceOption.model_validate(o) for o in response.json()]
+    assert {o.gender for o in options} >= {"female", "male"}
+    assert [o.id for o in options if o.current] == [settings["models"]["tts_voice"]]
+    engine = "piper" if settings["models"]["tts"] == "piper" else "kokoro"
+    assert {o.engine for o in options} == {engine}
+    female = next(o for o in options if o.gender == "female")
+    patched = await api.patch("/settings", json={"models": {"tts_voice": female.id}})
+    assert patched.status_code == 200, patched.text
+    after = [VoiceOption.model_validate(o) for o in (await api.get("/voice/voices")).json()]
+    assert [o.id for o in after if o.current] == [female.id]
+
+
+async def test_a_voice_set_by_hand_is_listed_first(api: ContractClient) -> None:
+    await api.patch(
+        "/settings", json={"models": {"tts_voice": "en_GB-northern_english_male-medium"}}
+    )
+    options = (await api.get("/voice/voices")).json()
+    assert options[0]["id"] == "en_GB-northern_english_male-medium"
+    assert options[0]["current"] is True and options[0]["gender"] is None
 
 
 async def test_brief_run(api: ContractClient) -> None:
