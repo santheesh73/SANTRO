@@ -12,6 +12,7 @@ from typing import Any
 import structlog
 
 from santro.api.schemas import Settings
+from santro.modes.wording import line
 from santro.proactive.notify import NotificationRouter, local_now
 from santro.proactive.sdk import BriefContext, BriefKind, BriefSection, NotificationDraft
 from santro.sessions.runs import RunContext
@@ -126,8 +127,12 @@ class BriefBrain:
 
 
 def _greeting(kind: BriefKind, settings: Settings) -> str:
+    """The opening line, in the active mode's wording (``lines.toml``)."""
     now = local_now(settings)
     name = settings.user.name
+    day, date = f"{now:%A}", f"{now.day} {now:%B}"
+    mode = settings.modes.active
     if kind == "morning":
-        return f"Good morning, {name}. It's {now:%A}, {now.day} {now:%B}."
-    return f"Good evening, {name}."
+        default = f"Good morning, {name}. It's {day}, {date}."
+        return line(mode, "morning_greeting", default, name=name, day=day, date=date)
+    return line(mode, "evening_greeting", f"Good evening, {name}.", name=name)

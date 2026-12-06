@@ -390,11 +390,106 @@ export interface paths {
         };
         /**
          * Voice Voices
-         * @description The voices for the engine in ``models.tts``; works without the voice extra.
+         * @description The voices for an engine; works without the voice extra.
          */
         get: operations["voice_voices_api_v1_voice_voices_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/modes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Modes */
+        get: operations["list_modes_api_v1_modes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/modes/active": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Active Mode */
+        get: operations["active_mode_api_v1_modes_active_get"];
+        /**
+         * Switch Mode
+         * @description 404 for an unknown mode, 409 if it can't speak with this PC's voice engine.
+         */
+        put: operations["switch_mode_api_v1_modes_active_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/modes/{mode_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Edit Mode
+         * @description Writes ``SANTRO_HOME/modes/<id>.toml``; ``tts.voice`` is for the engine in use.
+         */
+        patch: operations["edit_mode_api_v1_modes__mode_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/modes/{mode_id}/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reset Mode */
+        post: operations["reset_mode_api_v1_modes__mode_id__reset_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/modes/{mode_id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Mode
+         * @description Speak a sample in that mode without switching (503 when voice isn't running).
+         */
+        post: operations["preview_mode_api_v1_modes__mode_id__preview_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -559,6 +654,23 @@ export interface components {
             name: string;
             /** Default */
             default: boolean;
+        };
+        /** AutoSwitchSettings */
+        AutoSwitchSettings: {
+            /**
+             * Enabled
+             * @default false
+             */
+            enabled: boolean;
+            /** Rules */
+            rules?: components["schemas"]["ModeRule"][];
+        };
+        /** AutoSwitchSettingsPatch */
+        AutoSwitchSettingsPatch: {
+            /** Enabled */
+            enabled?: boolean | null;
+            /** Rules */
+            rules?: components["schemas"]["ModeRule"][] | null;
         };
         /** BriefSettings */
         BriefSettings: {
@@ -778,6 +890,14 @@ export interface components {
             voice: components["schemas"]["VoiceStatus"];
             /** Uptime S */
             uptime_s: number;
+            /**
+             * Active Mode
+             * @example monster
+             * @example light
+             * @example normal
+             * @example work
+             */
+            active_mode: string;
         };
         /** IngestSettings */
         IngestSettings: {
@@ -868,9 +988,9 @@ export interface components {
         };
         /**
          * MessageMeta
-         * @description Open-ended metadata; the three named keys are typed, extras are allowed.
+         * @description Open-ended metadata; the named keys are typed, extras are allowed.
          *
-         *     Absent keys are omitted from JSON (contract: ``route?``, ``model?``, ``channel?``).
+         *     Absent keys are omitted from JSON (contract: ``route?``, ``model?``, ``channel?``, ``mode?``).
          */
         MessageMeta: {
             /** Route */
@@ -879,8 +999,222 @@ export interface components {
             model?: string | null;
             /** Channel */
             channel?: ("app" | "voice" | "telegram" | "cli" | "system") | null;
+            /** Mode */
+            mode?: string | null;
         } & {
             [key: string]: unknown;
+        };
+        /** ModeFx */
+        ModeFx: {
+            /**
+             * Pitch Semitones
+             * @default 0
+             */
+            pitch_semitones: number;
+            /**
+             * Gain Db
+             * @default 0
+             */
+            gain_db: number;
+            /**
+             * Low Shelf Db
+             * @default 0
+             */
+            low_shelf_db: number;
+            /**
+             * High Shelf Db
+             * @default 0
+             */
+            high_shelf_db: number;
+            /**
+             * Compressor
+             * @default false
+             */
+            compressor: boolean;
+            /**
+             * Reverb Mix
+             * @default 0
+             */
+            reverb_mix: number;
+            /**
+             * Drive Db
+             * @default 0
+             */
+            drive_db: number;
+        };
+        /** ModeFxPatch */
+        ModeFxPatch: {
+            /** Pitch Semitones */
+            pitch_semitones?: number | null;
+            /** Gain Db */
+            gain_db?: number | null;
+            /** Low Shelf Db */
+            low_shelf_db?: number | null;
+            /** High Shelf Db */
+            high_shelf_db?: number | null;
+            /** Compressor */
+            compressor?: boolean | null;
+            /** Reverb Mix */
+            reverb_mix?: number | null;
+            /** Drive Db */
+            drive_db?: number | null;
+        };
+        /**
+         * ModePatch
+         * @description ``PATCH /modes/{id}``: writes a user override. ``tts.voice`` is for the engine in use.
+         */
+        ModePatch: {
+            /** Name */
+            name?: string | null;
+            /** Tagline */
+            tagline?: string | null;
+            tts?: components["schemas"]["ModeTtsPatch"] | null;
+            fx?: components["schemas"]["ModeFxPatch"] | null;
+            ui?: components["schemas"]["ModeUiPatch"] | null;
+        };
+        /**
+         * ModePreview
+         * @description ``POST /modes/{id}/preview``: speak ``text`` (or the mode's sample line) in that mode.
+         */
+        ModePreview: {
+            /** Text */
+            text?: string | null;
+        };
+        /** ModePreviewAccepted */
+        ModePreviewAccepted: {
+            /**
+             * Mode
+             * @example monster
+             * @example light
+             * @example normal
+             * @example work
+             */
+            mode: string;
+            /** Text */
+            text: string;
+        };
+        /**
+         * ModeRule
+         * @description Auto-switch: ``mode`` from ``start`` to ``end`` (local time) on ``days``.
+         */
+        ModeRule: {
+            /**
+             * Mode
+             * @example monster
+             * @example light
+             * @example normal
+             * @example work
+             */
+            mode: string;
+            /** Days */
+            days: ("mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun")[];
+            /**
+             * Start
+             * @example 23:00
+             */
+            start: string;
+            /**
+             * End
+             * @example 23:00
+             */
+            end: string;
+        };
+        /** ModeSettings */
+        ModeSettings: {
+            /**
+             * Active
+             * @default normal
+             * @example monster
+             * @example light
+             * @example normal
+             * @example work
+             */
+            active: string;
+            /**
+             * Confirm On Switch
+             * @default true
+             */
+            confirm_on_switch: boolean;
+            /**
+             * Earcons
+             * @default true
+             */
+            earcons: boolean;
+            auto_switch?: components["schemas"]["AutoSwitchSettings"];
+        };
+        /** ModeSettingsPatch */
+        ModeSettingsPatch: {
+            /** Active */
+            active?: string | null;
+            /** Confirm On Switch */
+            confirm_on_switch?: boolean | null;
+            /** Earcons */
+            earcons?: boolean | null;
+            auto_switch?: components["schemas"]["AutoSwitchSettingsPatch"] | null;
+        };
+        /**
+         * ModeSwitch
+         * @description ``PUT /modes/active``.
+         */
+        ModeSwitch: {
+            /**
+             * Mode
+             * @example monster
+             * @example light
+             * @example normal
+             * @example work
+             */
+            mode: string;
+            /** Source */
+            source?: ("app" | "voice" | "telegram" | "cli" | "system") | null;
+        };
+        /** ModeTts */
+        ModeTts: {
+            /**
+             * Engine
+             * @enum {string}
+             */
+            engine: "kokoro" | "piper";
+            /** Voice */
+            voice: string;
+            /** Speed */
+            speed: number;
+        };
+        /** ModeTtsPatch */
+        ModeTtsPatch: {
+            /** Voice */
+            voice?: string | null;
+            /** Speed */
+            speed?: number | null;
+        };
+        /** ModeUi */
+        ModeUi: {
+            /**
+             * Accent
+             * @example #22d3ee
+             */
+            accent: string;
+            /**
+             * Orb Palette
+             * @description Exactly 3 colours
+             * @example [
+             *       "#22d3ee",
+             *       "#0e7490",
+             *       "#cffafe"
+             *     ]
+             */
+            orb_palette: string[];
+            /** Icon */
+            icon: string;
+        };
+        /** ModeUiPatch */
+        ModeUiPatch: {
+            /** Accent */
+            accent?: string | null;
+            /** Orb Palette */
+            orb_palette?: string[] | null;
+            /** Icon */
+            icon?: string | null;
         };
         /** ModelSettings */
         ModelSettings: {
@@ -1078,6 +1412,7 @@ export interface components {
             ingest?: components["schemas"]["IngestSettings"];
             fs?: components["schemas"]["FsSettings"];
             shell?: components["schemas"]["ShellSettings"];
+            modes?: components["schemas"]["ModeSettings"];
         };
         /** SettingsPatch */
         SettingsPatch: {
@@ -1094,6 +1429,7 @@ export interface components {
             ingest?: components["schemas"]["IngestSettingsPatch"] | null;
             fs?: components["schemas"]["FsSettingsPatch"] | null;
             shell?: components["schemas"]["ShellSettingsPatch"] | null;
+            modes?: components["schemas"]["ModeSettingsPatch"] | null;
         };
         /** ShellSettings */
         ShellSettings: {
@@ -1190,8 +1526,37 @@ export interface components {
             output: components["schemas"]["AudioDevice"][];
         };
         /**
+         * VoiceModeInfo
+         * @description A voice mode: how Santro sounds (voice, speed, effects) and talks (wording).
+         */
+        VoiceModeInfo: {
+            /**
+             * Id
+             * @example monster
+             * @example light
+             * @example normal
+             * @example work
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Tagline */
+            tagline: string;
+            /** Builtin */
+            builtin: boolean;
+            /** Overridden */
+            overridden: boolean;
+            tts: components["schemas"]["ModeTts"];
+            fx: components["schemas"]["ModeFx"];
+            ui: components["schemas"]["ModeUi"];
+            /** Available */
+            available: boolean;
+            /** Warnings */
+            warnings: string[];
+        };
+        /**
          * VoiceOption
-         * @description A voice for ``models.tts_voice`` (``GET /voice/voices``, contract 1.6.0).
+         * @description A voice for ``models.tts_voice`` (``GET /voice/voices``; 1.6.0, ``language`` 1.7.0).
          */
         VoiceOption: {
             /** Id */
@@ -1202,6 +1567,8 @@ export interface components {
             gender: ("female" | "male") | null;
             /** Accent */
             accent: string | null;
+            /** Language */
+            language: string;
             /**
              * Engine
              * @enum {string}
@@ -2519,7 +2886,10 @@ export interface operations {
     };
     voice_voices_api_v1_voice_voices_get: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Default: the engine in models.tts (1.7.0) */
+                engine?: ("kokoro" | "piper") | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -2533,6 +2903,252 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VoiceOption"][];
+                };
+            };
+            /** @description Client error (contract §3 ApiError) */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Server error (contract §3 ApiError) */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_modes_api_v1_modes_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VoiceModeInfo"][];
+                };
+            };
+            /** @description Client error (contract §3 ApiError) */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Server error (contract §3 ApiError) */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    active_mode_api_v1_modes_active_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VoiceModeInfo"];
+                };
+            };
+            /** @description Client error (contract §3 ApiError) */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Server error (contract §3 ApiError) */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    switch_mode_api_v1_modes_active_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModeSwitch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VoiceModeInfo"];
+                };
+            };
+            /** @description Client error (contract §3 ApiError) */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Server error (contract §3 ApiError) */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    edit_mode_api_v1_modes__mode_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                mode_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModePatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VoiceModeInfo"];
+                };
+            };
+            /** @description Client error (contract §3 ApiError) */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Server error (contract §3 ApiError) */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    reset_mode_api_v1_modes__mode_id__reset_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                mode_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VoiceModeInfo"];
+                };
+            };
+            /** @description Client error (contract §3 ApiError) */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Server error (contract §3 ApiError) */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    preview_mode_api_v1_modes__mode_id__preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                mode_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ModePreview"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModePreviewAccepted"];
                 };
             };
             /** @description Client error (contract §3 ApiError) */

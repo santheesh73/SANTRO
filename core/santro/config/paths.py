@@ -76,6 +76,11 @@ class SantroPaths:
     def browser(self) -> Path:
         return self.home / "browser"
 
+    @property
+    def modes(self) -> Path:
+        """User overrides and custom voice modes (``<id>.toml``)."""
+        return self.home / "modes"
+
     def directories(self) -> tuple[Path, ...]:
         return (
             self.home,

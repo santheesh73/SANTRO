@@ -34,7 +34,13 @@ import { Onboarding } from "./features/onboarding/Onboarding";
 import { useOnboarding } from "./features/onboarding/setup";
 import { NotificationsPage } from "./features/notifications/NotificationsPage";
 import { NotificationToast } from "./features/notifications/NotificationToast";
-import { mapHotkey, releasesAccelerator } from "./features/hotkeys/mapHotkey";
+import {
+  MODE_SLOTS,
+  mapHotkey,
+  releasesAccelerator,
+  slotIndex,
+} from "./features/hotkeys/mapHotkey";
+import type { ModeSlotAction } from "./features/hotkeys/mapHotkey";
 import { DesktopShell, handledGlobally } from "./desktop/DesktopShell";
 import { killEverything, pttStart, pttStop } from "./desktop/actions";
 import { toggleMainWindow } from "./desktop/bridge";
@@ -42,6 +48,19 @@ import { usePrefs } from "./desktop/prefs";
 import { coreToken, startConnection, useConnection } from "./stores/connection";
 import { useApprovals } from "./stores/approvals";
 import { useVoice } from "./stores/voice";
+import { useMode } from "./stores/mode";
+import { ModeSwitcher } from "./features/modes/ModeSwitcher";
+import { ModeIcon } from "./features/modes/ModeIcon";
+import { cycleMode, loadModes, switchMode } from "./features/modes/api";
+import { applyModeTheme } from "./features/modes/theme";
+
+function modeForSlot(action: ModeSlotAction): string | undefined {
+  return useMode.getState().modes[slotIndex(action)]?.id;
+}
+
+function slotAccelerator(action: ModeSlotAction): string {
+  return MODE_SLOTS[action];
+}
 
 const sections = [
   { title: "Home", icon: House, path: "/" },
@@ -72,6 +91,7 @@ const phaseLabels = {
 function VoiceHome() {
   const { phase, contract, coreVersion, health, problem } = useConnection();
   const voice = useVoice((value) => value.status);
+  const activeMode = useMode((value) => value.active);
   const [quickInput, setQuickInput] = useState("");
   const navigate = useNavigate();
 
@@ -99,6 +119,7 @@ function VoiceHome() {
             : "Voice status will appear when the core connects."}
         </p>
       </motion.section>
+      <ModeSwitcher />
       <form
         className="home-quick-input"
         onSubmit={(event) => {
@@ -153,6 +174,10 @@ function VoiceHome() {
             <dd className="capitalize">{health?.profile ?? "—"}</dd>
           </div>
           <div>
+            <dt>Voice mode</dt>
+            <dd>{activeMode?.name ?? "—"}</dd>
+          </div>
+          <div>
             <dt>Core health</dt>
             <dd className="capitalize">{health?.status ?? "—"}</dd>
           </div>
@@ -200,6 +225,8 @@ export default function App() {
   const pttHeld = useRef(false);
 
   const bindings = usePrefs((state) => state.bindings);
+  const activeMode = useMode((state) => state.active);
+  const modes = useMode((state) => state.modes);
 
   const killAll = useCallback(async () => {
     setKillResult(await killEverything());
@@ -221,6 +248,13 @@ export default function App() {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem("santro.theme", theme);
   }, [theme]);
+  useEffect(
+    () => applyModeTheme(activeMode, theme === "light" ? "light" : "dark"),
+    [activeMode, theme],
+  );
+  useEffect(() => {
+    if (phase === "online") void loadModes();
+  }, [phase]);
   useEffect(() => {
     // In-window keys. In the desktop app the bound actions are global shortcuts instead
     // (unless the OS refused one), so they aren't handled twice.
@@ -240,6 +274,17 @@ export default function App() {
       if (action === "toggle-window" && !handledGlobally(bindings.toggleWindow)) {
         event.preventDefault();
         void toggleMainWindow();
+      }
+      if (action === "next-mode" && phase === "online" && !handledGlobally(bindings.nextMode)) {
+        event.preventDefault();
+        void cycleMode();
+      }
+      if (action?.startsWith("mode-") && phase === "online") {
+        const target = modeForSlot(action as ModeSlotAction);
+        if (target && !handledGlobally(slotAccelerator(action as ModeSlotAction))) {
+          event.preventDefault();
+          void switchMode(target);
+        }
       }
       if (action === "command-palette" && phase !== "mismatch") {
         event.preventDefault();
@@ -406,6 +451,23 @@ export default function App() {
               ]
             : [],
         )}
+        {phase === "online" &&
+          modes
+            .filter((mode) => mode.available && mode.id !== activeMode?.id)
+            .map((mode) => (
+              <button
+                key={`mode-${mode.id}`}
+                className="nav-link"
+                onClick={() => {
+                  void switchMode(mode.id);
+                  setCommandOpen(false);
+                }}
+              >
+                <ModeIcon name={mode.ui.icon} size={17} />
+                Switch to {mode.name} mode
+                <ArrowRight size={15} />
+              </button>
+            ))}
       </CommandDialog>
     </MotionConfig>
   );

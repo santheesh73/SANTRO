@@ -64,6 +64,11 @@ export const SECTIONS: { key: SectionKey; label: string; description: string }[]
   { key: "ingest", label: "Memory folders", description: "Folders indexed into memory." },
   { key: "fs", label: "File access", description: "The only folders file tools may touch." },
   { key: "shell", label: "Shell", description: "Programs shell commands may run." },
+  {
+    key: "modes",
+    label: "Voice modes",
+    description: "How Santro sounds and words things. What it may do never changes.",
+  },
 ];
 
 const LABELS: Record<string, string> = {

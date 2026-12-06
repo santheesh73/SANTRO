@@ -39,9 +39,9 @@ jobs:
         run: uv run python scripts/benchmark.py --dry-run --no-models
       - name: eval cases are valid (schema, ids, tools, args, approvals)
         run: uv run --extra voice --extra wakeword python core/evals/run_evals.py --validate
-      - name: eval cases (golden + seed; scripted model; checks the cases and the non-model path)
+      - name: eval cases in every voice mode (golden + seed; scripted model; checks the cases and the non-model path)
         run: >-
-          uv run --extra voice --extra wakeword python core/evals/run_evals.py --fake --quiet
+          uv run --extra voice --extra wakeword python core/evals/run_evals.py --fake --quiet --mode all
           --report "$RUNNER_TEMP/eval-report.md"
 
   tests:

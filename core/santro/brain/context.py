@@ -1,7 +1,11 @@
 """Prompt assembly with a token budget: persona + profile facts + memories + recent turns.
 
-Budget order when trimming: oldest history first, then memories; the persona, the tool rules and
-the current message are always kept.
+System prompt order: persona (identity and the safety rules) → voice-mode style overlay → tool
+rules → spoken-reply rule → summary. The overlay sits after the persona and before the tool
+rules, and a closing line says the rules win over style, so a mode can only change wording.
+
+Budget order when trimming: oldest history first, then memories; the persona, the overlay, the
+tool rules and the current message are always kept.
 """
 
 from __future__ import annotations
@@ -16,11 +20,15 @@ from zoneinfo import ZoneInfo
 from santro.api.schemas import Fact, Message, Profile, Settings
 from santro.brain.llm import ChatMessage
 
-Mode = Literal["chitchat", "agent", "cloud"]
+RouteMode = Literal["chitchat", "agent", "cloud"]
 
 CONTEXT_BUDGET: dict[Profile, int] = {"turbo": 8192, "balanced": 6144, "lite": 3072}
 """Prompt tokens per profile (the rest of the model's window is left for the answer)."""
 HISTORY_TURNS = 20
+STYLE_GUARD = (
+    "The mode above changes only your wording and tone. Facts, tool results, approvals, safety "
+    "rules and honesty are exactly the same in every mode."
+)
 MAX_MEMORIES = 6
 
 
@@ -71,13 +79,14 @@ class BuiltContext:
 def build_messages(
     *,
     settings: Settings,
-    mode: Mode,
+    mode: RouteMode,
     user_text: str,
     history: Sequence[Message],
     profile_facts: Sequence[Fact],
     memories: Sequence[str],
     voice: bool,
     summary: str | None = None,
+    style: str | None = None,
     budget_tokens: int | None = None,
     now: datetime | None = None,
 ) -> BuiltContext:
@@ -88,6 +97,9 @@ def build_messages(
 
     def system_text(mems: Sequence[str]) -> str:
         parts = [render_persona(settings, profile_facts, mems, now)]
+        if style:
+            parts.append(style.replace("{user.name}", settings.user.name).strip())
+            parts.append(STYLE_GUARD)
         if mode in ("agent", "cloud"):
             parts.append(load_prompt("agent").strip())
         if voice:

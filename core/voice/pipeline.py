@@ -35,6 +35,7 @@ from voice.ipc import (
     FinalEvent,
     LatencyEvent,
     LevelEvent,
+    ModeVoice,
     PartialEvent,
     SpokenEvent,
     StateEvent,
@@ -45,8 +46,8 @@ from voice.ipc import (
 from voice.playback import Player
 from voice.ptt import PushToTalk
 from voice.stt import Transcriber
-from voice.tts import Synthesizer
 from voice.vad import Segmenter, SpeechDetector, VadEvent
+from voice.voicebank import Rendered, VoiceBank
 
 log = structlog.get_logger(__name__)
 
@@ -69,7 +70,7 @@ class Engines:
     vad: SpeechDetector
     wake: WakeScorer
     stt: Transcriber
-    tts: Synthesizer
+    tts: VoiceBank
     player: Player
 
 
@@ -84,10 +85,21 @@ class _Utterance:
     partial_text: str = ""
 
 
+@dataclass(frozen=True)
+class _Sentence:
+    text: str
+    voice: ModeVoice | None = None
+    """Speak in this mode instead of the current one (previews)."""
+    clear: bool = False
+    """No effects (approvals, errors)."""
+    earcon: bool = False
+    """Play the mode's switch sound instead of speech."""
+
+
 @dataclass
 class _Reply:
     id: str
-    sentences: deque[str] = field(default_factory=deque)
+    sentences: deque[_Sentence] = field(default_factory=deque)
     final: bool = False
     first_audio_logged: bool = False
 
@@ -127,6 +139,7 @@ class VoicePipeline:
         self._stt_ms = 0
         self._first_speak: float | None = None
         self._tasks: set[asyncio.Task[Any]] = set()
+        self.mode = config.mode or ModeVoice(engine=config.tts_engine, voice=config.tts_voice)
         self.apply(config)
 
     # ----------------------------------------------------------------- configuration
@@ -311,17 +324,49 @@ class VoicePipeline:
 
     # ----------------------------------------------------------------- speaking
 
-    def speak(self, text: str, reply_id: str, final: bool = False) -> None:
+    def speak(
+        self,
+        text: str,
+        reply_id: str,
+        final: bool = False,
+        *,
+        voice: ModeVoice | None = None,
+        clear: bool = False,
+    ) -> None:
         if self._first_speak is None and self._final_sent is not None:
             self._first_speak = self._clock()
+        reply = self._reply_for(reply_id)
+        if text.strip():
+            reply.sentences.append(_Sentence(text.strip(), voice, clear))
+        reply.final = reply.final or final
+        self._ensure_speaker()
+
+    def _reply_for(self, reply_id: str) -> _Reply:
         reply = next((r for r in self._replies if r.id == reply_id), None)
         if reply is None:
             reply = _Reply(reply_id)
             self._replies.append(reply)
-        if text.strip():
-            reply.sentences.append(text.strip())
-        reply.final = reply.final or final
+        return reply
+
+    def set_mode(
+        self, mode: ModeVoice, *, announce: str | None = None, earcon: bool = False
+    ) -> None:
+        """Speak in ``mode`` from the next sentence on (a sentence already playing finishes);
+        then play its earcon and say ``announce`` in the new voice."""
+        self.mode = mode
+        if not announce and not earcon:
+            return
+        reply = _Reply(f"mode-{mode.id}-{self._ms()}", final=True)
+        if earcon:
+            reply.sentences.append(_Sentence("", earcon=True))
+        if announce:
+            reply.sentences.append(_Sentence(announce))
+        self._replies.append(reply)
         self._ensure_speaker()
+
+    async def run_tts(self, fn: Callable[..., Any], *args: Any) -> Any:
+        """Run ``fn`` in the TTS thread (model loads must not race a synthesis)."""
+        return await asyncio.get_running_loop().run_in_executor(self._tts_pool, fn, *args)
 
     def end_reply(self, reply_id: str) -> None:
         for reply in self._replies:
@@ -339,17 +384,29 @@ class VoicePipeline:
             self._speaker = asyncio.ensure_future(self._speak_loop())
             self._speaker.add_done_callback(self._report)
 
-    async def _synth(self, text: str) -> tuple[Float32, int, int]:
-        loop = asyncio.get_running_loop()
-        started = self._clock()
-        audio = await loop.run_in_executor(self._tts_pool, self.engines.tts.synthesize, text)
-        return audio, self.engines.tts.sample_rate, round((self._clock() - started) * 1000)
+    async def _synth(self, sentence: _Sentence) -> tuple[_Sentence, Rendered]:
+        bank = self.engines.tts
+        mode = sentence.voice or self.mode
+        if sentence.earcon:
+            return sentence, bank.earcon(mode)
+        rendered = await self.run_tts(
+            lambda: bank.render(sentence.text, mode, clear=sentence.clear)
+        )
+        return sentence, rendered
+
+    def _stale(self, sentence: _Sentence, rendered: Rendered) -> bool:
+        """Prefetched in a mode that has since changed: render again before playing."""
+        return sentence.voice is None and not sentence.earcon and rendered.key != self.mode.key
 
     async def _speak_loop(self) -> None:
-        """Play queued sentences; synthesize the next one while the current one plays."""
+        """Play queued sentences; synthesize the next one while the current one plays.
+
+        A mode switch takes effect at the next sentence boundary: the sentence playing finishes,
+        and a sentence prefetched in the old mode is rendered again in the new one.
+        """
         while self._replies:
             reply = self._replies[0]
-            pending: asyncio.Task[tuple[Float32, int, int]] | None = None
+            pending: asyncio.Task[tuple[_Sentence, Rendered]] | None = None
             interrupted = False
             while True:
                 if pending is None:
@@ -362,21 +419,25 @@ class VoicePipeline:
                             break
                         continue
                     pending = asyncio.ensure_future(self._synth(reply.sentences.popleft()))
-                audio, rate, tts_ms = await pending
+                sentence, rendered = await pending
                 pending = None
                 if reply not in self._replies:  # stopped while synthesizing
                     interrupted = True
                     break
+                if self._stale(sentence, rendered):
+                    sentence, rendered = await self._synth(sentence)
                 if reply.sentences:
                     pending = asyncio.ensure_future(self._synth(reply.sentences.popleft()))
                 if self.state != "speaking":
                     self._set_state("speaking")
                     self.bargein.start_playback(self._ms())
-                if not reply.first_audio_logged:
+                if not reply.first_audio_logged and not sentence.earcon:
                     reply.first_audio_logged = True
-                    self._log_latency(tts_ms)
+                    self._log_latency(rendered)
                 finished = await self.engines.player.play(
-                    audio, rate, lambda level: self._publish(LevelEvent(rms=level, source="tts"))
+                    rendered.audio,
+                    rendered.rate,
+                    lambda level: self._publish(LevelEvent(rms=level, source="tts")),
                 )
                 if not finished:
                     interrupted = True
@@ -392,7 +453,7 @@ class VoicePipeline:
         if self.state == "speaking":
             self._set_state("idle")
 
-    def _log_latency(self, tts_ms: int) -> None:
+    def _log_latency(self, rendered: Rendered) -> None:
         if self._speech_end is None or self._turn_utterance is None:
             return
         now = self._clock()
@@ -401,7 +462,9 @@ class VoicePipeline:
             voice_latency_ms=round((now - self._speech_end) * 1000),
             stt_ms=self._stt_ms,
             core_ms=round(((self._first_speak or now) - (self._final_sent or now)) * 1000),
-            tts_ms=tts_ms,
+            tts_ms=rendered.tts_ms,
+            fx_ms=rendered.fx_ms,
+            mode=self.mode.id,
         )
         log.info("voice.latency", **event.model_dump(exclude={"type"}))
         self._publish(event)

@@ -3,7 +3,7 @@
   "$id": "https://santro.local/contracts/events.schema.json",
   "title": "Santro WebSocket events",
   "description": "Server → client events (contract §5). Every message is one of oneOf, discriminated by `type`. The only client → server message is $defs/ClientPing.",
-  "x-contract-version": "1.6.0",
+  "x-contract-version": "1.8.0",
   "$defs": {
     "Action": {
       "additionalProperties": false,
@@ -645,6 +645,25 @@
       "title": "AssistantTokenEvent",
       "type": "object"
     },
+    "AutoSwitchSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "rules": {
+          "items": {
+            "$ref": "#/$defs/ModeRule"
+          },
+          "title": "Rules",
+          "type": "array"
+        }
+      },
+      "title": "AutoSwitchSettings",
+      "type": "object"
+    },
     "BriefSettings": {
       "additionalProperties": false,
       "properties": {
@@ -1000,13 +1019,17 @@
         "pending_approvals": {
           "title": "Pending Approvals",
           "type": "integer"
+        },
+        "active_mode": {
+          "$ref": "#/$defs/VoiceModeInfo"
         }
       },
       "required": [
         "contract_version",
         "server_version",
         "voice",
-        "pending_approvals"
+        "pending_approvals",
+        "active_mode"
       ],
       "title": "HelloData",
       "type": "object"
@@ -1248,7 +1271,7 @@
     },
     "MessageMeta": {
       "additionalProperties": true,
-      "description": "Open-ended metadata; the three named keys are typed, extras are allowed.\n\nAbsent keys are omitted from JSON (contract: ``route?``, ``model?``, ``channel?``).",
+      "description": "Open-ended metadata; the named keys are typed, extras are allowed.\n\nAbsent keys are omitted from JSON (contract: ``route?``, ``model?``, ``channel?``, ``mode?``).",
       "properties": {
         "route": {
           "anyOf": [
@@ -1297,9 +1320,339 @@
           ],
           "default": null,
           "title": "Channel"
+        },
+        "mode": {
+          "anyOf": [
+            {
+              "examples": [
+                "monster",
+                "light",
+                "normal",
+                "work"
+              ],
+              "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Mode"
         }
       },
       "title": "MessageMeta",
+      "type": "object"
+    },
+    "ModeChangedData": {
+      "additionalProperties": false,
+      "properties": {
+        "previous": {
+          "examples": [
+            "monster",
+            "light",
+            "normal",
+            "work"
+          ],
+          "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+          "title": "Previous",
+          "type": "string"
+        },
+        "mode": {
+          "$ref": "#/$defs/VoiceModeInfo"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "enum": [
+                "app",
+                "voice",
+                "telegram",
+                "cli",
+                "system"
+              ],
+              "type": "string"
+            },
+            {
+              "const": "auto",
+              "type": "string"
+            }
+          ],
+          "title": "Source"
+        }
+      },
+      "required": [
+        "previous",
+        "mode",
+        "source"
+      ],
+      "title": "ModeChangedData",
+      "type": "object"
+    },
+    "ModeChangedEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "const": 1,
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "ts": {
+          "format": "date-time",
+          "title": "Ts",
+          "type": "string"
+        },
+        "session_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Session Id"
+        },
+        "type": {
+          "const": "mode.changed",
+          "default": "mode.changed",
+          "title": "Type",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/ModeChangedData"
+        }
+      },
+      "required": [
+        "v",
+        "id",
+        "ts",
+        "session_id",
+        "type",
+        "data"
+      ],
+      "title": "ModeChangedEvent",
+      "type": "object"
+    },
+    "ModeFx": {
+      "additionalProperties": false,
+      "properties": {
+        "pitch_semitones": {
+          "default": 0.0,
+          "maximum": 6,
+          "minimum": -6,
+          "title": "Pitch Semitones",
+          "type": "number"
+        },
+        "gain_db": {
+          "default": 0.0,
+          "maximum": 12,
+          "minimum": -12,
+          "title": "Gain Db",
+          "type": "number"
+        },
+        "low_shelf_db": {
+          "default": 0.0,
+          "maximum": 12,
+          "minimum": -12,
+          "title": "Low Shelf Db",
+          "type": "number"
+        },
+        "high_shelf_db": {
+          "default": 0.0,
+          "maximum": 12,
+          "minimum": -12,
+          "title": "High Shelf Db",
+          "type": "number"
+        },
+        "compressor": {
+          "default": false,
+          "title": "Compressor",
+          "type": "boolean"
+        },
+        "reverb_mix": {
+          "default": 0.0,
+          "maximum": 0.3,
+          "minimum": 0,
+          "title": "Reverb Mix",
+          "type": "number"
+        },
+        "drive_db": {
+          "default": 0.0,
+          "maximum": 6,
+          "minimum": 0,
+          "title": "Drive Db",
+          "type": "number"
+        }
+      },
+      "title": "ModeFx",
+      "type": "object"
+    },
+    "ModeRule": {
+      "additionalProperties": false,
+      "description": "Auto-switch: ``mode`` from ``start`` to ``end`` (local time) on ``days``.",
+      "properties": {
+        "mode": {
+          "examples": [
+            "monster",
+            "light",
+            "normal",
+            "work"
+          ],
+          "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+          "title": "Mode",
+          "type": "string"
+        },
+        "days": {
+          "items": {
+            "enum": [
+              "mon",
+              "tue",
+              "wed",
+              "thu",
+              "fri",
+              "sat",
+              "sun"
+            ],
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Days",
+          "type": "array"
+        },
+        "start": {
+          "examples": [
+            "23:00"
+          ],
+          "title": "Start",
+          "type": "string"
+        },
+        "end": {
+          "examples": [
+            "23:00"
+          ],
+          "title": "End",
+          "type": "string"
+        }
+      },
+      "required": [
+        "mode",
+        "days",
+        "start",
+        "end"
+      ],
+      "title": "ModeRule",
+      "type": "object"
+    },
+    "ModeSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "active": {
+          "default": "normal",
+          "examples": [
+            "monster",
+            "light",
+            "normal",
+            "work"
+          ],
+          "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+          "title": "Active",
+          "type": "string"
+        },
+        "confirm_on_switch": {
+          "default": true,
+          "title": "Confirm On Switch",
+          "type": "boolean"
+        },
+        "earcons": {
+          "default": true,
+          "title": "Earcons",
+          "type": "boolean"
+        },
+        "auto_switch": {
+          "$ref": "#/$defs/AutoSwitchSettings"
+        }
+      },
+      "title": "ModeSettings",
+      "type": "object"
+    },
+    "ModeTts": {
+      "additionalProperties": false,
+      "properties": {
+        "engine": {
+          "enum": [
+            "kokoro",
+            "piper"
+          ],
+          "title": "Engine",
+          "type": "string"
+        },
+        "voice": {
+          "title": "Voice",
+          "type": "string"
+        },
+        "speed": {
+          "maximum": 1.4,
+          "minimum": 0.7,
+          "title": "Speed",
+          "type": "number"
+        }
+      },
+      "required": [
+        "engine",
+        "voice",
+        "speed"
+      ],
+      "title": "ModeTts",
+      "type": "object"
+    },
+    "ModeUi": {
+      "additionalProperties": false,
+      "properties": {
+        "accent": {
+          "examples": [
+            "#22d3ee"
+          ],
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "title": "Accent",
+          "type": "string"
+        },
+        "orb_palette": {
+          "description": "Exactly 3 colours",
+          "examples": [
+            [
+              "#22d3ee",
+              "#0e7490",
+              "#cffafe"
+            ]
+          ],
+          "items": {
+            "examples": [
+              "#22d3ee"
+            ],
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "type": "string"
+          },
+          "title": "Orb Palette",
+          "type": "array"
+        },
+        "icon": {
+          "title": "Icon",
+          "type": "string"
+        }
+      },
+      "required": [
+        "accent",
+        "orb_palette",
+        "icon"
+      ],
+      "title": "ModeUi",
       "type": "object"
     },
     "ModelSettings": {
@@ -1917,6 +2270,9 @@
         },
         "shell": {
           "$ref": "#/$defs/ShellSettings"
+        },
+        "modes": {
+          "$ref": "#/$defs/ModeSettings"
         }
       },
       "required": [
@@ -2429,6 +2785,73 @@
       "title": "VoiceLevelEvent",
       "type": "object"
     },
+    "VoiceModeInfo": {
+      "additionalProperties": false,
+      "description": "A voice mode: how Santro sounds (voice, speed, effects) and talks (wording).",
+      "properties": {
+        "id": {
+          "examples": [
+            "monster",
+            "light",
+            "normal",
+            "work"
+          ],
+          "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "tagline": {
+          "title": "Tagline",
+          "type": "string"
+        },
+        "builtin": {
+          "title": "Builtin",
+          "type": "boolean"
+        },
+        "overridden": {
+          "title": "Overridden",
+          "type": "boolean"
+        },
+        "tts": {
+          "$ref": "#/$defs/ModeTts"
+        },
+        "fx": {
+          "$ref": "#/$defs/ModeFx"
+        },
+        "ui": {
+          "$ref": "#/$defs/ModeUi"
+        },
+        "available": {
+          "title": "Available",
+          "type": "boolean"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Warnings",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "tagline",
+        "builtin",
+        "overridden",
+        "tts",
+        "fx",
+        "ui",
+        "available",
+        "warnings"
+      ],
+      "title": "VoiceModeInfo",
+      "type": "object"
+    },
     "VoiceSettings": {
       "additionalProperties": false,
       "properties": {
@@ -2651,6 +3074,7 @@
       "error": "#/$defs/ErrorEvent",
       "hello": "#/$defs/HelloEvent",
       "memory.updated": "#/$defs/MemoryUpdatedEvent",
+      "mode.changed": "#/$defs/ModeChangedEvent",
       "notification": "#/$defs/NotificationEvent",
       "pong": "#/$defs/PongEvent",
       "run.finished": "#/$defs/RunFinishedEvent",
@@ -2717,6 +3141,9 @@
     },
     {
       "$ref": "#/$defs/SettingsUpdatedEvent"
+    },
+    {
+      "$ref": "#/$defs/ModeChangedEvent"
     },
     {
       "$ref": "#/$defs/SessionUpdatedEvent"

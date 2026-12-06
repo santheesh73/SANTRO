@@ -80,14 +80,19 @@ async def test_the_running_voice_process_switches_voice() -> None:
         male = VoiceConfig(tts_engine="piper", tts_voice="en_GB-alan-medium")
         assert (await server.handle(Configure(token=token, config=male))).ok
         assert server.pipeline is not None
-        first = server.pipeline.engines.tts
-        assert first.voice == "en_GB-alan-medium"
+        bank = server.pipeline.engines.tts
+        assert server.pipeline.mode.voice == "en_GB-alan-medium"
+        first = bank.synthesizer(server.pipeline.mode)
         sensitivity_only = male.model_copy(update={"sensitivity": 0.7})
         assert (await server.handle(Configure(token=token, config=sensitivity_only))).ok
-        assert server.pipeline.engines.tts is first, "nothing reloads unless the voice changes"
+        assert server.pipeline.engines.tts is bank, "nothing reloads unless the voice changes"
+        assert bank.synthesizer(server.pipeline.mode) is first
         female = male.model_copy(update={"tts_voice": "en_GB-jenny_dioco-medium"})
         assert (await server.handle(Configure(token=token, config=female))).ok
-        assert server.pipeline.engines.tts.voice == "en_GB-jenny_dioco-medium"
+        assert server.pipeline.mode.voice == "en_GB-jenny_dioco-medium"
+        assert getattr(bank.synthesizer(server.pipeline.mode), "voice", None) == (
+            "en_GB-jenny_dioco-medium"
+        )
         assert server.pipeline.config.tts_voice == "en_GB-jenny_dioco-medium"
     finally:
         await server.aclose()

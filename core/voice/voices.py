@@ -29,15 +29,24 @@ class Voice:
     accent: str
     engine: Engine
 
+    @property
+    def language(self) -> str:
+        """BCP 47 tag: ``en-GB`` or ``en-US``."""
+        return "en-GB" if self.accent == "British" else "en-US"
+
 
 CATALOG: tuple[Voice, ...] = (
     # Kokoro (turbo, balanced): every voice is in the one voices file.
     Voice("bm_george", "George", "male", "British", "kokoro"),
     Voice("bm_lewis", "Lewis", "male", "British", "kokoro"),
     Voice("am_michael", "Michael", "male", "American", "kokoro"),
+    Voice("am_onyx", "Onyx", "male", "American", "kokoro"),
+    Voice("am_fenrir", "Fenrir", "male", "American", "kokoro"),
     Voice("bf_emma", "Emma", "female", "British", "kokoro"),
     Voice("af_heart", "Heart", "female", "American", "kokoro"),
     Voice("af_bella", "Bella", "female", "American", "kokoro"),
+    Voice("af_sky", "Sky", "female", "American", "kokoro"),
+    Voice("af_nicole", "Nicole", "female", "American", "kokoro"),
     # Piper (lite): one file per voice.
     Voice("en_GB-alan-medium", "Alan", "male", "British", "piper"),
     Voice("en_US-ryan-medium", "Ryan", "male", "American", "piper"),
@@ -65,6 +74,16 @@ def voices_for(engine: Engine) -> list[Voice]:
 
 def find(voice_id: str) -> Voice | None:
     return next((v for v in CATALOG if v.id == voice_id), None)
+
+
+def language_of(voice_id: str, engine: Engine) -> str:
+    """``en-GB`` / ``en-US`` for any voice id, catalogued or not."""
+    known = find(voice_id)
+    if known is not None:
+        return known.language
+    if engine == "piper":
+        return voice_id.split("-", 1)[0].replace("_", "-")
+    return "en-GB" if voice_id[:1] == "b" else "en-US"
 
 
 def gender_voice(engine: Engine, gender: Gender, current: str) -> str:

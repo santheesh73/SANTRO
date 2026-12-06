@@ -29,4 +29,5 @@ async def health(services: ServicesDep) -> Health:
         models_loaded=models_loaded,
         voice=services.voice.status,
         uptime_s=round(time.monotonic() - services.started, 3),
+        active_mode=services.modes.active_id,
     )

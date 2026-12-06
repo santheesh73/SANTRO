@@ -220,6 +220,9 @@ class ContractClient:
     async def patch(self, path: str, **kw: Any) -> httpx.Response:
         return await self.http.patch(path, **kw)
 
+    async def put(self, path: str, **kw: Any) -> httpx.Response:
+        return await self.http.put(path, **kw)
+
     async def delete(self, path: str, **kw: Any) -> httpx.Response:
         return await self.http.delete(path, **kw)
 

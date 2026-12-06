@@ -29,6 +29,7 @@ from santro.api.schemas import (
     Settings,
     Tool,
     VoiceDevices,
+    VoiceModeInfo,
     VoiceOption,
     VoiceStatus,
 )
@@ -67,6 +68,12 @@ AUTHED: list[tuple[str, str, dict[str, Any] | None]] = [
     ("POST", "/voice/ptt/stop", None),
     ("GET", "/voice/devices", None),
     ("GET", "/voice/voices", None),
+    ("GET", "/modes", None),
+    ("GET", "/modes/active", None),
+    ("PUT", "/modes/active", {"mode": "work"}),
+    ("PATCH", "/modes/work", {"tagline": "x"}),
+    ("POST", "/modes/work/reset", None),
+    ("POST", "/modes/work/preview", {}),
     ("POST", "/briefs/morning/run", None),
     ("POST", "/kill", None),
 ]
@@ -515,6 +522,91 @@ async def test_a_voice_set_by_hand_is_listed_first(api: ContractClient) -> None:
     assert options[0]["current"] is True and options[0]["gender"] is None
 
 
+async def test_voice_voices_for_another_engine(api: ContractClient) -> None:
+    options = [
+        VoiceOption.model_validate(o)
+        for o in (await api.get("/voice/voices", params={"engine": "piper"})).json()
+    ]
+    assert options and {o.engine for o in options} == {"piper"}
+    assert all(o.language.startswith("en") for o in options)
+    assert_error(await api.get("/voice/voices", params={"engine": "nope"}), 422, "validation_error")
+
+
+# ----------------------------------------------------------------------------- voice modes (1.7.0)
+
+
+async def test_modes_list_and_active(api: ContractClient) -> None:
+    modes = [VoiceModeInfo.model_validate(m) for m in (await api.get("/modes")).json()]
+    assert [m.id for m in modes[:4]] == ["normal", "monster", "light", "work"]
+    assert all(m.builtin and not m.overridden for m in modes[:4])
+    active = VoiceModeInfo.model_validate((await api.get("/modes/active")).json())
+    assert active.id == "normal"
+    health = Health.model_validate((await api.get("/health")).json())
+    assert health.active_mode == "normal"
+    settings = Settings.model_validate((await api.get("/settings")).json())
+    assert settings.modes.active == "normal" and settings.modes.confirm_on_switch
+
+
+async def test_mode_switch_emits_settings_then_mode_changed(api: ContractClient) -> None:
+    async with api.events() as stream:
+        assert stream.events[0].data.model_dump()["active_mode"]["id"] == "normal"
+        response = await api.put("/modes/active", json={"mode": "work", "source": "app"})
+        assert response.status_code == 200, response.text
+        assert VoiceModeInfo.model_validate(response.json()).id == "work"
+        changed = await stream.wait_type("mode.changed")
+        data = changed.data.model_dump()
+        assert data["previous"] == "normal" and data["mode"]["id"] == "work"
+        assert data["source"] == "app"
+        types = [e.type for e in stream.events]
+        assert types.index("settings.updated") < types.index("mode.changed")
+    health = Health.model_validate((await api.get("/health")).json())
+    assert health.active_mode == "work"
+    again = await api.put("/modes/active", json={"mode": "work"})
+    assert again.status_code == 200
+    assert_error(await api.put("/modes/active", json={"mode": "pirate"}), 404, "not_found")
+    assert_error(await api.put("/modes/active", json={"mode": "Bad Id"}), 422, "validation_error")
+    await api.put("/modes/active", json={"mode": "normal"})
+
+
+async def test_settings_patch_switches_mode(api: ContractClient) -> None:
+    async with api.events() as stream:
+        patched = await api.patch("/settings", json={"modes": {"active": "light"}})
+        assert patched.status_code == 200, patched.text
+        changed = await stream.wait_type("mode.changed")
+        assert changed.data.model_dump()["source"] == "system"
+    await api.put("/modes/active", json={"mode": "normal"})
+
+
+async def test_mode_edit_and_reset(api: ContractClient) -> None:
+    edited = await api.patch(
+        "/modes/monster",
+        json={"tagline": "Loud and proud.", "tts": {"speed": 0.9}, "fx": {"pitch_semitones": -2}},
+    )
+    assert edited.status_code == 200, edited.text
+    mode = VoiceModeInfo.model_validate(edited.json())
+    assert mode.overridden and mode.tagline == "Loud and proud."
+    assert mode.tts.speed == 0.9 and mode.fx.pitch_semitones == -2
+    assert mode.fx.compressor  # untouched preset fields survive
+    assert_error(
+        await api.patch("/modes/monster", json={"fx": {"pitch_semitones": 12}}),
+        422,
+        "validation_error",
+    )
+    assert_error(await api.patch("/modes/pirate", json={"tagline": "x"}), 404, "not_found")
+    reset = VoiceModeInfo.model_validate((await api.post("/modes/monster/reset")).json())
+    assert not reset.overridden and reset.tagline != "Loud and proud."
+    assert_error(await api.post("/modes/pirate/reset"), 404, "not_found")
+
+
+async def test_mode_preview(api: ContractClient) -> None:
+    response = await api.post("/modes/light/preview", json={"text": "Hello there!"})
+    if response.status_code == 202:
+        assert response.json() == {"mode": "light", "text": "Hello there!"}
+    else:  # voice isn't running here
+        assert_error(response, 409, "conflict")
+    assert_error(await api.post("/modes/pirate/preview", json={}), 404, "not_found")
+
+
 async def test_brief_run(api: ContractClient) -> None:
     async with api.events() as stream:
         response = await api.post("/briefs/morning/run")
@@ -541,6 +633,7 @@ async def test_ws_hello_and_ping(api: ContractClient) -> None:
         data = hello.data.model_dump()
         assert data["contract_version"] == CONTRACT_VERSION
         assert data["pending_approvals"] >= 0
+        assert data["active_mode"]["id"] == "normal"
         assert hello.v == 1 and hello.id.startswith("evt_")
         assert TS.match(stream.raw[0]["ts"])
         await stream.ws.send('{"type": "ping"}')
