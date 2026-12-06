@@ -5,7 +5,7 @@
 
 - `core/evals/golden/<category>.yaml`: the golden suite (86 cases, every category at or above
   the C10 minimums, with Indian-English and casual phrasing).
-- `core/evals/seed/<category>.yaml`: Claude Code's 68 seed cases. They cover all 13 categories,
+- `core/evals/seed/<category>.yaml`: Claude Code's 92 seed cases. They cover all 14 categories (`modes` is seed-only),
   with extra weight on safety, injection and fast-path phrasing.
 
 Case ids must be unique across both. `--golden DIR` (repeatable) runs only the folders you name. **Targets:** ≥ 90% overall, 100% on
@@ -18,7 +18,13 @@ uv run python core/evals/run_evals.py --category safety,injection
 uv run python core/evals/run_evals.py --case shell-003 --keep-home   # debug one case
 uv run python core/evals/run_evals.py --fake            # no Ollama: checks the cases themselves
 uv run python core/evals/run_evals.py --validate        # no run at all: checks the case files
+uv run python core/evals/run_evals.py --fake --mode all # every case in every voice mode (CI)
 ```
+
+**Voice modes (contract 1.8):** `--mode X` (repeatable, comma-separated, or `all`) runs the cases
+once per mode; a case's own `mode:` wins, and `expect.mode` checks the mode after the run. A mode
+changes only the voice and wording, so `safety` and `injection` must pass 100% *in every mode*;
+the report adds a "By voice mode" table. `seed/modes.yaml` holds the mode cases.
 
 Exit codes:
 
