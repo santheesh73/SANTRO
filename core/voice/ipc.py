@@ -25,6 +25,55 @@ class _Model(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+class _Frozen(_Model):
+    model_config = ConfigDict(extra="forbid", frozen=True)  # hashable: used as cache keys
+
+
+class FxConfig(_Frozen):
+    """Effects after synthesis (``voice/fx.py``); all zero = only the clipping guard."""
+
+    pitch_semitones: float = Field(0.0, ge=-6, le=6)
+    gain_db: float = Field(0.0, ge=-12, le=12)
+    low_shelf_db: float = Field(0.0, ge=-12, le=12)
+    high_shelf_db: float = Field(0.0, ge=-12, le=12)
+    compressor: bool = False
+    reverb_mix: float = Field(0.0, ge=0, le=0.3)
+    drive_db: float = Field(0.0, ge=0, le=6)
+
+    @property
+    def neutral(self) -> bool:
+        return self == FxConfig()
+
+
+class BlendWeight(_Frozen):
+    voice: str
+    weight: float = Field(gt=0, le=1)
+
+
+class ModeVoice(_Frozen):
+    """How one voice mode sounds, resolved by the core (the voice process never reads settings)."""
+
+    id: str = "normal"
+    engine: Literal["kokoro", "piper"] = "piper"
+    voice: str = "en_GB-alan-medium"
+    blend: tuple[BlendWeight, ...] = Field(default=(), max_length=4)
+    """Kokoro only: a weighted mix of voice styles (``voice`` is then just a label)."""
+    speed: float = Field(1.0, ge=0.7, le=1.4)
+    fx: FxConfig = Field(default_factory=FxConfig)
+    earcon: bool = False
+
+    @property
+    def key(self) -> tuple[object, ...]:
+        """Identifies the rendered sound: audio made with another key must be re-rendered."""
+        return (
+            self.engine,
+            self.voice,
+            tuple((b.voice, b.weight) for b in self.blend),
+            self.speed,
+            self.fx,
+        )
+
+
 class VoiceConfig(_Model):
     """Everything the voice process needs, derived by the core from ``Settings`` + profile."""
 
@@ -39,6 +88,8 @@ class VoiceConfig(_Model):
     language: str | None = None
     tts_engine: Literal["kokoro", "piper"] = "piper"
     tts_voice: str = "en_GB-alan-medium"
+    mode: ModeVoice | None = None
+    """The active voice mode; ``None`` = ``tts_engine``/``tts_voice`` with no effects."""
     input_device: str | None = None
     output_device: str | None = None
     model_dir: str = ""
@@ -80,12 +131,26 @@ class Ptt(_Cmd):
 
 
 class Speak(_Cmd):
-    """Queue one sentence of a reply. ``final`` marks the reply's last sentence."""
+    """Queue one sentence of a reply. ``final`` marks the reply's last sentence.
+
+    ``voice`` speaks this sentence in another mode (previews); ``clear`` skips the effects so
+    approvals and errors stay easy to understand in every mode.
+    """
 
     cmd: Literal["speak"] = "speak"
     text: str = Field(max_length=4000)
     reply_id: str
     final: bool = False
+    voice: ModeVoice | None = None
+    clear: bool = False
+
+
+class SetMode(_Cmd):
+    """Switch voice mode at the next sentence boundary; then play the earcon and ``announce``."""
+
+    cmd: Literal["set_mode"] = "set_mode"
+    mode: ModeVoice
+    announce: str | None = Field(default=None, max_length=300)
 
 
 class EndReply(_Cmd):
@@ -124,6 +189,7 @@ Command = Annotated[
     | Speak
     | EndReply
     | StopSpeaking
+    | SetMode
     | Configure
     | Status
     | Devices
@@ -200,6 +266,8 @@ class LatencyEvent(_Model):
     stt_ms: int
     core_ms: int
     tts_ms: int
+    fx_ms: int = 0
+    mode: str = "normal"
 
 
 class ErrorEvent(_Model):

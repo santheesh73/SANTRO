@@ -6,7 +6,7 @@ from typing import Literal
 
 from santro.api.schemas import Settings
 from santro.config.paths import SantroPaths
-from voice.ipc import VoiceConfig
+from voice.ipc import ModeVoice, VoiceConfig
 
 # faster-whisper device/compute per profile (contract §10).
 STT_RUNTIME = {
@@ -16,7 +16,10 @@ STT_RUNTIME = {
 }
 
 
-def voice_config(settings: Settings, paths: SantroPaths) -> VoiceConfig:
+def voice_config(
+    settings: Settings, paths: SantroPaths, *, mode: ModeVoice | None = None
+) -> VoiceConfig:
+    """``mode`` is the active voice mode resolved by the core (``ModeManager.voice()``)."""
     device, compute = STT_RUNTIME[settings.profile]
     engine: Literal["kokoro", "piper"] = "piper" if settings.models.tts == "piper" else "kokoro"
     return VoiceConfig(
@@ -30,6 +33,7 @@ def voice_config(settings: Settings, paths: SantroPaths) -> VoiceConfig:
         stt_compute=compute,
         tts_engine=engine,
         tts_voice=settings.models.tts_voice,
+        mode=mode,
         input_device=settings.voice.input_device,
         output_device=settings.voice.output_device,
         model_dir=str(paths.voice_models),

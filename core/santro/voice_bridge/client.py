@@ -45,6 +45,7 @@ from santro.bus.events import (
     AssistantTokenEvent,
     ErrorData,
     ErrorEvent,
+    ModeChangedEvent,
     RunFinishedEvent,
     SettingsUpdatedEvent,
     SttFinalData,
@@ -60,6 +61,7 @@ from santro.config.paths import SantroPaths
 from santro.voice_bridge.sentences import SentenceSplitter
 
 if TYPE_CHECKING:
+    from santro.modes import ModeManager
     from santro.sessions.manager import SessionManager
     from santro.sessions.runs import RunManager
     from santro.tools.approvals import ApprovalService
@@ -214,6 +216,7 @@ class _Speech:
     splitter: SentenceSplitter = field(default_factory=SentenceSplitter)
     spoke: bool = False
     muted: bool = False  # after barge-in: the run continues in the app, silently
+    clear: bool = False  # no voice-mode effects (errors)
 
 
 class VoiceBridge:
@@ -225,8 +228,10 @@ class VoiceBridge:
         settings: Callable[[], Settings] | None = None,
         command: list[str] | None = None,
         reason: str | None = None,
+        modes: ModeManager | None = None,
     ) -> None:
         self._bus = bus
+        self._modes = modes
         self._paths = paths
         self._settings = settings
         self._command = command
@@ -433,7 +438,10 @@ class VoiceBridge:
         from voice.ipc import Configure
 
         assert self._paths is not None and self._settings is not None
-        return Configure(token=self._token, config=voice_config(self._settings(), self._paths))
+        mode = self._modes.voice() if self._modes is not None else None
+        return Configure(
+            token=self._token, config=voice_config(self._settings(), self._paths, mode=mode)
+        )
 
     async def _supervise(self, process: _Child) -> None:
         launched = time.monotonic()
@@ -508,6 +516,7 @@ class VoiceBridge:
             "speak": ipc.Speak,
             "end_reply": ipc.EndReply,
             "stop_speaking": ipc.StopSpeaking,
+            "set_mode": ipc.SetMode,
             "status": ipc.Status,
             "devices": ipc.Devices,
             "shutdown": ipc.Shutdown,
@@ -559,8 +568,19 @@ class VoiceBridge:
             return False
         return bool(reply.get("data", {}).get("stopped"))
 
-    async def say(self, text: str, *, reply_id: str | None = None) -> bool:
-        """Speak ``text`` (briefs, notifications). ``False`` if voice isn't running."""
+    async def say(
+        self,
+        text: str,
+        *,
+        reply_id: str | None = None,
+        clear: bool = False,
+        voice: Any = None,
+    ) -> bool:
+        """Speak ``text`` (briefs, notifications). ``False`` if voice isn't running.
+
+        ``clear`` skips the mode's effects (approvals, errors); ``voice`` (a ``ModeVoice``)
+        speaks in another mode without switching (previews).
+        """
         if not self._status.running:
             return False
         reply_id = reply_id or f"say_{secrets.token_hex(6)}"
@@ -568,9 +588,37 @@ class VoiceBridge:
         sentences = [*splitter.feed(text), *splitter.flush()]
         for index, sentence in enumerate(sentences):
             await self._command_reply(
-                "speak", text=sentence, reply_id=reply_id, final=index == len(sentences) - 1
+                "speak",
+                text=sentence,
+                reply_id=reply_id,
+                final=index == len(sentences) - 1,
+                clear=clear,
+                voice=voice,
             )
         return bool(sentences)
+
+    async def preview(self, voice: Any, text: str) -> None:
+        """``POST /modes/{id}/preview``: speak ``text`` in that mode's voice (503 if off)."""
+        self._require_running()
+        await self.say(text, reply_id=f"preview_{secrets.token_hex(6)}", voice=voice)
+
+    async def _on_mode(self, event: ModeChangedEvent) -> None:
+        """Switch the voice process to the new mode at its next sentence boundary.
+
+        A switch made by voice is confirmed by that run's own (spoken) reply; any other switch
+        is announced here, in the new voice. Edits of the active mode just reload the voice.
+        """
+        if self._modes is None or not self._status.running:
+            return
+        data = event.data
+        switched = data.previous != data.mode.id
+        mode = self._modes.voice(data.mode.id)
+        announce = None
+        if switched and data.source != "voice" and self._modes.settings.modes.confirm_on_switch:
+            announce = self._modes.confirmation(data.mode.id)
+        if not switched:
+            mode = mode.model_copy(update={"earcon": False})
+        await self._command_reply("set_mode", mode=mode, announce=announce)
 
     async def devices(self) -> VoiceDevices:
         self._require_available()
@@ -683,6 +731,7 @@ class VoiceBridge:
             "approval.requested",
             "approval.resolved",
             "settings.updated",
+            "mode.changed",
         )
         subscription = self._bus.subscribe(
             predicate=lambda e: getattr(e, "type", "") in wanted, name="voice-bridge"
@@ -711,6 +760,7 @@ class VoiceBridge:
             run_id = event.data.run_id
             speech = self._speech.get(run_id)
             if speech is not None and not speech.spoke and event.data.status == "failed":
+                speech.clear = True
                 speech.splitter.feed("Sorry, that didn't work.")
             await self._end_speech(run_id)
             self._voice_runs.discard(run_id)
@@ -722,6 +772,8 @@ class VoiceBridge:
             self._pending.pop(event.data.approval.id, None)
         elif isinstance(event, SettingsUpdatedEvent):
             await self._on_settings(event.data.settings)
+        elif isinstance(event, ModeChangedEvent):
+            await self._on_mode(event)
 
     async def _end_speech(self, run_id: str) -> None:
         speech = self._speech.pop(run_id, None)
@@ -733,7 +785,11 @@ class VoiceBridge:
         rest = speech.splitter.flush()
         for index, sentence in enumerate(rest):
             await self._command_reply(
-                "speak", text=sentence, reply_id=speech.reply_id, final=index == len(rest) - 1
+                "speak",
+                text=sentence,
+                reply_id=speech.reply_id,
+                final=index == len(rest) - 1,
+                clear=speech.clear,
             )
         if not rest:
             await self._command_reply("end_reply", reply_id=speech.reply_id)
@@ -749,11 +805,13 @@ class VoiceBridge:
             what = approval.preview or approval.tool
             prompt = f"Before I go ahead: {what}. Should I? Say yes or no."
         if speech is not None and not speech.muted:
-            for sentence in [*speech.splitter.flush(), prompt]:
+            for sentence in speech.splitter.flush():
                 speech.spoke = True
                 await self._command_reply("speak", text=sentence, reply_id=speech.reply_id)
+            speech.spoke = True
+            await self._command_reply("speak", text=prompt, reply_id=speech.reply_id, clear=True)
         else:
-            await self.say(prompt)
+            await self.say(prompt, clear=True)
 
     async def _on_settings(self, settings: Settings) -> None:
         if self._blocked is not None:

@@ -30,6 +30,7 @@ from santro.config.token import ensure_token
 from santro.memory.embeddings import CachedEmbedder, Embedder, HashingEmbedder, OllamaEmbedder
 from santro.memory.facts import FactStore
 from santro.memory.manager import MemoryManager
+from santro.modes import ModeManager, ModeRegistry
 from santro.observability import TraceRecorder, configure_logging
 from santro.proactive.engine import ProactiveEngine
 from santro.proactive.notifications import NotificationStore
@@ -142,11 +143,15 @@ def create_app(options: CoreOptions | None = None) -> FastAPI:
             approvals = ApprovalService(db, bus, ttl_s=opts.approval_ttl_s)
             facts = FactStore(db, bus)
             catalog = ToolCatalog(db)
+            modes = ModeManager(ModeRegistry(paths.modes, paths.voice_models), settings_store, bus)
+            follow_modes = asyncio.create_task(modes.follow(), name="modes")
+            stack.callback(follow_modes.cancel)
             voice = VoiceBridge(
                 bus,
                 paths=paths,
                 settings=lambda: settings_store.settings,
                 command=opts.voice_command,
+                modes=modes,
             )
 
             llm: LLMClient | None = None
@@ -208,7 +213,8 @@ def create_app(options: CoreOptions | None = None) -> FastAPI:
                     voice=voice,
                     checkpointer=await _open_checkpointer(stack, paths),
                     memory=memory,
-                    voices=VoiceSwitcher(settings_store, bus, paths),
+                    voices=VoiceSwitcher(settings_store, bus, paths, modes),
+                    modes=modes,
                 )
             runs = RunManager(
                 db=db,
@@ -255,6 +261,7 @@ def create_app(options: CoreOptions | None = None) -> FastAPI:
                 proactive=proactive,
                 presence=presence,
                 brain_ready=not isinstance(brain, UnavailableBrain),
+                modes=modes,
                 llm=llm,
                 memory=memory,
                 gateway=gateway,
