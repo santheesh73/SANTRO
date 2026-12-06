@@ -93,6 +93,21 @@ class VoiceDevices(ContractModel):
     output: list[AudioDevice]
 
 
+VoiceGender = Literal["female", "male"]
+
+
+class VoiceOption(ContractModel):
+    """A voice for ``models.tts_voice`` (``GET /voice/voices``, contract 1.6.0)."""
+
+    id: str
+    name: str
+    gender: VoiceGender | None
+    accent: str | None
+    engine: Literal["kokoro", "piper"]
+    installed: bool
+    current: bool
+
+
 class Health(ContractModel):
     status: Literal["ok", "degraded", "starting"]
     version: str

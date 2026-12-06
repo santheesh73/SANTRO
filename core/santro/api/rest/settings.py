@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-import asyncio
-
 from fastapi import APIRouter
 
 from santro.api.deps import ServicesDep
 from santro.api.schemas import Settings, SettingsPatch, Tool, ToolUpdate
-from santro.bus.events import SettingsUpdatedData, SettingsUpdatedEvent
+from santro.settings_updates import apply_settings_patch
 
 router = APIRouter()
 
@@ -20,9 +18,7 @@ async def get_settings(services: ServicesDep) -> Settings:
 
 @router.patch("/settings", response_model=Settings, tags=["settings"])
 async def patch_settings(body: SettingsPatch, services: ServicesDep) -> Settings:
-    settings = await asyncio.to_thread(services.settings_store.apply_patch, body)
-    services.bus.publish(SettingsUpdatedEvent(data=SettingsUpdatedData(settings=settings)))
-    return settings
+    return await apply_settings_patch(services.settings_store, services.bus, body)
 
 
 @router.get("/tools", response_model=list[Tool], tags=["tools"])

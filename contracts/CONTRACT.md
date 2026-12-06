@@ -1,4 +1,4 @@
-# SANTRO CONTRACT — v1.5.0
+# SANTRO CONTRACT — v1.6.0
 
 > Canonical interface between **Santro Core** (owned by Claude Code) and every client and plug-in (the Tauri app, Telegram bot, CLI, tool servers, watchers, brief sections, eval cases, setup scripts).
 > **Owner:** Claude Code (sole agent; builds both the core track and the app track). **Change process:** see §13.
@@ -9,7 +9,7 @@
 
 | Item | Value |
 |---|---|
-| Contract version | `1.5.0` (semver) |
+| Contract version | `1.6.0` (semver) |
 | Core base URL | `http://127.0.0.1:7777/api/v1` |
 | WebSocket URL | `ws://127.0.0.1:7777/api/v1/events?token=<token>` |
 | Bind address | `127.0.0.1` only. Never `0.0.0.0`. |
@@ -85,6 +85,10 @@ type VoiceState  = "idle" | "listening" | "thinking" | "speaking" | "muted" | "d
 type VoiceStatus = { running: boolean; state: VoiceState; available: boolean; reason: string | null };
 type AudioDevice  = { id: string /*pass back as-is in settings*/; name: string; default: boolean };
 type VoiceDevices = { input: AudioDevice[]; output: AudioDevice[] };
+type VoiceOption  = {
+  id: string /*the models.tts_voice value*/; name: string; gender: "female" | "male" | null; accent: string | null;
+  engine: "kokoro" | "piper" /*from models.tts*/; installed: boolean /*files downloaded*/; current: boolean;
+};
 
 type Session = {
   id: string; title: string; channel: Channel;
@@ -216,6 +220,7 @@ Error response body: `{ "error": ApiError }` with HTTP status `401 | 404 | 422 |
 | POST | `/voice/start` · `/voice/stop` · `/voice/mute` · `/voice/unmute` | – | `VoiceStatus` |
 | POST | `/voice/ptt/start` · `/voice/ptt/stop` | – | `VoiceStatus` |
 | GET | `/voice/devices` | – | `VoiceDevices` (503 `unavailable` without the voice extra) |
+| GET | `/voice/voices` | – | `VoiceOption[]`: the voices for the engine in `models.tts`, the current one first if it isn't in the list. Works without the voice extra. Choose one with `PATCH /settings` `{ models: { tts_voice } }`; a running voice process switches to it without a restart. |
 | POST | `/briefs/{kind}/run` | kind = `morning` \| `evening` | `202 { run_id }` |
 | POST | `/kill` | – | `{ cancelled_runs: number, cancelled_actions: number, voice_stopped: boolean }` |
 
@@ -401,6 +406,7 @@ Its schema is `components.schemas.Benchmark` in `openapi.yaml` (no endpoint retu
   - anything else → recall step, 1–2 tool calls, ~40 streamed tokens, done
 - Emits `voice.state` + `voice.level` cycles after `POST /voice/ptt/start`.
 - `GET /voice/devices` returns two fixed input and two fixed output devices.
+- `GET /voice/voices` returns the core's catalog for the configured engine, every voice `installed`.
 - Debug endpoints (mock only): `POST /mock/notify`, `POST /mock/voice-cycle`, `POST /mock/error`.
 
 ---
