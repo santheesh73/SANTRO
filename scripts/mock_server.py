@@ -93,6 +93,7 @@ from santro.api.schemas import (
     Tool,
     ToolUpdate,
     VoiceDevices,
+    VoiceOption,
     VoiceStatus,
     host_allowed,
     new_id,
@@ -107,6 +108,7 @@ from santro.api.schemas.models import (
     NotificationKind,
     Priority,
 )
+from voice import voices as voice_catalog
 
 DEV_TOKEN = "dev-token"  # noqa: S105 - documented development credential
 MOCK_VERSION = f"{core_version}-mock"
@@ -1745,6 +1747,38 @@ def create_mock_app(config: MockConfig | None = None) -> FastAPI:
     @api.get("/voice/devices", response_model=VoiceDevices, tags=["voice"])
     async def voice_devices() -> VoiceDevices:
         return MOCK_DEVICES
+
+    @api.get("/voice/voices", response_model=list[VoiceOption], tags=["voice"])
+    async def voice_voices() -> list[VoiceOption]:
+        """The core's catalog for the configured engine; the mock has every voice."""
+        engine = voice_catalog.engine_of(core.settings.models.tts)
+        current = core.settings.models.tts_voice
+        options = [
+            VoiceOption(
+                id=v.id,
+                name=v.name,
+                gender=v.gender,
+                accent=v.accent,
+                engine=engine,
+                installed=True,
+                current=v.id == current,
+            )
+            for v in voice_catalog.voices_for(engine)
+        ]
+        if not any(o.current for o in options):
+            options.insert(
+                0,
+                VoiceOption(
+                    id=current,
+                    name=current,
+                    gender=None,
+                    accent=None,
+                    engine=engine,
+                    installed=True,
+                    current=True,
+                ),
+            )
+        return options
 
     # ---------------------------------------------------------------- briefs & kill
 

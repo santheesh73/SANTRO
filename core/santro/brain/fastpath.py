@@ -141,7 +141,8 @@ class Intent:
     failure: str = "I couldn't do that"
     """Prefix for the reply when the tool fails or isn't installed."""
     internal: str | None = None
-    """Non-tool side effect the brain performs: ``stop_speaking`` | ``voice_mute``."""
+    """Non-tool side effect the brain performs: ``stop_speaking`` | ``voice_mute`` |
+    ``voice_gender`` (``args["gender"]``: ``female``, ``male`` or ``None`` = the other one)."""
     formatter: Callable[[str], str] | None = None
     """Builds the reply from the tool's result (e.g. list todos, the volume level)."""
 
@@ -386,9 +387,23 @@ _WHEN = (
     r"\b(?:at|in|on|by|before|after|every|tomorrow|tonight|today|later|next|morning|afternoon|"
     r"evening|noon|midnight|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d)\b"
 )
+_GENDER_WORDS = {
+    "female": "female", "woman": "female", "girl": "female", "lady": "female",
+    "male": "male", "man": "male", "boy": "male", "guy": "male",
+}  # fmt: skip
+_G = r"(?P<g>female|male|woman|man|girl|boy|lady|guy)(?:'?s)?"
+
+
+def _voice_gender(m: re.Match[str], _s: Settings) -> Intent:
+    word = m.groupdict().get("g")
+    gender = _GENDER_WORDS[word] if word else None
+    return Intent("voice_gender", args={"gender": gender}, internal="voice_gender")
+
+
 HELP_REPLY = (
     "I can open and switch apps, control music and volume, take notes and todos, search the web, "
-    "work with your files, GitHub, Gmail and Calendar, and brief you each morning. "
+    "work with your files, GitHub, Gmail and Calendar, brief you each morning, and speak in a "
+    "male or female voice. "
     "Anything that changes something important asks you first."
 )
 
@@ -593,6 +608,21 @@ _RULES: list[tuple[str, Matcher]] = [
         r"^(?:never\s*mind|cancel(?:\s+that)?|forget\s+it|nothing|no\s+thanks)$",
         _fixed(Intent("cancel", reply="Okay.")),
     ),
+    (
+        rf"^(?:use|switch\s+to|change\s+to|try|give\s+me|i\s+want|i\s+prefer)\s+"
+        rf"(?:a\s+|the\s+|your\s+)?{_G}\s+voice$",
+        _voice_gender,
+    ),
+    (
+        rf"^(?:change|switch|set)\s+(?:your|the)\s+voice\s+to\s+(?:a\s+)?{_G}(?:\s+voice|\s+one)?$",
+        _voice_gender,
+    ),
+    (
+        rf"^(?:speak|talk|reply|answer)\s+(?:to\s+me\s+)?(?:in|with)\s+(?:a\s+)?{_G}\s+voice$",
+        _voice_gender,
+    ),
+    (rf"^{_G}\s+voice$", _voice_gender),
+    (r"^(?:change|switch)\s+(?:your|the)\s+voice$", _voice_gender),
     (r"^(?:are\s+you\s+there|you\s+there|santro)$", _fixed(Intent("presence", reply="I'm here."))),
     (
         r"^(?:what\s+can\s+you\s+(?:do|help\s+(?:me\s+)?with)|help|what\s+do\s+you\s+do|"
@@ -609,7 +639,7 @@ INTENT_NAMES: tuple[str, ...] = (
     "unmute_audio", "media_pause", "media_play", "media_next", "media_previous", "time", "date",
     "day", "add_todo", "list_todos", "take_note", "lock_screen", "show_desktop", "greeting",
     "thanks", "stop_speaking", "voice_mute", "cancel", "presence", "focus_app", "volume_get",
-    "help",
+    "help", "voice_gender",
 )  # fmt: skip
 
 

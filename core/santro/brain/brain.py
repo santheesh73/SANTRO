@@ -25,6 +25,7 @@ from santro.sessions.runs import RunContext
 from santro.tools.catalog import ToolCatalog
 from santro.tools.gateway import ToolGateway
 from santro.voice_bridge.client import VoiceBridge
+from santro.voice_bridge.voices import VoiceSwitcher
 
 log = structlog.get_logger(__name__)
 
@@ -45,6 +46,7 @@ class SantroBrain:
         fastpath: FastPath | None = None,
         checkpointer: BaseCheckpointSaver[Any] | None = None,
         memory: MemoryManager | None = None,
+        voices: VoiceSwitcher | None = None,
     ) -> None:
         self.llm = llm
         self.tools = tools
@@ -56,6 +58,7 @@ class SantroBrain:
         self.router = router or Router(llm, self.fastpath)
         self.checkpointer = checkpointer
         self.memory = memory
+        self.voices = voices
 
     # ------------------------------------------------------------------ route
 
@@ -167,6 +170,12 @@ class SantroBrain:
                 await ctx.reply(f"I can't mute the microphone: {exc.message}", intent=intent.name)
                 return
             await ctx.reply(intent.reply, intent=intent.name)
+            return
+        if intent.internal == "voice_gender":
+            if self.voices is None:
+                await ctx.reply("I can't change my voice here.", intent=intent.name)
+                return
+            await ctx.reply(await self.voices.switch(intent.args["gender"]), intent=intent.name)
             return
         if intent.tool is None:
             await ctx.reply(intent.reply, intent=intent.name)

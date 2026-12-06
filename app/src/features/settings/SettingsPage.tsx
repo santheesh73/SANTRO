@@ -7,7 +7,7 @@ import { useConnection } from "../../stores/connection";
 import { useOnboarding } from "../onboarding/setup";
 import { DesktopTab } from "./DesktopTab";
 import { SectionForm } from "./SectionForm";
-import type { Device, SaveResult } from "./SectionForm";
+import type { Device, SaveResult, VoiceOption } from "./SectionForm";
 import { SECTIONS, serverFieldErrors } from "./fields";
 import type { SectionKey, Settings } from "./fields";
 
@@ -91,6 +91,7 @@ export function SettingsPage({
   const [settings, setSettings] = useState<Settings | null>(null);
   const [tools, setTools] = useState<Tool[]>([]);
   const [devices, setDevices] = useState<{ input: Device[]; output: Device[] } | null>(null);
+  const [voices, setVoices] = useState<VoiceOption[] | null>(null);
   const [active, setActive] = useState<Tab>("user");
   const [notice, setNotice] = useState("");
   const [problem, setProblem] = useState("");
@@ -115,6 +116,18 @@ export function SettingsPage({
     if (active !== "voice" || !online || devices) return;
     void client.GET("/api/v1/voice/devices").then(({ data }) => data && setDevices(data));
   }, [active, client, devices, online]);
+
+  // The choices depend on the engine, and "current" on the voice: reload when either changes.
+  const engine = settings?.models.tts;
+  const voice = settings?.models.tts_voice;
+  useEffect(() => {
+    if (active !== "models" || !online || !engine || !voice) return;
+    let live = true;
+    void client.GET("/api/v1/voice/voices").then(({ data }) => live && data && setVoices(data));
+    return () => {
+      live = false;
+    };
+  }, [active, client, online, engine, voice]);
 
   useEffect(() => {
     function sync(event: Event) {
@@ -270,6 +283,7 @@ export function SettingsPage({
               value={settings[active]}
               online={online}
               devices={devices}
+              voices={voices}
               onSave={(value) => save(active, value)}
             />
           ) : (
