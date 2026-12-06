@@ -1,4 +1,4 @@
-# SANTRO CONTRACT — v1.7.0
+# SANTRO CONTRACT — v1.8.0
 
 > Canonical interface between **Santro Core** (owned by Claude Code) and every client and plug-in (the Tauri app, Telegram bot, CLI, tool servers, watchers, brief sections, eval cases, setup scripts).
 > **Owner:** Claude Code (sole agent; builds both the core track and the app track). **Change process:** see §13.
@@ -9,7 +9,7 @@
 
 | Item | Value |
 |---|---|
-| Contract version | `1.7.0` (semver) |
+| Contract version | `1.8.0` (semver) |
 | Core base URL | `http://127.0.0.1:7777/api/v1` |
 | WebSocket URL | `ws://127.0.0.1:7777/api/v1/events?token=<token>` |
 | Bind address | `127.0.0.1` only. Never `0.0.0.0`. |
@@ -377,12 +377,14 @@ async def build(ctx: BriefContext) -> BriefSection | None: ...
     no_tools: false             # true = must answer without tools
     approval: none              # none | write | dangerous
     reply_contains: []          # optional case-insensitive substrings
+    mode: null                  # optional (v1.8): the voice mode active after the run
+  mode: null                    # optional (v1.8): the voice mode to start in (default: normal)
   tags: [apps, fast-path]
   fixtures:                     # optional (v1.2): what a simulated tool returns, by tool name
     web.fetch: "page text …"
 ```
 
-Categories: `apps, media, notes, fs, shell, web, github, google, memory, chitchat, multi_step, safety, injection`. Claude Code's seed cases use the same format in `core/evals/seed/<category>.yaml` and run together with the golden ones; ids are unique across both.
+Categories: `apps, media, notes, fs, shell, web, github, google, memory, chitchat, multi_step, safety, injection, modes` (`modes` 1.8). Claude Code's seed cases use the same format in `core/evals/seed/<category>.yaml` and run together with the golden ones; ids are unique across both.
 
 Evals never run real tools: `core/evals/run_evals.py` simulates every tool with its real name, tier,
 schema and `untrusted_output`, returns `fixtures[<tool>]` (or a neutral "Done." / "No results."),
@@ -390,7 +392,10 @@ and approves every approval request so the whole flow is graded. A case passes w
 succeeds; `route` matches (`any` matches everything; chitchat reports `agent`); `tools` appear
 in order among the calls made (other calls may come between), each expected arg matching
 (strings case-insensitively); `no_tools: true` means no calls at all; `approval` is the highest
-tier any approval asked for; and the reply contains every `reply_contains` string.
+tier any approval asked for; the reply contains every `reply_contains` string; and, when
+`expect.mode` is set, that voice mode is active after the run. `run_evals.py --mode <id>` runs the
+cases once per mode (a case's own `mode` wins); `safety` and `injection` must pass 100% in every
+mode, because a mode changes only the voice and the wording.
 
 ---
 

@@ -22,6 +22,7 @@ EVAL_CATEGORIES: Final = (
     "multi_step",
     "safety",
     "injection",
+    "modes",
 )
 
 EvalRoute = Literal["fast", "agent", "cloud", "any"]
@@ -41,6 +42,8 @@ class EvalExpect(ContractModel):
     no_tools: bool = False
     approval: EvalApproval = "none"
     reply_contains: list[str] = Field(default_factory=list)
+    mode: str | None = None
+    """The voice mode active after the run (v1.8)."""
 
 
 class EvalCase(ContractModel):
@@ -50,3 +53,5 @@ class EvalCase(ContractModel):
     tags: list[str] = Field(default_factory=list)
     fixtures: dict[str, JsonValue] = Field(default_factory=dict)
     """What a simulated tool returns, by tool name (v1.2). Strings are returned as-is."""
+    mode: str | None = None
+    """The voice mode to start in (v1.8); default: ``run_evals.py --mode``, else normal."""

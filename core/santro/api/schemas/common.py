@@ -12,7 +12,7 @@ from typing import Annotated, Final, Literal
 from pydantic import AfterValidator, BaseModel, ConfigDict, PlainSerializer, WithJsonSchema
 from ulid import ULID
 
-CONTRACT_VERSION: Final = "1.7.0"
+CONTRACT_VERSION: Final = "1.8.0"
 CONTRACT_HEADER: Final = "X-Santro-Contract"
 API_PREFIX: Final = "/api/v1"
 
