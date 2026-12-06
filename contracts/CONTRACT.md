@@ -1,4 +1,4 @@
-# SANTRO CONTRACT — v1.6.0
+# SANTRO CONTRACT — v1.7.0
 
 > Canonical interface between **Santro Core** (owned by Claude Code) and every client and plug-in (the Tauri app, Telegram bot, CLI, tool servers, watchers, brief sections, eval cases, setup scripts).
 > **Owner:** Claude Code (sole agent; builds both the core track and the app track). **Change process:** see §13.
@@ -9,7 +9,7 @@
 
 | Item | Value |
 |---|---|
-| Contract version | `1.6.0` (semver) |
+| Contract version | `1.7.0` (semver) |
 | Core base URL | `http://127.0.0.1:7777/api/v1` |
 | WebSocket URL | `ws://127.0.0.1:7777/api/v1/events?token=<token>` |
 | Bind address | `127.0.0.1` only. Never `0.0.0.0`. |
@@ -27,6 +27,7 @@
 ├── benchmark.json     # written by scripts/benchmark.py
 ├── wakeword/          # hey_santro.onnx
 ├── models/voice/      # speech models (`python -m voice setup`)
+├── modes/             # <id>.toml: voice-mode overrides and custom modes (PATCH /modes/{id})
 ├── backups/           # santro.db copies made at startup (last 5)
 └── logs/              # JSON logs (rotated)
 ```
@@ -78,6 +79,7 @@ type Health = {
   models_loaded: string[];
   voice: VoiceStatus;
   uptime_s: number;
+  active_mode: ModeId;          // 1.7.0
 };
 
 type Profile = "turbo" | "balanced" | "lite";
@@ -87,7 +89,23 @@ type AudioDevice  = { id: string /*pass back as-is in settings*/; name: string; 
 type VoiceDevices = { input: AudioDevice[]; output: AudioDevice[] };
 type VoiceOption  = {
   id: string /*the models.tts_voice value*/; name: string; gender: "female" | "male" | null; accent: string | null;
+  language: string /*BCP 47, e.g. "en-GB" (1.7.0)*/;
   engine: "kokoro" | "piper" /*from models.tts*/; installed: boolean /*files downloaded*/; current: boolean;
+};
+
+// Voice modes (1.7.0): how Santro sounds (voice, speed, effects) and talks (wording only).
+// Safety, approvals, memory, honesty and the kill switch are the same in every mode.
+type ModeId = string;           // /^[a-z][a-z0-9_-]{0,31}$/; built-ins: "normal" | "monster" | "light" | "work"
+type VoiceMode = {
+  id: ModeId; name: string; tagline: string;
+  builtin: boolean;             // one of the four presets
+  overridden: boolean;          // a built-in with a user file in SANTRO_HOME/modes/
+  tts: { engine: "kokoro" | "piper" /*the engine in use*/; voice: string /*resolved; "a+b" = Kokoro blend*/; speed: number /*0.7..1.4*/ };
+  fx: { pitch_semitones: number /*-6..6*/; gain_db: number /*-12..12*/; low_shelf_db: number /*-12..12*/;
+        high_shelf_db: number /*-12..12*/; compressor: boolean; reverb_mix: number /*0..0.3*/; drive_db: number /*0..6*/ };
+  ui: { accent: string /*"#rrggbb"*/; orb_palette: [string, string, string]; icon: string };
+  available: boolean;           // false if the mode can't speak with the engine in use (PUT → 409)
+  warnings: string[];           // e.g. its voice isn't downloaded, so it uses the Normal voice
 };
 
 type Session = {
@@ -101,7 +119,7 @@ type Message = {
   content: string;
   run_id: string | null;
   created_at: string;
-  meta: { route?: Route; model?: string; channel?: Channel; [k: string]: unknown };
+  meta: { route?: Route; model?: string; channel?: Channel; mode?: ModeId /*assistant: the run's mode (1.7.0)*/; [k: string]: unknown };
 };
 
 type Action = {
@@ -179,6 +197,11 @@ type Settings = {
   ingest: { folders: string[] };
   fs: { allowed_roots: string[] };
   shell: { allowlist: string[] };
+  modes: {                      // 1.7.0
+    active: ModeId /*"normal"*/; confirm_on_switch: boolean /*speak a line in the new voice*/; earcons: boolean;
+    auto_switch: { enabled: boolean /*false*/; rules: { mode: ModeId; days: ("mon"|"tue"|"wed"|"thu"|"fri"|"sat"|"sun")[];
+                   start: string /*"09:00"*/; end: string /*"18:00"*/ }[] };
+  };
 };
 
 type ApiError = { code: ErrorCode; message: string; details?: unknown };
@@ -220,7 +243,13 @@ Error response body: `{ "error": ApiError }` with HTTP status `401 | 404 | 422 |
 | POST | `/voice/start` · `/voice/stop` · `/voice/mute` · `/voice/unmute` | – | `VoiceStatus` |
 | POST | `/voice/ptt/start` · `/voice/ptt/stop` | – | `VoiceStatus` |
 | GET | `/voice/devices` | – | `VoiceDevices` (503 `unavailable` without the voice extra) |
-| GET | `/voice/voices` | – | `VoiceOption[]`: the voices for the engine in `models.tts`, the current one first if it isn't in the list. Works without the voice extra. Choose one with `PATCH /settings` `{ models: { tts_voice } }`; a running voice process switches to it without a restart. |
+| GET | `/voice/voices` | query `engine?: "kokoro" \| "piper"` (1.7.0) | `VoiceOption[]`: the voices for `engine` (default: the engine in `models.tts`), the current one first if it isn't in the list. Works without the voice extra. Choose one with `PATCH /settings` `{ models: { tts_voice } }`; a running voice process switches to it without a restart. |
+| GET | `/modes` | – | `VoiceMode[]`: the four built-ins in order (normal, monster, light, work), then custom modes by id (1.7.0) |
+| GET | `/modes/active` | – | `VoiceMode` |
+| PUT | `/modes/active` | `{ mode: ModeId, source?: Channel }` | `VoiceMode` · `404` unknown mode · `409` not `available`. Persists `settings.modes.active` and emits `settings.updated` then `mode.changed`. A switch while Santro is speaking takes effect at the next sentence. |
+| PATCH | `/modes/{id}` | `{ name?, tagline?, tts?: { voice?, speed? }, fx?: deep-partial fx, ui?: deep-partial ui }` | `VoiceMode`. Writes `SANTRO_HOME/modes/<id>.toml`; `tts.voice` is a `VoiceOption.id` for the engine in use (`GET /voice/voices`). Editing the active mode emits `mode.changed` (`previous == id`). |
+| POST | `/modes/{id}/reset` | – | `VoiceMode`: the built-in preset again · `409` for a custom mode |
+| POST | `/modes/{id}/preview` | `{ text?: string /*≤ 300*/ }` | `202 { mode: ModeId, text: string }`: speaks `text` (default: the mode's sample line) in that mode without switching · `409` if voice isn't running |
 | POST | `/briefs/{kind}/run` | kind = `morning` \| `evening` | `202 { run_id }` |
 | POST | `/kill` | – | `{ cancelled_runs: number, cancelled_actions: number, voice_stopped: boolean }` |
 
@@ -237,7 +266,7 @@ type Event<T extends string, D> = {
 
 | `type` | `data` | Notes |
 |---|---|---|
-| `hello` | `{ contract_version, server_version, voice: VoiceStatus, pending_approvals: number }` | First message after connect |
+| `hello` | `{ contract_version, server_version, voice: VoiceStatus, pending_approvals: number, active_mode: VoiceMode }` | First message after connect |
 | `voice.state` | `{ state: VoiceState }` | Drives the orb |
 | `voice.level` | `{ rms: number /*0..1*/, source: "mic" \| "tts" }` | ≤ 20 Hz, only while listening/speaking |
 | `stt.partial` | `{ utterance_id, text }` | |
@@ -254,6 +283,7 @@ type Event<T extends string, D> = {
 | `notification` | `{ notification: Notification }` | |
 | `memory.updated` | `{ op: "created" \| "updated" \| "deleted", fact: Fact }` | |
 | `settings.updated` | `{ settings: Settings }` | |
+| `mode.changed` | `{ previous: ModeId, mode: VoiceMode, source: Channel \| "auto" }` | 1.7.0. After the `settings.updated` of a switch; also when the active mode is edited or reset (`previous == mode.id`). `auto` = an auto-switch rule. |
 | `session.updated` | `{ session: Session }` | e.g. auto-generated title |
 | `error` | `{ code: ErrorCode, message, run_id: string \| null }` | Non-run errors |
 | `pong` | `{}` | Reply to client ping |
@@ -406,7 +436,8 @@ Its schema is `components.schemas.Benchmark` in `openapi.yaml` (no endpoint retu
   - anything else → recall step, 1–2 tool calls, ~40 streamed tokens, done
 - Emits `voice.state` + `voice.level` cycles after `POST /voice/ptt/start`.
 - `GET /voice/devices` returns two fixed input and two fixed output devices.
-- `GET /voice/voices` returns the core's catalog for the configured engine, every voice `installed`.
+- `GET /voice/voices` returns the core's catalog for the configured engine (or `?engine=`), every voice `installed`.
+- `/modes` uses the core's presets and override files in a temporary folder (deleted on exit), every voice installed. `PUT /modes/active` and `PATCH /settings` emit `mode.changed`; a preview plays a `voice.state` speaking cycle.
 - Debug endpoints (mock only): `POST /mock/notify`, `POST /mock/voice-cycle`, `POST /mock/error`.
 
 ---

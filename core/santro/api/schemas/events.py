@@ -19,10 +19,12 @@ from santro.api.schemas.models import (
     ErrorCode,
     Fact,
     Message,
+    ModeId,
     Notification,
     Route,
     Session,
     Settings,
+    VoiceModeInfo,
     VoiceState,
     VoiceStatus,
 )
@@ -35,6 +37,7 @@ class HelloData(ContractModel):
     server_version: str
     voice: VoiceStatus
     pending_approvals: int
+    active_mode: VoiceModeInfo
 
 
 class VoiceStateData(ContractModel):
@@ -226,6 +229,17 @@ class MemoryUpdatedEvent(EventBase):
     data: MemoryUpdatedData
 
 
+class ModeChangedData(ContractModel):
+    previous: ModeId
+    mode: VoiceModeInfo
+    source: Channel | Literal["auto"]
+
+
+class ModeChangedEvent(EventBase):
+    type: Literal["mode.changed"] = "mode.changed"
+    data: ModeChangedData
+
+
 class SettingsUpdatedEvent(EventBase):
     type: Literal["settings.updated"] = "settings.updated"
     data: SettingsUpdatedData
@@ -264,6 +278,7 @@ AnyEvent = Annotated[
     | NotificationEvent
     | MemoryUpdatedEvent
     | SettingsUpdatedEvent
+    | ModeChangedEvent
     | SessionUpdatedEvent
     | ErrorEvent
     | PongEvent,
@@ -290,6 +305,7 @@ EVENT_TYPES: tuple[str, ...] = (
     "notification",
     "memory.updated",
     "settings.updated",
+    "mode.changed",
     "session.updated",
     "error",
     "pong",

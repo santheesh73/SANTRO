@@ -114,7 +114,7 @@ def test_every_event_type_is_in_the_union() -> None:
     schema = EVENT_ADAPTER.json_schema()
     mapping = schema["discriminator"]["mapping"]
     assert sorted(mapping) == sorted(EVENT_TYPES)
-    assert len(EVENT_TYPES) == 20
+    assert len(EVENT_TYPES) == 21
 
 
 def test_event_round_trip_and_envelope() -> None:

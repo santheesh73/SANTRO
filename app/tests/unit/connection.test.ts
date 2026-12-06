@@ -4,6 +4,7 @@ import type { SantroEvent } from "../../src/api/events";
 import { decodeEvent, reconnectDelay, subscribeToCore } from "../../src/api/ws";
 import { dispatchCoreEvent, useConnection } from "../../src/stores/connection";
 import { resetVoice, useVoice } from "../../src/stores/voice";
+import { normalMode } from "./fixtures/modes";
 
 const envelope = {
   v: 1 as const,
@@ -20,6 +21,7 @@ const hello: SantroEvent = {
     server_version: "test-core",
     voice: { running: true, state: "idle", available: true, reason: null },
     pending_approvals: 2,
+    active_mode: normalMode,
   },
 };
 
