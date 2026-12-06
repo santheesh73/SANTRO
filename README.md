@@ -7,7 +7,7 @@ works offline by default, and has no telemetry.
 |---|---|---|
 | **Santro Core** (`core/`) | Python daemon on `127.0.0.1:7777`: brain, memory, tools, voice, proactive engine | P0–P11 built |
 | **Santro App** (`app/`) | Tauri 2 desktop app, plus plug-ins (`docs/KICKOFF_APP.md`) | C1–C11 built |
-| **Contract** (`contracts/`) | The single interface between the two | v1.5.0 |
+| **Contract** (`contracts/`) | The single interface between the two | v1.6.0 |
 
 ## Quick start
 
@@ -59,7 +59,9 @@ uv run python scripts/e2e_smoke.py
 
 - **Voice.** Download the speech models (once) with `uv run python -m voice setup`. Say
   "hey jarvis" until you train "hey santro" with `models/wakeword/train_hey_santro.py` (about
-  40 min on a desktop CPU; see `models/wakeword/README.md`). Details in `docs/VOICE.md`.
+  40 min on a desktop CPU; see `models/wakeword/README.md`). Say "use a female voice" or "use a
+  male voice" to change how Santro sounds, or pick a voice in Settings → Models. Details in
+  `docs/VOICE.md`.
 - **Web tools.** Install Chromium once with `uv run playwright install chromium`.
 - **GitHub, Gmail and Calendar.** Credentials go to the OS keyring; setup is in
   `docs/INTEGRATIONS.md`.
