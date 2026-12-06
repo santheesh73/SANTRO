@@ -1,8 +1,13 @@
 """Voice-mode effects after synthesis: pitch → shelves → compressor → drive → reverb → gain →
-limiter, with pedalboard (optional; GPL-3.0 like piper-tts).
+limiter. The filters use pedalboard (optional; GPL-3.0 like piper-tts).
+
+Pitch is varispeed: the sentence is resampled (numpy, ~1 ms), and :func:`tts_speed` makes the
+synthesizer speak faster or slower by the same ratio so the timing stays as set. It moves the
+formants too (a bigger voice down, a brighter one up), which suits the modes, and is ~40x
+cheaper than a formant-preserving pitch shifter, keeping effects within 30 ms per sentence.
 
 Every chain ends with a clipping guard (peak ≤ -1 dBFS). Without pedalboard, or if it fails,
-only the guard runs and a warning is logged once: voice never breaks because of effects.
+only pitch and the guard run and a warning is logged once: voice never breaks because of effects.
 """
 
 from __future__ import annotations
@@ -36,6 +41,27 @@ def guard(audio: Float32) -> Float32:
     return audio.astype(np.float32, copy=False)
 
 
+def pitch_ratio(semitones: float) -> float:
+    return float(2 ** (semitones / 12))
+
+
+def tts_speed(speed: float, fx: FxConfig, *, clear: bool = False) -> float:
+    """The speed to synthesize at so that, after the varispeed pitch shift, it sounds ``speed``."""
+    if clear or not fx.pitch_semitones:
+        return speed
+    return min(2.0, max(0.5, speed / pitch_ratio(fx.pitch_semitones)))
+
+
+def varispeed(audio: Float32, semitones: float) -> Float32:
+    """Shift pitch by resampling (length changes by the inverse ratio)."""
+    if not semitones or audio.size == 0:
+        return audio
+    ratio = pitch_ratio(semitones)
+    count = max(1, round(audio.size / ratio))
+    positions = np.arange(count, dtype=np.float64) * ratio
+    return np.interp(positions, np.arange(audio.size), audio).astype(np.float32)
+
+
 def pedalboard_available() -> bool:
     try:
         import pedalboard  # noqa: F401
@@ -57,8 +83,8 @@ class FxChain:
         self.fx = fx
         self.rate = rate
         self._board: Any = None
-        if fx.neutral:
-            return
+        if fx.neutral or fx == FxConfig(pitch_semitones=fx.pitch_semitones):
+            return  # nothing for pedalboard to do
         try:
             self._board = _build(fx)
         except ImportError:
@@ -71,6 +97,8 @@ class FxChain:
         return self._board is not None
 
     def __call__(self, audio: Float32, *, clear: bool = False) -> Float32:
+        if not clear:
+            audio = varispeed(audio, self.fx.pitch_semitones)
         if self._board is not None and not clear and audio.size:
             try:
                 out = self._board(audio.astype(np.float32, copy=False), self.rate, reset=True)
@@ -90,13 +118,10 @@ def _build(fx: FxConfig) -> Any:
         Limiter,
         LowShelfFilter,
         Pedalboard,
-        PitchShift,
         Reverb,
     )
 
     stages: list[Any] = []
-    if fx.pitch_semitones:
-        stages.append(PitchShift(semitones=fx.pitch_semitones))
     if fx.low_shelf_db:
         stages.append(LowShelfFilter(cutoff_frequency_hz=LOW_SHELF_HZ, gain_db=fx.low_shelf_db))
     if fx.high_shelf_db:
