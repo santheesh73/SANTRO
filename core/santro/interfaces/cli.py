@@ -7,6 +7,8 @@
     santro kill                      stop everything Santro is doing
     santro voice start|stop|mute|unmute
     santro brief morning|evening     run a brief now and print it
+    santro mode                      the voice mode; `santro mode list`, `santro mode set work`,
+                                     `santro mode preview monster`
     santro status                    is the core up, which profile, voice, what's waiting
 
 The core-track commands (``serve``, ``init``, ``paths``, ``doctor``, ``auth``) join this app through
@@ -323,6 +325,32 @@ def build_app(default: Callable[[], None] | None = None, version: str | None = N
         if not run(_brief(kind)):
             raise typer.Exit(EXIT_ERROR)
 
+    mode = typer.Typer(help="Show, list, switch or preview voice modes.", no_args_is_help=False)
+    app.add_typer(mode, name="mode")
+
+    @mode.callback(invoke_without_command=True)
+    def mode_show(context: typer.Context) -> None:
+        if context.invoked_subcommand is None:
+            run(_mode_show())
+
+    @mode.command("list")
+    def mode_list() -> None:
+        """Every mode, with the active one marked."""
+        run(_mode_list())
+
+    @mode.command("set")
+    def mode_set(mode_id: Annotated[str, typer.Argument(metavar="MODE")]) -> None:
+        """Switch to MODE (normal, monster, light, work, or a custom mode)."""
+        run(_mode_set(mode_id))
+
+    @mode.command("preview")
+    def mode_preview(
+        mode_id: Annotated[str, typer.Argument(metavar="MODE")],
+        text: Annotated[str | None, typer.Option(help="what to say (default: a sample)")] = None,
+    ) -> None:
+        """Hear MODE without switching to it (needs voice running)."""
+        run(_mode_preview(mode_id, text))
+
     @app.command()
     def status() -> None:
         """Is the core up? Profile, models, voice, and what's waiting for you."""
@@ -477,6 +505,40 @@ async def _brief(kind: BriefKind) -> bool:
         return await stream_run(core, feed, run_id, prompt=None, show_steps=False)
 
 
+async def _mode_show() -> None:
+    async with CoreClient() as core:
+        active = await core.active_mode()
+    console.print(f"[bold]{escape(active.name)}[/bold] mode: {escape(active.tagline)}")
+    for warning in active.warnings:
+        console.print(f"[yellow]! {escape(warning)}[/yellow]")
+
+
+async def _mode_list() -> None:
+    async with CoreClient() as core:
+        modes = await core.modes()
+        active = await core.active_mode()
+    table = Table(box=None, pad_edge=False)
+    for column in ("", "Mode", "Voice", "About"):
+        table.add_column(column)
+    for item in modes:
+        mark = "●" if item.id == active.id else ("×" if not item.available else " ")
+        name = item.name + ("" if item.builtin else " (custom)")
+        table.add_row(mark, escape(name), escape(item.tts.voice), escape(item.tagline))
+    console.print(table)
+
+
+async def _mode_set(mode_id: str) -> None:
+    async with CoreClient() as core:
+        switched = await core.switch_mode(mode_id.strip().lower())
+    console.print(f"Switched to [bold]{escape(switched.name)}[/bold] mode.")
+
+
+async def _mode_preview(mode_id: str, text: str | None) -> None:
+    async with CoreClient() as core:
+        said = await core.preview_mode(mode_id.strip().lower(), text)
+    console.print(f"Speaking: {escape(said)}")
+
+
 async def _status() -> None:
     async with CoreClient() as core:
         health = await core.health()
@@ -491,6 +553,7 @@ async def _status() -> None:
     rows = [
         ("Core", f"{health.status} · v{health.version} · contract {health.contract_version}"),
         ("Profile", health.profile),
+        ("Mode", health.active_mode),
         ("Models", ", ".join(health.models_loaded) or "none loaded (is Ollama running?)"),
         ("Voice", voice_text),
         ("Approvals", f"{len(pending.items)} waiting"),

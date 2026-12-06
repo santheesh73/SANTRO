@@ -242,6 +242,7 @@ def create_app(options: CoreOptions | None = None) -> FastAPI:
                 runs=runs,
                 sessions=sessions,
                 gateway=gateway,
+                modes=modes,
             )
             services = Services(
                 paths=paths,

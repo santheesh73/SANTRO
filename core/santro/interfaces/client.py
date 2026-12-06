@@ -38,6 +38,7 @@ from santro.api.schemas import (
     Page,
     Session,
     Settings,
+    VoiceModeInfo,
     VoiceStatus,
     parse_event,
 )
@@ -96,6 +97,7 @@ class Accepted:
 
 
 _ACCEPTED = TypeAdapter(dict[str, Any])
+_MODES = TypeAdapter(list[VoiceModeInfo])
 
 
 class CoreClient:
@@ -222,6 +224,26 @@ class CoreClient:
 
     async def kill(self) -> KillResult:
         return await self._post("/kill", KillResult)
+
+    async def modes(self) -> list[VoiceModeInfo]:
+        response = await self._request("GET", "/modes")
+        return _MODES.validate_json(response.content)
+
+    async def active_mode(self) -> VoiceModeInfo:
+        return await self._get("/modes/active", VoiceModeInfo)
+
+    async def switch_mode(
+        self, mode: str, channel: Literal["cli", "telegram"] = "cli"
+    ) -> VoiceModeInfo:
+        response = await self._request(
+            "PUT", "/modes/active", json={"mode": mode, "source": channel}
+        )
+        return VoiceModeInfo.model_validate_json(response.content)
+
+    async def preview_mode(self, mode: str, text: str | None = None) -> str:
+        body = {"text": text} if text else {}
+        response = await self._request("POST", f"/modes/{mode}/preview", json=body)
+        return str(_ACCEPTED.validate_json(response.content)["text"])
 
     # ------------------------------------------------------------------------- WebSocket
 

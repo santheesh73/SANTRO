@@ -1,0 +1,5 @@
+   Mode     Voice              About
+●  Normal   bm_george          Natural, clear and calm.
+   Monster  am_onyx+bm_george  Bold, deep and powerful.
+   Light    af_heart           Sweet, bright and gentle.
+   Work     bf_emma            Crisp, concise and professional.

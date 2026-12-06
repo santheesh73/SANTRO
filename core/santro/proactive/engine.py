@@ -1,8 +1,9 @@
 """The proactive engine: discovers watchers and brief sections, schedules them (APScheduler,
 SQLite job store), runs them, and routes what they find through :mod:`santro.proactive.notify`.
 
-Job ids: ``watcher:<name>`` (every ``interval_s``) and ``brief:<morning|evening>`` (at
-``[briefs] <kind>_time`` in ``[user] timezone``). Settings changes reschedule immediately.
+Job ids: ``watcher:<name>`` (every ``interval_s``), ``brief:<morning|evening>`` (at
+``[briefs] <kind>_time`` in ``[user] timezone``) and ``modes:auto`` (every minute while
+``[modes.auto_switch]`` is enabled). Settings changes reschedule immediately.
 """
 
 from __future__ import annotations
@@ -22,6 +23,8 @@ from santro.api.errors import SantroError
 from santro.api.schemas import Notification, Settings
 from santro.bus import EventBus
 from santro.config.paths import SantroPaths
+from santro.modes import ModeManager
+from santro.proactive import mode_rules
 from santro.proactive import watchers as watchers_package
 from santro.proactive.briefs.runner import BriefBrain, BriefRunner
 from santro.proactive.notify import NotificationRouter, local_now
@@ -79,6 +82,7 @@ class ProactiveEngine:
         sessions: SessionManager,
         gateway: ToolGateway | None,
         watchers: dict[str, Watcher] | None = None,
+        modes: ModeManager | None = None,
     ) -> None:
         self._paths = paths
         self._db = db
@@ -91,6 +95,7 @@ class ProactiveEngine:
         self.watchers = discover_watchers() if watchers is None else watchers
         self.briefs = BriefRunner(settings, self._brief_context, router)
         self._http = httpx.AsyncClient(timeout=30, follow_redirects=True)
+        self.mode_rules = mode_rules.ModeScheduler(modes, router) if modes is not None else None
         self.scheduler: ProactiveScheduler | None = None
         self._follow: asyncio.Task[None] | None = None
 
@@ -126,6 +131,8 @@ class ProactiveEngine:
             if getattr(settings.briefs, f"{kind}_enabled"):
                 hour, minute = (int(p) for p in getattr(settings.briefs, f"{kind}_time").split(":"))
                 jobs[f"brief:{kind}"] = JobSpec(kind="cron", hour=hour, minute=minute, timezone=tz)
+        if self.mode_rules is not None and settings.modes.auto_switch.enabled:
+            jobs[mode_rules.JOB_ID] = JobSpec(kind="interval", seconds=mode_rules.INTERVAL_S)
         return jobs
 
     def resync(self) -> None:
@@ -151,6 +158,8 @@ class ProactiveEngine:
                 await self.run_watcher(name)
             elif kind == "brief" and name in ("morning", "evening"):
                 await self.run_brief(name)  # type: ignore[arg-type]
+            elif job_id == mode_rules.JOB_ID and self.mode_rules is not None:
+                await self.mode_rules.tick()
         except Exception as exc:
             log.error("proactive.job_failed", job=job_id, error=repr(exc)[:300])
 

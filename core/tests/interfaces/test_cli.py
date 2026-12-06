@@ -69,7 +69,7 @@ def test_help_lists_every_command() -> None:
     code, out = invoke("--help")
     assert code == 0
     for command in (
-        "chat", "ask", "sessions", "approvals", "kill", "voice", "brief", "status",
+        "chat", "ask", "sessions", "approvals", "kill", "voice", "brief", "status", "mode",
         "serve", "init", "paths", "doctor", "auth", "telegram",
     ):  # fmt: skip
         assert re.search(rf"^\s+{command}\s", out, re.MULTILINE), command
@@ -82,6 +82,22 @@ def test_status(mock: LiveServer) -> None:
     assert code == 0
     assert f"contract {CONTRACT_VERSION}" in out
     snapshot("status", re.sub(r"\d+\.\d+\.\d+\S*", "x.y.z", out))
+
+
+def test_mode_commands(mock: LiveServer) -> None:
+    code, out = invoke("mode")
+    assert code == 0 and out.startswith("Normal mode:")
+    code, out = invoke("mode", "list")
+    assert code == 0
+    snapshot("mode_list", out)
+    code, out = invoke("mode", "set", "Work")
+    assert code == 0 and "Switched to Work mode." in out
+    with sync_rest(mock) as http:
+        assert http.get("/health").json()["active_mode"] == "work"
+    code, out = invoke("mode", "preview", "monster", "--text", "Hello.")
+    assert code == 0 and "Speaking: Hello." in out
+    code, out = invoke("mode", "set", "pirate")
+    assert code != 0 and "pirate" in out.lower()
 
 
 def test_sessions(mock: LiveServer) -> None:
