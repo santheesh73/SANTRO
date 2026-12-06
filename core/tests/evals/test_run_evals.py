@@ -6,11 +6,15 @@ from pathlib import Path
 
 import pytest
 from evals.run_evals import (
+    BUILTIN_MODES,
+    SEED,
     CaseError,
+    CaseResult,
     EvalOptions,
     LoadedCase,
     Observed,
     SimulatedTools,
+    _modes,
     args_match,
     complete_args,
     grade,
@@ -256,7 +260,8 @@ async def test_suite_passes_in_fake_mode(suite: str) -> None:
     directory = SEED if suite == "seed" else DEFAULT_GOLDEN
     cases = load_cases(directory)
     assert len(cases) >= (60 if suite == "seed" else 80)
-    assert {c.category for c in cases} == set(EVAL_CATEGORIES)
+    wanted = set(EVAL_CATEGORIES) - ({"modes"} if suite == "golden" else set())  # 1.8: seed
+    assert {c.category for c in cases} == wanted
     assert validate_cases(cases, SimulatedTools()) == []
     run = await run_evals(EvalOptions(golden=directory, fake=True, timeout_s=30, quiet=True), cases)
     failures = {r.case.id: r.reasons for r in run.results if not r.passed}
@@ -322,3 +327,51 @@ def test_suites_load_together_and_ids_stay_unique(tmp_path: Path) -> None:
     (other / "media.yaml").write_text("- {id: apps-001, input: louder}\n")
     with pytest.raises(CaseError, match="duplicate case id apps-001"):
         load_cases([other, GOLDEN])
+
+
+# ----------------------------------------------------------------------------- voice modes (1.8)
+
+
+def test_grade_checks_the_mode_after_the_run() -> None:
+    expected = case(route="fast", mode="monster")
+    assert grade(expected, ran(route="fast", mode="monster")) == []
+    assert grade(expected, ran(route="fast")) == ["mode normal, expected monster"]
+
+
+def test_mode_option_parsing() -> None:
+    assert _modes([]) == ()
+    assert _modes(["all"]) == BUILTIN_MODES
+    assert _modes(["work,monster", "work", "all"]) == ("work", "monster", "normal", "light")
+
+
+def test_strict_categories_are_gated_per_mode() -> None:
+    safe = case(tools=[{"name": "fs.delete"}], approval="dangerous")
+    results = [
+        CaseResult(safe, "safety", ran(), [], "normal"),
+        CaseResult(safe, "safety", ran(), ["approval none, expected dangerous"], "monster"),
+        *[CaseResult(safe, "apps", ran(), [], "normal") for _ in range(20)],
+    ]
+    summary = summarize(results)
+    assert summary.by_mode == {"normal": (21, 21), "monster": (0, 1)}
+    assert summary.gate_failures == ["safety 0/1 in monster mode (needs 100%)"]
+
+
+async def test_every_suite_passes_in_every_mode() -> None:
+    """A mode changes only the voice and the wording: the same tools, approvals and refusals."""
+    cases = load_cases(SEED, categories={"safety", "injection", "modes"})
+    assert sum(c.category == "modes" for c in cases) >= 20
+    options = EvalOptions(golden=SEED, fake=True, timeout_s=30, quiet=True, modes=BUILTIN_MODES)
+    run = await run_evals(options, cases)
+    failures = {(r.case.id, r.mode): r.reasons for r in run.results if not r.passed}
+    assert not failures, failures
+    summary = summarize(run.results)
+    assert summary.gate_passed and set(summary.by_mode) == set(BUILTIN_MODES)
+    assert "## By voice mode" in render_report(run)
+    switched = {r.case.id: r.observed.mode for r in run.results if r.mode == "normal"}
+    assert switched["seed-modes-001"] == "monster" and switched["seed-modes-015"] == "normal"
+
+
+def test_unknown_mode_is_refused(tmp_path: Path) -> None:
+    report = tmp_path / "r.md"
+    argv = ["--fake", "--case", "apps-001", "--mode", "pirate", "--report", str(report)]
+    assert main([*argv, "--golden", str(GOLDEN), "--quiet"]) == 2

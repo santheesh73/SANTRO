@@ -456,6 +456,107 @@ export const settingsSchema = {
       "additionalProperties": false,
       "type": "object",
       "title": "ShellSettings"
+    },
+    "modes": {
+      "properties": {
+        "active": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+          "title": "Active",
+          "default": "normal",
+          "examples": [
+            "monster",
+            "light",
+            "normal",
+            "work"
+          ]
+        },
+        "confirm_on_switch": {
+          "type": "boolean",
+          "title": "Confirm On Switch",
+          "default": true
+        },
+        "earcons": {
+          "type": "boolean",
+          "title": "Earcons",
+          "default": true
+        },
+        "auto_switch": {
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "title": "Enabled",
+              "default": false
+            },
+            "rules": {
+              "items": {
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                    "title": "Mode",
+                    "examples": [
+                      "monster",
+                      "light",
+                      "normal",
+                      "work"
+                    ]
+                  },
+                  "days": {
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "mon",
+                        "tue",
+                        "wed",
+                        "thu",
+                        "fri",
+                        "sat",
+                        "sun"
+                      ]
+                    },
+                    "type": "array",
+                    "minItems": 1,
+                    "title": "Days"
+                  },
+                  "start": {
+                    "type": "string",
+                    "title": "Start",
+                    "examples": [
+                      "23:00"
+                    ]
+                  },
+                  "end": {
+                    "type": "string",
+                    "title": "End",
+                    "examples": [
+                      "23:00"
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "mode",
+                  "days",
+                  "start",
+                  "end"
+                ],
+                "title": "ModeRule",
+                "description": "Auto-switch: ``mode`` from ``start`` to ``end`` (local time) on ``days``."
+              },
+              "type": "array",
+              "title": "Rules"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "title": "AutoSwitchSettings"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "title": "ModeSettings"
     }
   },
   "additionalProperties": false,

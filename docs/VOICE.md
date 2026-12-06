@@ -75,6 +75,12 @@ with the reason.
   `uv run --extra voice python -m voice setup` once (a PC set up before this feature needs that for
   Jenny). Any other Kokoro or Piper voice still works by name in `[models] tts_voice`, followed
   by `setup` for Piper.
+- **Voice modes:** say "monster mode", "light mode", "work mode" or "back to normal" (Tanglish
+  works too: "monster mode podu"). A mode changes the voice, effects and wording, never what
+  Santro may do; it takes effect at the next sentence. Switch from the app's Home chips,
+  Ctrl+Alt+M or Ctrl+Alt+1–4, the tray's **Mode** menu, `santro mode set …` or Telegram `/mode`.
+  Hear them all with `uv run --extra voice python scripts/audition_modes.py`. Everything else
+  (editing, custom modes, auto-switch by time): [features/voice-modes](features/voice-modes/README.md).
 - **Sensitivity:** `[voice] sensitivity` 0..1 maps to a wake threshold of 0.8..0.2 (default 0.5).
 
 Voice conversations go to a session called **Voice**, like any other chat.

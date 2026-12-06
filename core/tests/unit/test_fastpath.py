@@ -46,6 +46,9 @@ CASES: list[tuple[str, str, str | None, dict[str, Any]]] = [
     ("i want a girl voice da", "voice_gender", None, {"gender": "female"}),
     ("male voice", "voice_gender", None, {"gender": "male"}),
     ("change your voice", "voice_gender", None, {"gender": None}),
+    # Voice modes (more phrasings in test_mode_fastpath.py)
+    ("switch to monster mode", "mode_switch", None, {"mode": "monster"}),
+    ("what mode are you in", "mode_query", None, {}),
     ("launch VS Code", "open_app", "apps.launch", {"name": "vscode"}),
     ("Hey Santro, open Visual Studio Code please", "open_app", "apps.launch", {"name": "vscode"}),
     ("can you open spotify?", "open_app", "apps.launch", {"name": "spotify"}),

@@ -21,6 +21,7 @@ export type SantroEvent =
   | NotificationEvent
   | MemoryUpdatedEvent
   | SettingsUpdatedEvent
+  | ModeChangedEvent
   | SessionUpdatedEvent
   | ErrorEvent
   | PongEvent;
@@ -36,28 +37,51 @@ export type State = "idle" | "listening" | "thinking" | "speaking" | "muted" | "
 export type Available = boolean;
 export type Reason = string | null;
 export type PendingApprovals = number;
-export type V1 = 1;
 export type Id1 = string;
+export type Name = string;
+export type Tagline = string;
+export type Builtin = boolean;
+export type Overridden = boolean;
+export type Engine = "kokoro" | "piper";
+export type Voice = string;
+export type Speed = number;
+export type PitchSemitones = number;
+export type GainDb = number;
+export type LowShelfDb = number;
+export type HighShelfDb = number;
+export type Compressor = boolean;
+export type ReverbMix = number;
+export type DriveDb = number;
+export type Accent = string;
+/**
+ * Exactly 3 colours
+ */
+export type OrbPalette = string[];
+export type Icon = string;
+export type Available1 = boolean;
+export type Warnings = string[];
+export type V1 = 1;
+export type Id2 = string;
 export type Ts1 = string;
 export type SessionId1 = string | null;
 export type Type1 = "voice.state";
 export type State1 = "idle" | "listening" | "thinking" | "speaking" | "muted" | "disabled";
 export type V2 = 1;
-export type Id2 = string;
+export type Id3 = string;
 export type Ts2 = string;
 export type SessionId2 = string | null;
 export type Type2 = "voice.level";
 export type Rms = number;
 export type Source = "mic" | "tts";
 export type V3 = 1;
-export type Id3 = string;
+export type Id4 = string;
 export type Ts3 = string;
 export type SessionId3 = string | null;
 export type Type3 = "stt.partial";
 export type UtteranceId = string;
 export type Text = string;
 export type V4 = 1;
-export type Id4 = string;
+export type Id5 = string;
 export type Ts4 = string;
 export type SessionId4 = string | null;
 export type Type4 = "stt.final";
@@ -65,7 +89,7 @@ export type UtteranceId1 = string;
 export type Text1 = string;
 export type MessageId = string;
 export type V5 = 1;
-export type Id5 = string;
+export type Id6 = string;
 export type Ts5 = string;
 export type SessionId5 = string | null;
 export type Type5 = "run.started";
@@ -74,7 +98,7 @@ export type MessageId1 = string;
 export type Route = "fast" | "agent" | "cloud";
 export type Channel = "app" | "voice" | "telegram" | "cli" | "system";
 export type V6 = 1;
-export type Id6 = string;
+export type Id7 = string;
 export type Ts6 = string;
 export type SessionId6 = string | null;
 export type Type6 = "agent.step";
@@ -83,12 +107,12 @@ export type StepId = string;
 export type Kind = "recall" | "plan" | "tool" | "reflect";
 export type Text2 = string;
 export type V7 = 1;
-export type Id7 = string;
+export type Id8 = string;
 export type Ts7 = string;
 export type SessionId7 = string | null;
 export type Type7 = "tool.started";
 export type RunId2 = string;
-export type Id8 = string;
+export type Id9 = string;
 export type RunId3 = string | null;
 export type SessionId8 = string | null;
 export type Tool = string;
@@ -112,16 +136,16 @@ export type Code =
   | "internal";
 export type Message = string;
 export type V8 = 1;
-export type Id9 = string;
+export type Id10 = string;
 export type Ts8 = string;
 export type SessionId9 = string | null;
 export type Type8 = "tool.finished";
 export type V9 = 1;
-export type Id10 = string;
+export type Id11 = string;
 export type Ts9 = string;
 export type SessionId10 = string | null;
 export type Type9 = "approval.requested";
-export type Id11 = string;
+export type Id12 = string;
 export type RunId4 = string;
 export type SessionId11 = string;
 export type ActionId = string;
@@ -136,12 +160,12 @@ export type CreatedAt = string;
 export type ExpiresAt = string;
 export type ResolvedBy = ("app" | "voice" | "telegram" | "cli" | "system") | null;
 export type V10 = 1;
-export type Id12 = string;
+export type Id13 = string;
 export type Ts10 = string;
 export type SessionId12 = string | null;
 export type Type10 = "approval.resolved";
 export type V11 = 1;
-export type Id13 = string;
+export type Id14 = string;
 export type Ts11 = string;
 export type SessionId13 = string | null;
 export type Type11 = "assistant.token";
@@ -149,12 +173,12 @@ export type RunId5 = string;
 export type MessageId2 = string;
 export type Delta = string;
 export type V12 = 1;
-export type Id14 = string;
+export type Id15 = string;
 export type Ts12 = string;
 export type SessionId14 = string | null;
 export type Type12 = "assistant.done";
 export type RunId6 = string;
-export type Id15 = string;
+export type Id16 = string;
 export type SessionId15 = string;
 export type Role = "user" | "assistant" | "system" | "tool";
 export type Content = string;
@@ -163,8 +187,9 @@ export type CreatedAt1 = string;
 export type Route1 = ("fast" | "agent" | "cloud") | null;
 export type Model = string | null;
 export type Channel1 = ("app" | "voice" | "telegram" | "cli" | "system") | null;
+export type Mode = string | null;
 export type V13 = 1;
-export type Id16 = string;
+export type Id17 = string;
 export type Ts13 = string;
 export type SessionId16 = string | null;
 export type Type13 = "run.finished";
@@ -172,11 +197,11 @@ export type RunId8 = string;
 export type Status2 = "succeeded" | "failed" | "cancelled";
 export type DurationMs1 = number;
 export type V14 = 1;
-export type Id17 = string;
+export type Id18 = string;
 export type Ts14 = string;
 export type SessionId17 = string | null;
 export type Type14 = "notification";
-export type Id18 = string;
+export type Id19 = string;
 export type Kind1 = "brief" | "ci" | "email" | "calendar" | "job" | "reminder" | "system";
 export type Title = string;
 export type Body = string;
@@ -186,12 +211,12 @@ export type CreatedAt2 = string;
 export type Read = boolean;
 export type DeliveredVia = ("app" | "voice" | "telegram" | "cli" | "system")[];
 export type V15 = 1;
-export type Id19 = string;
+export type Id20 = string;
 export type Ts15 = string;
 export type SessionId18 = string | null;
 export type Type15 = "memory.updated";
 export type Op = "created" | "updated" | "deleted";
-export type Id20 = string;
+export type Id21 = string;
 export type Kind2 = "profile" | "semantic";
 export type Key = string | null;
 export type Content1 = string;
@@ -200,11 +225,11 @@ export type SourceRef = string | null;
 export type CreatedAt3 = string;
 export type UpdatedAt = string;
 export type V16 = 1;
-export type Id21 = string;
+export type Id22 = string;
 export type Ts16 = string;
 export type SessionId19 = string | null;
 export type Type16 = "settings.updated";
-export type Name = string;
+export type Name1 = string;
 export type City = string | null;
 export type Latitude = number | null;
 export type Longitude = number | null;
@@ -253,22 +278,44 @@ export type IntervalS2 = number;
 export type Folders = string[];
 export type AllowedRoots = string[];
 export type Allowlist = string[];
+export type Active = string;
+export type ConfirmOnSwitch = boolean;
+export type Earcons = boolean;
+export type Enabled8 = boolean;
+export type Mode1 = string;
+/**
+ * @minItems 1
+ */
+export type Days = [
+  "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun",
+  ...("mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun")[]
+];
+export type Start1 = string;
+export type End1 = string;
+export type Rules = ModeRule[];
 export type V17 = 1;
-export type Id22 = string;
+export type Id23 = string;
 export type Ts17 = string;
 export type SessionId20 = string | null;
-export type Type17 = "session.updated";
-export type Id23 = string;
+export type Type17 = "mode.changed";
+export type Previous = string;
+export type Source2 = ("app" | "voice" | "telegram" | "cli" | "system") | "auto";
+export type V18 = 1;
+export type Id24 = string;
+export type Ts18 = string;
+export type SessionId21 = string | null;
+export type Type18 = "session.updated";
+export type Id25 = string;
 export type Title1 = string;
 export type Channel2 = "app" | "voice" | "telegram" | "cli" | "system";
 export type CreatedAt4 = string;
 export type UpdatedAt1 = string;
 export type MessageCount = number;
-export type V18 = 1;
-export type Id24 = string;
-export type Ts18 = string;
-export type SessionId21 = string | null;
-export type Type18 = "error";
+export type V19 = 1;
+export type Id26 = string;
+export type Ts19 = string;
+export type SessionId22 = string | null;
+export type Type19 = "error";
 export type Code1 =
   | "unauthorized"
   | "not_found"
@@ -281,11 +328,11 @@ export type Code1 =
   | "internal";
 export type Message2 = string;
 export type RunId9 = string | null;
-export type V19 = 1;
-export type Id25 = string;
-export type Ts19 = string;
-export type SessionId22 = string | null;
-export type Type19 = "pong";
+export type V20 = 1;
+export type Id27 = string;
+export type Ts20 = string;
+export type SessionId23 = string | null;
+export type Type20 = "pong";
 
 export interface HelloEvent {
   v: V;
@@ -300,6 +347,7 @@ export interface HelloData {
   server_version: ServerVersion;
   voice: VoiceStatus;
   pending_approvals: PendingApprovals;
+  active_mode: VoiceModeInfo;
 }
 export interface VoiceStatus {
   running: Running;
@@ -307,9 +355,43 @@ export interface VoiceStatus {
   available: Available;
   reason: Reason;
 }
+/**
+ * A voice mode: how Santro sounds (voice, speed, effects) and talks (wording).
+ */
+export interface VoiceModeInfo {
+  id: Id1;
+  name: Name;
+  tagline: Tagline;
+  builtin: Builtin;
+  overridden: Overridden;
+  tts: ModeTts;
+  fx: ModeFx;
+  ui: ModeUi;
+  available: Available1;
+  warnings: Warnings;
+}
+export interface ModeTts {
+  engine: Engine;
+  voice: Voice;
+  speed: Speed;
+}
+export interface ModeFx {
+  pitch_semitones?: PitchSemitones;
+  gain_db?: GainDb;
+  low_shelf_db?: LowShelfDb;
+  high_shelf_db?: HighShelfDb;
+  compressor?: Compressor;
+  reverb_mix?: ReverbMix;
+  drive_db?: DriveDb;
+}
+export interface ModeUi {
+  accent: Accent;
+  orb_palette: OrbPalette;
+  icon: Icon;
+}
 export interface VoiceStateEvent {
   v: V1;
-  id: Id1;
+  id: Id2;
   ts: Ts1;
   session_id: SessionId1;
   type: Type1;
@@ -320,7 +402,7 @@ export interface VoiceStateData {
 }
 export interface VoiceLevelEvent {
   v: V2;
-  id: Id2;
+  id: Id3;
   ts: Ts2;
   session_id: SessionId2;
   type: Type2;
@@ -332,7 +414,7 @@ export interface VoiceLevelData {
 }
 export interface SttPartialEvent {
   v: V3;
-  id: Id3;
+  id: Id4;
   ts: Ts3;
   session_id: SessionId3;
   type: Type3;
@@ -344,7 +426,7 @@ export interface SttPartialData {
 }
 export interface SttFinalEvent {
   v: V4;
-  id: Id4;
+  id: Id5;
   ts: Ts4;
   session_id: SessionId4;
   type: Type4;
@@ -357,7 +439,7 @@ export interface SttFinalData {
 }
 export interface RunStartedEvent {
   v: V5;
-  id: Id5;
+  id: Id6;
   ts: Ts5;
   session_id: SessionId5;
   type: Type5;
@@ -371,7 +453,7 @@ export interface RunStartedData {
 }
 export interface AgentStepEvent {
   v: V6;
-  id: Id6;
+  id: Id7;
   ts: Ts6;
   session_id: SessionId6;
   type: Type6;
@@ -385,7 +467,7 @@ export interface AgentStepData {
 }
 export interface ToolStartedEvent {
   v: V7;
-  id: Id7;
+  id: Id8;
   ts: Ts7;
   session_id: SessionId7;
   type: Type7;
@@ -396,7 +478,7 @@ export interface ToolEventData {
   action: Action;
 }
 export interface Action {
-  id: Id8;
+  id: Id9;
   run_id: RunId3;
   session_id: SessionId8;
   tool: Tool;
@@ -420,7 +502,7 @@ export interface ApiError {
 }
 export interface ToolFinishedEvent {
   v: V8;
-  id: Id9;
+  id: Id10;
   ts: Ts8;
   session_id: SessionId9;
   type: Type8;
@@ -428,7 +510,7 @@ export interface ToolFinishedEvent {
 }
 export interface ApprovalRequestedEvent {
   v: V9;
-  id: Id10;
+  id: Id11;
   ts: Ts9;
   session_id: SessionId10;
   type: Type9;
@@ -438,7 +520,7 @@ export interface ApprovalEventData {
   approval: Approval;
 }
 export interface Approval {
-  id: Id11;
+  id: Id12;
   run_id: RunId4;
   session_id: SessionId11;
   action_id: ActionId;
@@ -459,7 +541,7 @@ export interface Args1 {
 }
 export interface ApprovalResolvedEvent {
   v: V10;
-  id: Id12;
+  id: Id13;
   ts: Ts10;
   session_id: SessionId12;
   type: Type10;
@@ -467,7 +549,7 @@ export interface ApprovalResolvedEvent {
 }
 export interface AssistantTokenEvent {
   v: V11;
-  id: Id13;
+  id: Id14;
   ts: Ts11;
   session_id: SessionId13;
   type: Type11;
@@ -480,7 +562,7 @@ export interface AssistantTokenData {
 }
 export interface AssistantDoneEvent {
   v: V12;
-  id: Id14;
+  id: Id15;
   ts: Ts12;
   session_id: SessionId14;
   type: Type12;
@@ -491,7 +573,7 @@ export interface AssistantDoneData {
   message: Message1;
 }
 export interface Message1 {
-  id: Id15;
+  id: Id16;
   session_id: SessionId15;
   role: Role;
   content: Content;
@@ -500,19 +582,20 @@ export interface Message1 {
   meta?: MessageMeta;
 }
 /**
- * Open-ended metadata; the three named keys are typed, extras are allowed.
+ * Open-ended metadata; the named keys are typed, extras are allowed.
  *
- * Absent keys are omitted from JSON (contract: ``route?``, ``model?``, ``channel?``).
+ * Absent keys are omitted from JSON (contract: ``route?``, ``model?``, ``channel?``, ``mode?``).
  */
 export interface MessageMeta {
   route?: Route1;
   model?: Model;
   channel?: Channel1;
+  mode?: Mode;
   [k: string]: unknown;
 }
 export interface RunFinishedEvent {
   v: V13;
-  id: Id16;
+  id: Id17;
   ts: Ts13;
   session_id: SessionId16;
   type: Type13;
@@ -526,7 +609,7 @@ export interface RunFinishedData {
 }
 export interface NotificationEvent {
   v: V14;
-  id: Id17;
+  id: Id18;
   ts: Ts14;
   session_id: SessionId17;
   type: Type14;
@@ -536,7 +619,7 @@ export interface NotificationData {
   notification: Notification;
 }
 export interface Notification {
-  id: Id18;
+  id: Id19;
   kind: Kind1;
   title: Title;
   body: Body;
@@ -548,7 +631,7 @@ export interface Notification {
 }
 export interface MemoryUpdatedEvent {
   v: V15;
-  id: Id19;
+  id: Id20;
   ts: Ts15;
   session_id: SessionId18;
   type: Type15;
@@ -559,7 +642,7 @@ export interface MemoryUpdatedData {
   fact: Fact;
 }
 export interface Fact {
-  id: Id20;
+  id: Id21;
   kind: Kind2;
   key: Key;
   content: Content1;
@@ -570,7 +653,7 @@ export interface Fact {
 }
 export interface SettingsUpdatedEvent {
   v: V16;
-  id: Id21;
+  id: Id22;
   ts: Ts16;
   session_id: SessionId19;
   type: Type16;
@@ -598,9 +681,10 @@ export interface Settings {
   ingest?: IngestSettings;
   fs?: FsSettings;
   shell?: ShellSettings;
+  modes?: ModeSettings;
 }
 export interface UserSettings {
-  name?: Name;
+  name?: Name1;
   city?: City;
   latitude?: Latitude;
   longitude?: Longitude;
@@ -681,19 +765,51 @@ export interface FsSettings {
 export interface ShellSettings {
   allowlist?: Allowlist;
 }
-export interface SessionUpdatedEvent {
+export interface ModeSettings {
+  active?: Active;
+  confirm_on_switch?: ConfirmOnSwitch;
+  earcons?: Earcons;
+  auto_switch?: AutoSwitchSettings;
+}
+export interface AutoSwitchSettings {
+  enabled?: Enabled8;
+  rules?: Rules;
+}
+/**
+ * Auto-switch: ``mode`` from ``start`` to ``end`` (local time) on ``days``.
+ */
+export interface ModeRule {
+  mode: Mode1;
+  days: Days;
+  start: Start1;
+  end: End1;
+}
+export interface ModeChangedEvent {
   v: V17;
-  id: Id22;
+  id: Id23;
   ts: Ts17;
   session_id: SessionId20;
   type: Type17;
+  data: ModeChangedData;
+}
+export interface ModeChangedData {
+  previous: Previous;
+  mode: VoiceModeInfo;
+  source: Source2;
+}
+export interface SessionUpdatedEvent {
+  v: V18;
+  id: Id24;
+  ts: Ts18;
+  session_id: SessionId21;
+  type: Type18;
   data: SessionUpdatedData;
 }
 export interface SessionUpdatedData {
   session: Session;
 }
 export interface Session {
-  id: Id23;
+  id: Id25;
   title: Title1;
   channel: Channel2;
   created_at: CreatedAt4;
@@ -701,11 +817,11 @@ export interface Session {
   message_count: MessageCount;
 }
 export interface ErrorEvent {
-  v: V18;
-  id: Id24;
-  ts: Ts18;
-  session_id: SessionId21;
-  type: Type18;
+  v: V19;
+  id: Id26;
+  ts: Ts19;
+  session_id: SessionId22;
+  type: Type19;
   data: ErrorData;
 }
 export interface ErrorData {
@@ -714,11 +830,11 @@ export interface ErrorData {
   run_id: RunId9;
 }
 export interface PongEvent {
-  v: V19;
-  id: Id25;
-  ts: Ts19;
-  session_id: SessionId22;
-  type: Type19;
+  v: V20;
+  id: Id27;
+  ts: Ts20;
+  session_id: SessionId23;
+  type: Type20;
   data: PongData;
 }
 export interface PongData {}

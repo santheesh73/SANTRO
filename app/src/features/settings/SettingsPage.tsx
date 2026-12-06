@@ -5,6 +5,7 @@ import { useCoreClient } from "../../api/useCoreClient";
 import type { components } from "../../api/schema";
 import { useConnection } from "../../stores/connection";
 import { useOnboarding } from "../onboarding/setup";
+import { VoiceModesTab } from "../modes/VoiceModesTab";
 import { DesktopTab } from "./DesktopTab";
 import { SectionForm } from "./SectionForm";
 import type { Device, SaveResult, VoiceOption } from "./SectionForm";
@@ -274,6 +275,12 @@ export function SettingsPage({
           )}
           {active === "desktop" ? (
             <DesktopTab />
+          ) : active === "modes" ? (
+            <VoiceModesTab
+              value={settings?.modes}
+              online={online}
+              onSave={(value) => save("modes", value)}
+            />
           ) : active === "tools" ? (
             <ToolsTab tools={tools} online={online} onToggle={(tool) => void toggleTool(tool)} />
           ) : settings ? (

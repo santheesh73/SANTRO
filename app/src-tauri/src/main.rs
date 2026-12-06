@@ -32,6 +32,7 @@ fn main() {
             desktop::show_main_window,
             desktop::toggle_mini,
             desktop::set_tray_state,
+            desktop::set_tray_mode,
         ])
         .run(tauri::generate_context!())
         .expect("could not start Santro Desktop");

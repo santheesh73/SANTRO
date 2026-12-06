@@ -1,0 +1,28 @@
+# Monster mode: deep, bold, punchy. Never rude to the user.
+# Tuned by ear with scripts/audition_modes.py; change the numbers here, no code needed.
+id = "monster"
+name = "Monster"
+tagline = "Bold, deep and powerful."
+confirmations = ["Monster mode. Let's get to work.", "Monster mode. Let's go.", "Monster mode on. Bring it."]
+sample = "Monster mode. Big plans, short sentences. Let's move."
+
+[tts]
+kokoro_blend = [{ voice = "am_onyx", weight = 0.6 }, { voice = "bm_george", weight = 0.4 }]
+piper_model = "en_GB-alan-medium"
+speed = 0.92
+
+[fx]
+pitch_semitones = -3.0
+low_shelf_db = 4.0
+compressor = true
+drive_db = 2.0
+reverb_mix = 0.08
+
+[style]
+overlay = "monster"
+max_spoken_sentences = 2
+
+[ui]
+accent = "#ef4444"
+orb_palette = ["#ff8a5c", "#ef4444", "#7f1d1d"]
+icon = "flame"

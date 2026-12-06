@@ -200,6 +200,26 @@ async def test_commands(bot: tuple[TelegramBridge, FakeTelegram], rest: httpx.As
     assert telegram.sent[-1][2].startswith("Commands: /status")
 
 
+async def test_mode_command_and_buttons(
+    bot: tuple[TelegramBridge, FakeTelegram], rest: httpx.AsyncClient
+) -> None:
+    bridge, telegram = bot
+    await bridge.on_command(CHAT, "mode", [])
+    _chat, _id, text, buttons = telegram.sent[-1]
+    assert text.startswith("I'm in Normal mode")
+    assert buttons is not None
+    assert [label for label, _ in buttons] == ["● Normal", "Monster", "Light", "Work"]
+    await bridge.on_button(CHAT, "q1", "mode:monster")
+    assert telegram.answers[-1] == ("q1", "Monster mode")
+    assert (await rest.get("/health")).json()["active_mode"] == "monster"
+    await bridge.on_command(CHAT, "mode", ["WORK"])
+    assert telegram.sent[-1][2] == "Switched to Work mode."
+    await bridge.on_button(CHAT, "q2", "mode:pirate")
+    assert telegram.answers[-1][0] == "q2" and "pirate" in telegram.answers[-1][1].lower()
+    await bridge.on_command(CHAT, "mode", ["pirate"])
+    assert telegram.sent[-1][2].startswith("⚠️")
+
+
 async def test_notifications_follow_delivered_via(
     bot: tuple[TelegramBridge, FakeTelegram], rest: httpx.AsyncClient
 ) -> None:

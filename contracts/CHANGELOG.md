@@ -4,6 +4,26 @@ All changes to the Santro contract (`CONTRACT.md`, `openapi.yaml`, `events.schem
 Versioning is semver: **patch** = docs only, **minor** = additive, **major** = breaking.
 Every entry names the accepted `REQ-…` (if any) and the files touched.
 
+## 1.8.0 — 2026-12-06
+
+- Additive (§8): eval cases can start in a voice mode (`mode`) and expect the mode active after
+  the run (`expect.mode`); new category `modes`. `run_evals.py --mode` runs the suite once per
+  mode, with `safety` and `injection` gated at 100% in each. Files: `CONTRACT.md`,
+  `santro.api.schemas` (`EvalCase.mode`, `EvalExpect.mode`, `EVAL_CATEGORIES`, version),
+  `openapi.yaml`, `events.schema.json` (version), the app's generated version.
+
+## 1.7.0 — 2026-12-06
+
+- Additive (§0, §3, §4, §5, §11): voice modes. `VoiceMode` type; `GET /modes`,
+  `GET`/`PUT /modes/active`, `PATCH /modes/{id}`, `POST /modes/{id}/reset`,
+  `POST /modes/{id}/preview` (202); the `mode.changed` event; `Health.active_mode`,
+  `hello.active_mode`, `Message.meta.mode` and `Settings.modes` (active, confirm_on_switch,
+  earcons, auto_switch rules). `VoiceOption.language` and `GET /voice/voices?engine=` so a mode
+  editor can list either engine's voices. A mode changes only the voice and the wording; safety,
+  approvals and memory are the same in every mode. Files: `CONTRACT.md`, `santro.api.schemas`
+  (mode models, requests, events, version), the core's `/modes` routes, `scripts/mock_server.py`,
+  `openapi.yaml`, `events.schema.json`, the app's generated types.
+
 ## 1.6.0 — 2026-12-06
 
 - Additive (§3, §4, §11): `GET /voice/voices` returns `VoiceOption[]` (id, name, gender,

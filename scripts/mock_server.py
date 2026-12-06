@@ -34,6 +34,8 @@ import base64
 import contextlib
 import hashlib
 import os
+import shutil
+import tempfile
 import time
 from collections.abc import Awaitable, Callable, Iterable, Sequence
 from dataclasses import dataclass, field
@@ -80,6 +82,10 @@ from santro.api.schemas import (
     MessageCreate,
     MessageMeta,
     ModelSettings,
+    ModePatch,
+    ModePreview,
+    ModePreviewAccepted,
+    ModeSwitch,
     Notification,
     Page,
     Route,
@@ -93,6 +99,7 @@ from santro.api.schemas import (
     Tool,
     ToolUpdate,
     VoiceDevices,
+    VoiceModeInfo,
     VoiceOption,
     VoiceStatus,
     host_allowed,
@@ -108,6 +115,8 @@ from santro.api.schemas.models import (
     NotificationKind,
     Priority,
 )
+from santro.modes.models import Engine
+from santro.modes.registry import ModeRegistry
 from voice import voices as voice_catalog
 
 DEV_TOKEN = "dev-token"  # noqa: S105 - documented development credential
@@ -488,6 +497,14 @@ class ScriptedFailureError(Exception):
     pass
 
 
+class MockModeRegistry(ModeRegistry):
+    """The real presets and override files, in a throwaway folder, with every voice "downloaded"."""
+
+    def installed(self, voice: str, engine: Engine, settings: Settings) -> bool:
+        del voice, engine, settings
+        return True
+
+
 class MockCore:
     def __init__(self, config: MockConfig) -> None:
         self.config = config
@@ -521,6 +538,8 @@ class MockCore:
         self._reply: dict[str, list[str]] = {}
         """Tokens streamed so far per run, so an interrupted reply still gets assistant.done."""
         self._utterance: tuple[str, str] = ("", "")
+        self._modes_dir = Path(tempfile.mkdtemp(prefix="santro-mock-modes-"))
+        self.modes = MockModeRegistry(self._modes_dir, self._modes_dir / "voice-models")
         self._seed()
 
     # ------------------------------------------------------------------ lifecycle
@@ -547,6 +566,7 @@ class MockCore:
             task.cancel()
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
+        shutil.rmtree(self._modes_dir, ignore_errors=True)
 
     def spawn(self, coro: Awaitable[Any]) -> asyncio.Task[Any]:
         task: asyncio.Task[Any] = asyncio.ensure_future(coro)
@@ -1041,6 +1061,7 @@ class MockCore:
                 route=run.route,
                 model=self.settings.models.main,
                 channel=run.channel,
+                mode=self.active_mode_id(),
                 **(extra or {}),
             ),
         )
@@ -1253,6 +1274,43 @@ class MockCore:
         if self.voice.state != previous:
             self.publish(ev.VoiceStateEvent(data=ev.VoiceStateData(state=self.voice.state)))
         return self.voice
+
+    # ------------------------------------------------------------------ voice modes
+
+    def active_mode_id(self) -> str:
+        wanted = self.settings.modes.active
+        return wanted if self.modes.get(wanted) is not None else "normal"
+
+    def mode_info(self, mode_id: str | None = None) -> VoiceModeInfo:
+        return self.modes.info(mode_id or self.active_mode_id(), self.settings)
+
+    def lookup_mode(self, mode_id: str) -> None:
+        if self.modes.get(mode_id) is None:
+            raise MockApiError("not_found", f"Mode {mode_id} not found")
+
+    def publish_mode(self, previous: str, source: Channel | Literal["auto"]) -> VoiceModeInfo:
+        info = self.mode_info()
+        data = ev.ModeChangedData(previous=previous, mode=info, source=source)
+        self.publish(ev.ModeChangedEvent(data=data))
+        return info
+
+    def apply_settings(self, patch: dict[str, Any]) -> None:
+        merged = _deep_merge(self.settings.model_dump(), patch)
+        self.settings = Settings.model_validate(merged)
+        self.publish(ev.SettingsUpdatedEvent(data=ev.SettingsUpdatedData(settings=self.settings)))
+
+    async def speak_sample(self) -> None:
+        """A mode preview: the voice speaks for ~1.5 s, then goes back to idle."""
+        if self.voice.state == "speaking":
+            return
+        self.set_voice(state="speaking")
+        for tick in range(30):
+            rms = 0.2 + 0.4 * abs(((tick * 3) % 16) - 8) / 8
+            self.publish(
+                ev.VoiceLevelEvent(data=ev.VoiceLevelData(rms=round(rms, 3), source="tts"))
+            )
+            await self.sleep(0.05)
+        self.set_voice(state="idle")
 
     def _stop_voice_activity(self) -> bool:
         active = self.voice.state in ("listening", "thinking", "speaking")
@@ -1495,6 +1553,7 @@ def create_mock_app(config: MockConfig | None = None) -> FastAPI:
             version=MOCK_VERSION,
             contract_version=CONTRACT_VERSION,
             profile=core.settings.profile,
+            active_mode=core.active_mode_id(),
             models_loaded=[m for m in (models.main, models.router, models.embed) if m != "rules"],
             voice=core.voice,
             uptime_s=round(time.monotonic() - core.started, 3),
@@ -1692,10 +1751,70 @@ def create_mock_app(config: MockConfig | None = None) -> FastAPI:
 
     @api.patch("/settings", response_model=Settings, tags=["settings"])
     async def patch_settings(body: SettingsPatch) -> Settings:
-        merged = _deep_merge(core.settings.model_dump(), body.model_dump(exclude_unset=True))
-        core.settings = Settings.model_validate(merged)
-        core.publish(ev.SettingsUpdatedEvent(data=ev.SettingsUpdatedData(settings=core.settings)))
+        previous = core.active_mode_id()
+        core.apply_settings(body.model_dump(exclude_unset=True))
+        if core.active_mode_id() != previous:
+            core.publish_mode(previous, "system")
         return core.settings
+
+    # ---------------------------------------------------------------- voice modes (1.7.0)
+
+    @api.get("/modes", response_model=list[VoiceModeInfo], tags=["modes"])
+    async def list_modes() -> list[VoiceModeInfo]:
+        return [core.mode_info(mode_id) for mode_id in core.modes.ids()]
+
+    @api.get("/modes/active", response_model=VoiceModeInfo, tags=["modes"])
+    async def active_mode() -> VoiceModeInfo:
+        return core.mode_info()
+
+    @api.put("/modes/active", response_model=VoiceModeInfo, tags=["modes"])
+    async def switch_mode(body: ModeSwitch) -> VoiceModeInfo:
+        core.lookup_mode(body.mode)
+        info = core.mode_info(body.mode)
+        if not info.available:
+            raise MockApiError("conflict", f"{info.name} mode can't speak with this voice engine")
+        previous = core.active_mode_id()
+        if previous == body.mode:
+            return info
+        core.apply_settings({"modes": {"active": body.mode}})
+        return core.publish_mode(previous, body.source or "app")
+
+    @api.patch("/modes/{mode_id}", response_model=VoiceModeInfo, tags=["modes"])
+    async def edit_mode(mode_id: str, body: ModePatch) -> VoiceModeInfo:
+        core.lookup_mode(mode_id)
+        engine = voice_catalog.engine_of(core.settings.models.tts)
+        try:
+            core.modes.save_override(mode_id, body, engine)
+        except ValueError as exc:
+            raise MockApiError("validation_error", str(exc).splitlines()[0][:300]) from exc
+        if mode_id == core.active_mode_id():
+            return core.publish_mode(mode_id, "app")
+        return core.mode_info(mode_id)
+
+    @api.post("/modes/{mode_id}/reset", response_model=VoiceModeInfo, tags=["modes"])
+    async def reset_mode(mode_id: str) -> VoiceModeInfo:
+        core.lookup_mode(mode_id)
+        if not core.modes.is_builtin(mode_id):
+            raise MockApiError("conflict", f"{mode_id} is a custom mode")
+        core.modes.reset(mode_id)
+        if mode_id == core.active_mode_id():
+            return core.publish_mode(mode_id, "app")
+        return core.mode_info(mode_id)
+
+    @api.post(
+        "/modes/{mode_id}/preview",
+        status_code=202,
+        response_model=ModePreviewAccepted,
+        tags=["modes"],
+    )
+    async def preview_mode(mode_id: str, body: ModePreview | None = None) -> ModePreviewAccepted:
+        core.lookup_mode(mode_id)
+        if not core.voice.running:
+            raise MockApiError("conflict", "Voice is not running; POST /voice/start first")
+        mode = core.modes.require(mode_id)
+        text = (body.text if body and body.text else None) or mode.sample
+        core.spawn(core.speak_sample())
+        return ModePreviewAccepted(mode=mode_id, text=text)
 
     @api.get("/tools", response_model=list[Tool], tags=["tools"])
     async def list_tools() -> list[Tool]:
@@ -1726,7 +1845,7 @@ def create_mock_app(config: MockConfig | None = None) -> FastAPI:
     @api.post("/voice/mute", response_model=VoiceStatus, tags=["voice"])
     async def voice_mute() -> VoiceStatus:
         if not core.voice.running:
-            raise MockApiError("conflict", "Voice is not running")
+            raise MockApiError("conflict", "Voice is not running; POST /voice/start first")
         core._stop_voice_activity()
         return core.set_voice(state="muted")
 
@@ -1749,23 +1868,29 @@ def create_mock_app(config: MockConfig | None = None) -> FastAPI:
         return MOCK_DEVICES
 
     @api.get("/voice/voices", response_model=list[VoiceOption], tags=["voice"])
-    async def voice_voices() -> list[VoiceOption]:
-        """The core's catalog for the configured engine; the mock has every voice."""
-        engine = voice_catalog.engine_of(core.settings.models.tts)
-        current = core.settings.models.tts_voice
+    async def voice_voices(
+        engine: Literal["kokoro", "piper"] | None = Query(
+            default=None, description="Default: the engine in models.tts (1.7.0)"
+        ),
+    ) -> list[VoiceOption]:
+        """The core's catalog for an engine; the mock has every voice downloaded."""
+        in_use = voice_catalog.engine_of(core.settings.models.tts)
+        engine = engine or in_use
+        current = core.settings.models.tts_voice if engine == in_use else ""
         options = [
             VoiceOption(
                 id=v.id,
                 name=v.name,
                 gender=v.gender,
                 accent=v.accent,
+                language=v.language,
                 engine=engine,
                 installed=True,
                 current=v.id == current,
             )
             for v in voice_catalog.voices_for(engine)
         ]
-        if not any(o.current for o in options):
+        if current and not any(o.current for o in options):
             options.insert(
                 0,
                 VoiceOption(
@@ -1773,6 +1898,7 @@ def create_mock_app(config: MockConfig | None = None) -> FastAPI:
                     name=current,
                     gender=None,
                     accent=None,
+                    language=voice_catalog.language_of(current, engine),
                     engine=engine,
                     installed=True,
                     current=True,
@@ -1847,6 +1973,7 @@ def create_mock_app(config: MockConfig | None = None) -> FastAPI:
                 server_version=MOCK_VERSION,
                 voice=core.voice,
                 pending_approvals=core.pending_approvals(),
+                active_mode=core.mode_info(),
             )
         )
         await websocket.send_text(hello.model_dump_json())

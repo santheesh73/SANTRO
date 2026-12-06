@@ -12,13 +12,14 @@ import pytest
 
 from tests.voice.conftest import fixture
 from voice.audio import FRAME_SAMPLES, Int16, frames, read_wav
-from voice.ipc import VoiceConfig
+from voice.ipc import FxConfig, ModeVoice, VoiceConfig
 from voice.pipeline import Engines, VoicePipeline
 from voice.playback import FakePlayer
 from voice.server import FakeWake
 from voice.stt import FakeSTT
 from voice.tts import FakeTTS
 from voice.vad import SileroVAD
+from voice.voicebank import VoiceBank
 
 SILENCE = np.zeros(FRAME_SAMPLES * 40, dtype=np.int16)  # 1.28 s
 
@@ -42,7 +43,11 @@ class Harness:
         self.pipe = VoicePipeline(
             config,
             Engines(
-                vad=SileroVAD(), wake=self.wake, stt=self.stt, tts=self.tts, player=self.player
+                vad=SileroVAD(),
+                wake=self.wake,
+                stt=self.stt,
+                tts=VoiceBank(lambda _mode: self.tts),
+                player=self.player,
             ),
             self.events.append,
             clock=self.clock,
@@ -110,8 +115,22 @@ async def test_wake_listen_final_speak_idle(make: Callable[..., Harness]) -> Non
     assert {e.source for e in h.of("level")} == {"mic", "tts"}
 
 
-async def test_barge_in_stops_speech_and_listens(make: Callable[..., Harness]) -> None:
+MODES = {
+    "normal": ModeVoice(id="normal"),
+    "monster": ModeVoice(
+        id="monster", speed=0.92, fx=FxConfig(pitch_semitones=-3, compressor=True), earcon=True
+    ),
+    "light": ModeVoice(id="light", speed=1.05, fx=FxConfig(high_shelf_db=2.5), earcon=True),
+    "work": ModeVoice(id="work", speed=1.08, fx=FxConfig(compressor=True), earcon=True),
+}
+
+
+@pytest.mark.parametrize("mode_id", list(MODES))
+async def test_barge_in_stops_speech_and_listens(
+    make: Callable[..., Harness], mode_id: str
+) -> None:
     h = make(finals=["first question", "actually stop"], player_speed=1.0)
+    h.pipe.set_mode(MODES[mode_id])
     await h.feed(read_wav(fixture("command")))
     await h.until(lambda: bool(h.of("final")))
     h.pipe.speak("This is a long answer that keeps going for quite a while.", "run_1")
@@ -226,3 +245,28 @@ async def test_max_utterance_is_enforced(make: Callable[..., Harness]) -> None:
     await h.feed(np.concatenate([speech, speech]))
     await h.until(lambda: bool(h.of("final")))
     assert h.of("final")[0].audio_ms <= 2600
+
+
+async def test_mode_switch_waits_for_the_sentence_boundary(make: Callable[..., Harness]) -> None:
+    h = make(player_speed=1.0)
+    sentences = [f"Sentence number {i} of a longer reply." for i in range(3)]
+    for text in sentences:
+        h.pipe.speak(text, "r")
+    h.pipe.end_reply("r")
+    await h.until(lambda: h.pipe.state == "speaking")
+    h.pipe.set_mode(MODES["work"])  # mid-sentence: no announcement, no earcon
+    await h.until(lambda: bool(h.of("spoken")))
+    assert h.tts.spoken.count(sentences[0]) == 1, "the playing sentence is not cut or redone"
+    by_text = dict(zip(h.tts.spoken, h.tts.speeds, strict=True))
+    assert by_text[sentences[0]] == 1.0
+    assert by_text[sentences[2]] == 1.08, "later sentences use the new mode"
+    assert h.of("spoken")[0].interrupted is False
+
+
+async def test_mode_switch_announces_in_the_new_voice(make: Callable[..., Harness]) -> None:
+    h = make()
+    h.pipe.set_mode(MODES["light"], announce="Hi there, sunshine!", earcon=True)
+    await h.until(lambda: bool(h.of("spoken")))
+    assert h.tts.spoken == ["Hi there, sunshine!"]  # the earcon is generated, not synthesized
+    assert h.tts.speeds == [1.05]
+    assert h.pipe.mode.id == "light"

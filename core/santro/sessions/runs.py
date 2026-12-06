@@ -164,6 +164,7 @@ class RunContext:
                     "route": self.route,
                     "model": self.settings.models.main,
                     "channel": self.channel,
+                    "mode": self.settings.modes.active,
                     **meta,
                 }
             ),

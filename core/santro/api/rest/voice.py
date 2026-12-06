@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter
+from typing import Literal
+
+from fastapi import APIRouter, Query
 
 from santro.api.deps import ServicesDep
 from santro.api.schemas import VoiceDevices, VoiceOption, VoiceStatus
@@ -47,6 +49,11 @@ async def voice_devices(services: ServicesDep) -> VoiceDevices:
 
 
 @router.get("/voice/voices", response_model=list[VoiceOption], tags=["voice"])
-async def voice_voices(services: ServicesDep) -> list[VoiceOption]:
-    """The voices for the engine in ``models.tts``; works without the voice extra."""
-    return voice_options(services.settings, services.paths)
+async def voice_voices(
+    services: ServicesDep,
+    engine: Literal["kokoro", "piper"] | None = Query(
+        default=None, description="Default: the engine in models.tts (1.7.0)"
+    ),
+) -> list[VoiceOption]:
+    """The voices for an engine; works without the voice extra."""
+    return voice_options(services.settings, services.paths, engine=engine)

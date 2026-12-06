@@ -5,7 +5,7 @@
 
 use tauri::{
     image::Image,
-    menu::{Menu, MenuItem, PredefinedMenuItem},
+    menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     AppHandle, Emitter, Manager, Runtime, WebviewWindow, WindowEvent,
 };
@@ -135,7 +135,33 @@ pub fn set_tray_state(app: AppHandle, state: String) -> Result<(), String> {
 }
 
 /// Tray menu entries. Ones the core must act on go to the web UI as `tray-action`.
-pub const UI_ACTIONS: [&str; 4] = ["ptt", "mute", "brief", "kill"];
+pub const UI_ACTIONS: [&str; 5] = ["ptt", "mute", "brief", "kill", "next-mode"];
+
+/// The built-in voice modes in the tray's Mode submenu (id, label). Custom modes are in the app.
+pub const MODES: [(&str, &str); 4] = [
+    ("normal", "Normal"),
+    ("monster", "Monster"),
+    ("light", "Light"),
+    ("work", "Work"),
+];
+
+/// The Mode submenu's check items, so `set_tray_mode` can tick the active one.
+pub struct TrayModes<R: Runtime>(pub Vec<(String, CheckMenuItem<R>)>);
+
+/// `mode:<id>` for a Mode submenu entry, else None.
+pub fn mode_action(id: &str) -> Option<&str> {
+    id.strip_prefix("mode:")
+        .filter(|mode| MODES.iter().any(|(known, _)| known == mode))
+}
+
+#[tauri::command]
+pub fn set_tray_mode(app: AppHandle, mode: String) {
+    if let Some(items) = app.try_state::<TrayModes<tauri::Wry>>() {
+        for (id, item) in &items.0 {
+            let _ = item.set_checked(*id == mode);
+        }
+    }
+}
 
 pub fn build_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     let items = [
@@ -152,12 +178,40 @@ pub fn build_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
         MenuItem::with_id(app, "mini", "Mini orb", true, None::<&str>)?,
         MenuItem::with_id(app, "kill", "Kill: stop everything", true, None::<&str>)?,
     ];
+    let mut checks = Vec::new();
+    for (id, label) in MODES {
+        let item = CheckMenuItem::with_id(
+            app,
+            format!("mode:{id}"),
+            label,
+            true,
+            id == "normal",
+            None::<&str>,
+        )?;
+        checks.push((id.to_string(), item));
+    }
+    let next = MenuItem::with_id(app, "next-mode", "Next mode", true, None::<&str>)?;
+    let mode_separator = PredefinedMenuItem::separator(app)?;
+    let modes = Submenu::with_items(
+        app,
+        "Mode",
+        true,
+        &[
+            &checks[0].1,
+            &checks[1].1,
+            &checks[2].1,
+            &checks[3].1,
+            &mode_separator,
+            &next,
+        ],
+    )?;
+    app.manage(TrayModes(checks));
     let separator = PredefinedMenuItem::separator(app)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Santro", true, None::<&str>)?;
     let menu = Menu::with_items(
         app,
         &[
-            &items[0], &items[1], &items[2], &items[3], &items[4], &separator, &items[5],
+            &items[0], &items[1], &items[2], &modes, &items[3], &items[4], &separator, &items[5],
             &separator, &quit,
         ],
     )?;
@@ -170,7 +224,7 @@ pub fn build_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
             "show" => toggle(app, MAIN),
             "mini" => toggle(app, MINI),
             "quit" => app.exit(0),
-            id if UI_ACTIONS.contains(&id) => {
+            id if UI_ACTIONS.contains(&id) || mode_action(id).is_some() => {
                 let _ = app.emit_to(MAIN, "tray-action", id);
             }
             _ => {}
@@ -202,6 +256,13 @@ pub fn on_window_event<R: Runtime>(window: &tauri::Window<R>, event: &WindowEven
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_known_modes_become_actions() {
+        assert_eq!(mode_action("mode:work"), Some("work"));
+        assert_eq!(mode_action("mode:pirate"), None);
+        assert_eq!(mode_action("kill"), None);
+    }
 
     #[test]
     fn every_voice_state_has_an_icon_and_tooltip() {

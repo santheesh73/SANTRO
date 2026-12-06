@@ -12,7 +12,11 @@ from santro.api.schemas.models import (
     Channel,
     CloudUse,
     FactKind,
+    HexColor,
     Message,
+    ModeId,
+    ModeRule,
+    OrbPalette,
     Profile,
     Route,
     TimeZoneName,
@@ -193,6 +197,18 @@ class ShellSettingsPatch(ContractModel):
     allowlist: list[str] | None = None
 
 
+class AutoSwitchSettingsPatch(ContractModel):
+    enabled: bool | None = None
+    rules: list[ModeRule] | None = None
+
+
+class ModeSettingsPatch(ContractModel):
+    active: ModeId | None = None
+    confirm_on_switch: bool | None = None
+    earcons: bool | None = None
+    auto_switch: AutoSwitchSettingsPatch | None = None
+
+
 class SettingsPatch(ContractModel):
     user: UserSettingsPatch | None = None
     profile: Profile | None = None
@@ -206,3 +222,56 @@ class SettingsPatch(ContractModel):
     ingest: IngestSettingsPatch | None = None
     fs: FsSettingsPatch | None = None
     shell: ShellSettingsPatch | None = None
+    modes: ModeSettingsPatch | None = None
+
+
+# ----------------------------------------------------------------------------- voice modes (1.7.0)
+
+
+class ModeSwitch(ContractModel):
+    """``PUT /modes/active``."""
+
+    mode: ModeId
+    source: Channel | None = None
+
+
+class ModeTtsPatch(ContractModel):
+    voice: str | None = None
+    speed: float | None = Field(default=None, ge=0.7, le=1.4)
+
+
+class ModeFxPatch(ContractModel):
+    pitch_semitones: float | None = Field(default=None, ge=-6, le=6)
+    gain_db: float | None = Field(default=None, ge=-12, le=12)
+    low_shelf_db: float | None = Field(default=None, ge=-12, le=12)
+    high_shelf_db: float | None = Field(default=None, ge=-12, le=12)
+    compressor: bool | None = None
+    reverb_mix: float | None = Field(default=None, ge=0, le=0.3)
+    drive_db: float | None = Field(default=None, ge=0, le=6)
+
+
+class ModeUiPatch(ContractModel):
+    accent: HexColor | None = None
+    orb_palette: OrbPalette | None = None
+    icon: str | None = None
+
+
+class ModePatch(ContractModel):
+    """``PATCH /modes/{id}``: writes a user override. ``tts.voice`` is for the engine in use."""
+
+    name: str | None = Field(default=None, min_length=1, max_length=40)
+    tagline: str | None = Field(default=None, max_length=120)
+    tts: ModeTtsPatch | None = None
+    fx: ModeFxPatch | None = None
+    ui: ModeUiPatch | None = None
+
+
+class ModePreview(ContractModel):
+    """``POST /modes/{id}/preview``: speak ``text`` (or the mode's sample line) in that mode."""
+
+    text: str | None = Field(default=None, min_length=1, max_length=300)
+
+
+class ModePreviewAccepted(ContractModel):
+    mode: ModeId
+    text: str

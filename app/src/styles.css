@@ -1,5 +1,27 @@
 @import "tailwindcss";
 
+/* Voice-mode colours (set on :root by features/modes/theme.ts). Registered so they animate. */
+@property --mode-accent {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #64e2f1;
+}
+@property --orb-1 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #7dedff;
+}
+@property --orb-2 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #22d3ee;
+}
+@property --orb-3 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #0e7490;
+}
+
 :root {
   color-scheme: dark;
   font-family: "Inter Variable", sans-serif;
@@ -16,6 +38,17 @@
   --ring: #6de8f5;
   --ok: #46d68b;
   --danger: #ff7a7f;
+  --mode-accent-ink: #04212b;
+  transition:
+    --mode-accent 600ms ease,
+    --orb-1 600ms ease,
+    --orb-2 600ms ease,
+    --orb-3 600ms ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    transition: none;
+  }
 }
 
 :root[data-theme="light"] {
@@ -350,32 +383,46 @@ h2,
 }
 .orb-ring.outer {
   width: 81%;
-  border: 1px dashed #69cde14f;
+  border: 1px dashed color-mix(in srgb, var(--orb-2) 31%, transparent);
 }
 .orb-ring.middle {
   width: 70%;
-  border: 1px solid #68cde359;
-  box-shadow: 0 0 34px #429dbb28;
+  border: 1px solid color-mix(in srgb, var(--orb-2) 35%, transparent);
+  box-shadow: 0 0 34px color-mix(in srgb, var(--orb-3) 16%, transparent);
 }
 .orb-ring.inner {
   width: 58%;
-  border: 1px solid #56dcf94f;
-  box-shadow: inset 0 0 27px #0987c832;
+  border: 1px solid color-mix(in srgb, var(--orb-1) 31%, transparent);
+  box-shadow: inset 0 0 27px color-mix(in srgb, var(--orb-3) 20%, transparent);
 }
 .orb-core {
   width: 48%;
   aspect-ratio: 1;
   border-radius: 50%;
-  border: 1px solid #75f0ffb9;
+  border: 1px solid color-mix(in srgb, var(--orb-1) 73%, transparent);
   transform: translateZ(0);
   background:
-    radial-gradient(ellipse at 33% 27%, #9efaff9c, transparent 34%),
-    radial-gradient(ellipse at 51% 77%, #3abef5cc, transparent 47%),
-    radial-gradient(ellipse at 48% 45%, #215281 4%, #0c243f 51%, #1e6f94 79%, #65e7fa 99%);
+    radial-gradient(
+      ellipse at 33% 27%,
+      color-mix(in srgb, var(--orb-1) 61%, transparent),
+      transparent 34%
+    ),
+    radial-gradient(
+      ellipse at 51% 77%,
+      color-mix(in srgb, var(--orb-2) 80%, transparent),
+      transparent 47%
+    ),
+    radial-gradient(
+      ellipse at 48% 45%,
+      color-mix(in srgb, var(--orb-3) 55%, #0c243f) 4%,
+      #0c243f 51%,
+      var(--orb-3) 79%,
+      var(--orb-1) 99%
+    );
   box-shadow:
-    0 0 18px #75e7f6ad,
-    0 0 52px #248ccb80,
-    inset 0 0 20px #77f0fbaf;
+    0 0 18px color-mix(in srgb, var(--orb-1) 68%, transparent),
+    0 0 52px color-mix(in srgb, var(--orb-2) 50%, transparent),
+    inset 0 0 20px color-mix(in srgb, var(--orb-1) 69%, transparent);
   animation: orb-pulse 5s ease-in-out infinite;
 }
 .orb canvas {
@@ -2248,4 +2295,177 @@ body.mini-body {
   .skeleton-row {
     animation: none;
   }
+}
+
+/* ------------------------------------------------------------------ voice modes */
+.mode-switcher {
+  display: grid;
+  gap: 10px;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.mode-switcher-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+.mode-switcher-head h2 {
+  margin: 0;
+  font-size: 15px;
+}
+.mode-switcher-head p,
+.mode-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.mode-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.mode-chip {
+  display: inline-flex;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  overflow: hidden;
+}
+.mode-chip[data-active="true"] {
+  border-color: var(--mode-accent);
+}
+.mode-chip button,
+.mode-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 0;
+  color: var(--text);
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.mode-chip-main svg {
+  color: var(--chip-accent, var(--mode-accent));
+}
+.mode-chip[data-active="true"] .mode-chip-main {
+  color: var(--mode-accent-ink);
+  background: var(--mode-accent);
+}
+.mode-chip[data-active="true"] .mode-chip-main svg {
+  color: inherit;
+}
+.mode-chip-preview {
+  border-left: 1px solid var(--line) !important;
+  color: var(--muted) !important;
+}
+.mode-chip button:disabled,
+.mode-tab:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+.mode-chip button:focus-visible,
+.mode-tab:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+.mode-tab {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.mode-tab[aria-selected="true"] {
+  border-color: var(--mode-accent);
+  color: var(--mode-accent);
+}
+.mode-warning {
+  margin: 0;
+  color: var(--warning);
+  font-size: 13px;
+}
+.voice-modes-tab {
+  display: grid;
+  gap: 18px;
+}
+.mode-general,
+.mode-rules {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.mode-general legend,
+.mode-rules legend {
+  padding: 0 6px;
+  font-weight: 600;
+}
+.mode-editor {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.mode-editor header h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--mode-accent);
+}
+.mode-editor header p {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.mode-field {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+}
+.mode-field span {
+  display: flex;
+  justify-content: space-between;
+}
+.mode-field output {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.mode-field input[type="range"] {
+  accent-color: var(--mode-accent);
+}
+.mode-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+.mode-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.mode-rule {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.mode-days {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+}
+.mode-days label {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
 }
