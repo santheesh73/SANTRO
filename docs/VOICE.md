@@ -37,8 +37,9 @@ What `setup` downloads (into `~/.santro/models/voice/`), per profile:
 | lite | faster-whisper `base` (int8, CPU) | Piper `en_GB-alan-medium` | ~200 MB |
 
 All profiles also get the openWakeWord feature models and `hey_jarvis` (~4 MB). Silero VAD ships
-inside Santro. Change voices with `[models] tts_voice` (Kokoro: `af_heart`, `bm_george`, …; Piper:
-any `xx_YY-name-quality` voice), then run `setup` again.
+inside Santro. On lite, `setup` also fetches a spare Piper voice of each gender (Alan and Jenny,
+~60 MB each), so switching between a male and a female voice works offline; Kokoro keeps every
+voice in its one voices file.
 
 The core starts voice automatically when `[voice] enabled = true` (default). Otherwise use the app,
 or `POST /voice/start`. Without the extra or the models, `/health` shows `voice.available=false`
@@ -60,6 +61,20 @@ with the reason.
   whether the microphone gives silence, very quiet sound, or speech (and which device it used).
 - **Devices:** `uv run python -m voice devices` (or `GET /voice/devices`) lists ids; put one in
   `[voice] input_device` / `output_device`. `null` means the system default.
+- **Male or female voice:** say or type **"use a female voice"**, "switch to a male voice", "speak
+  in a woman's voice", or "change your voice" (switches to the other one). The next sentence
+  Santro speaks uses it; nothing restarts. The app's Settings → Models → **Voice** lists the
+  choices for your engine (`GET /voice/voices`):
+
+  | Engine (profiles) | Male | Female |
+  |---|---|---|
+  | Kokoro (turbo, balanced) | George (British, default), Lewis (British), Michael (American) | Emma (British, default), Heart (American), Bella (American) |
+  | Piper (lite) | Alan (British, default), Ryan (American) | Jenny (British, default), Amy (American) |
+
+  A Piper voice that isn't downloaded yet is marked "(not downloaded)": run
+  `uv run --extra voice python -m voice setup` once (a PC set up before this feature needs that for
+  Jenny). Any other Kokoro or Piper voice still works by name in `[models] tts_voice`, followed
+  by `setup` for Piper.
 - **Sensitivity:** `[voice] sensitivity` 0..1 maps to a wake threshold of 0.8..0.2 (default 0.5).
 
 Voice conversations go to a session called **Voice**, like any other chat.

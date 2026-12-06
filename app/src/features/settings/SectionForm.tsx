@@ -5,8 +5,16 @@ import type { FieldValues } from "react-hook-form";
 import { ListEditor } from "./ListEditor";
 import { groupsFor, sectionSchema } from "./fields";
 import type { FieldSpec, SectionKey, Settings } from "./fields";
+import type { components } from "../../api/schema";
 
 export type Device = { id: string; name: string; default: boolean };
+export type VoiceOption = components["schemas"]["VoiceOption"];
+
+/** "Emma — female, British", "(not downloaded)" when its files aren't on this PC yet. */
+export function voiceLabel(voice: VoiceOption): string {
+  const about = [voice.gender, voice.accent].filter(Boolean).join(", ");
+  return `${voice.name}${about ? ` — ${about}` : ""}${voice.installed ? "" : " (not downloaded)"}`;
+}
 export type SaveResult = { ok: true } | { ok: false; fields: { name: string; message: string }[] };
 
 function toForm(section: SectionKey, value: unknown): FieldValues {
@@ -26,12 +34,14 @@ export function SectionForm({
   value,
   online,
   devices,
+  voices = null,
   onSave,
 }: {
   section: SectionKey;
   value: Settings[SectionKey];
   online: boolean;
   devices: { input: Device[]; output: Device[] } | null;
+  voices?: VoiceOption[] | null;
   onSave: (value: Settings[SectionKey]) => Promise<SaveResult>;
 }) {
   const groups = useMemo(() => groupsFor(section), [section]);
@@ -194,6 +204,32 @@ export function SectionForm({
                   placeholder="System default"
                   value={String(input.value ?? "")}
                   onChange={(event) => input.onChange(event.target.value || null)}
+                />
+              );
+              break;
+            }
+            case "voice": {
+              const value = String(input.value ?? "");
+              control_ = voices?.length ? (
+                <select
+                  {...common}
+                  value={value}
+                  onChange={(event) => input.onChange(event.target.value)}
+                >
+                  {voices.some((voice) => voice.id === value) ? null : (
+                    <option value={value}>{value}</option>
+                  )}
+                  {voices.map((voice) => (
+                    <option key={voice.id} value={voice.id}>
+                      {voiceLabel(voice)}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  {...common}
+                  value={value}
+                  onChange={(event) => input.onChange(event.target.value)}
                 />
               );
               break;

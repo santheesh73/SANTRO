@@ -381,6 +381,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/voice/voices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Voice Voices
+         * @description The voices for the engine in ``models.tts``; works without the voice extra.
+         */
+        get: operations["voice_voices_api_v1_voice_voices_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/briefs/{kind}/run": {
         parameters: {
             query?: never;
@@ -1168,6 +1188,29 @@ export interface components {
             input: components["schemas"]["AudioDevice"][];
             /** Output */
             output: components["schemas"]["AudioDevice"][];
+        };
+        /**
+         * VoiceOption
+         * @description A voice for ``models.tts_voice`` (``GET /voice/voices``, contract 1.6.0).
+         */
+        VoiceOption: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Gender */
+            gender: ("female" | "male") | null;
+            /** Accent */
+            accent: string | null;
+            /**
+             * Engine
+             * @enum {string}
+             */
+            engine: "kokoro" | "piper";
+            /** Installed */
+            installed: boolean;
+            /** Current */
+            current: boolean;
         };
         /** VoiceSettings */
         VoiceSettings: {
@@ -2452,6 +2495,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VoiceDevices"];
+                };
+            };
+            /** @description Client error (contract §3 ApiError) */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Server error (contract §3 ApiError) */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    voice_voices_api_v1_voice_voices_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VoiceOption"][];
                 };
             };
             /** @description Client error (contract §3 ApiError) */

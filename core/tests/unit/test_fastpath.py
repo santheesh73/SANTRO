@@ -37,6 +37,15 @@ CASES: list[tuple[str, str, str | None, dict[str, Any]]] = [
     ("what day is it today", "day", None, {}),
     ("remind me to call mom", "add_todo", "notes.todo_add", {"text": "call mom"}),
     ("open code", "open_app", "apps.launch", {"name": "vscode"}),
+    # Male/female voice for Santro's replies
+    ("use a female voice", "voice_gender", None, {"gender": "female"}),
+    ("hey jarvis, switch to a male voice", "voice_gender", None, {"gender": "male"}),
+    ("change your voice to female", "voice_gender", None, {"gender": "female"}),
+    ("talk to me in a woman's voice", "voice_gender", None, {"gender": "female"}),
+    ("speak in a man's voice please", "voice_gender", None, {"gender": "male"}),
+    ("i want a girl voice da", "voice_gender", None, {"gender": "female"}),
+    ("male voice", "voice_gender", None, {"gender": "male"}),
+    ("change your voice", "voice_gender", None, {"gender": None}),
     ("launch VS Code", "open_app", "apps.launch", {"name": "vscode"}),
     ("Hey Santro, open Visual Studio Code please", "open_app", "apps.launch", {"name": "vscode"}),
     ("can you open spotify?", "open_app", "apps.launch", {"name": "spotify"}),
@@ -178,6 +187,10 @@ NEGATIVES = [
     "start a timer for 10 minutes",
     "switch to dark mode",
     "start the morning brief",
+    # Mentions a voice, but isn't asking Santro to change its own
+    "what does a female voice sound like",
+    "record my voice",
+    "change the voice of the narrator in my story to female",
     "remind me to submit assignment tomorrow",
 ]
 

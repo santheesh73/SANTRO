@@ -59,6 +59,8 @@ from santro.api.schemas.models import (
     Tier,
     Tool,
     VoiceDevices,
+    VoiceGender,
+    VoiceOption,
     VoiceState,
     VoiceStatus,
 )
@@ -132,6 +134,8 @@ __all__ = [
     "ToolUpdate",
     "UtcDatetime",
     "VoiceDevices",
+    "VoiceGender",
+    "VoiceOption",
     "VoiceState",
     "VoiceStatus",
     "format_ts",
