@@ -29,7 +29,8 @@ export type FieldKind =
   | "enum-list"
   | "list"
   | "ordered-list"
-  | "device";
+  | "device"
+  | "voice";
 
 export type FieldSpec = {
   /** Path inside the section, e.g. ["github_ci", "repos"] in "watchers". */
@@ -105,6 +106,7 @@ const LABELS: Record<string, string> = {
 
 const HELP: Record<string, string> = {
   "voice.sensitivity": "0–1. Higher wakes more easily.",
+  "models.tts_voice": "The voice Santro replies in. You can also say “use a female voice”.",
   "telegram.allowed_chat_id": "Only this chat may talk to Santro. Leave empty to block everyone.",
   "fs.allowed_roots": "Paths are resolved (including symlinks) before every check.",
   "shell.allowlist": "Every shell command still needs your approval in the app.",
@@ -112,6 +114,7 @@ const HELP: Record<string, string> = {
 
 const ORDERED = new Set(["briefs.sections"]);
 const DEVICES = new Set(["voice.input_device", "voice.output_device"]);
+const VOICE = "models.tts_voice";
 const TIME_KEYS = new Set(["quiet_hours.start", "quiet_hours.end"]);
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -149,6 +152,7 @@ function leaf(section: SectionKey, path: string[], raw: JsonSchema): FieldSpec {
     help: HELP[id],
   };
   if (DEVICES.has(id)) return { ...base, kind: "device" };
+  if (id === VOICE) return { ...base, kind: "voice" };
   if (node.type === "boolean") return { ...base, kind: "boolean" };
   if (node.type === "integer" || node.type === "number")
     return {

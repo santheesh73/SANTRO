@@ -6,6 +6,7 @@ import {
   serverFieldErrors,
 } from "../../src/features/settings/fields";
 import type { FieldSpec, SectionKey, Settings } from "../../src/features/settings/fields";
+import { voiceLabel } from "../../src/features/settings/SectionForm";
 
 // Typed as the generated Settings: if the contract adds or renames a field, this stops compiling.
 const sample: Settings = {
@@ -142,5 +143,30 @@ describe("settings fields from the contract schema", () => {
       { name: "value", message: "bad" },
     ]);
     expect(serverFieldErrors("user", "not a list")).toEqual([]);
+  });
+});
+
+describe("the reply voice", () => {
+  it("is a voice picker, not free text", () => {
+    const field = groupsFor("models")[0]?.fields.find((f) => f.name === "tts_voice");
+    expect(field).toMatchObject({ kind: "voice", label: "Voice" });
+    expect(field?.help).toContain("female voice");
+  });
+
+  it("labels each voice with its gender, accent and whether it is downloaded", () => {
+    const emma = {
+      id: "bf_emma",
+      name: "Emma",
+      gender: "female",
+      accent: "British",
+      engine: "kokoro",
+      installed: true,
+      current: false,
+    } as const;
+    expect(voiceLabel(emma)).toBe("Emma — female, British");
+    expect(voiceLabel({ ...emma, installed: false })).toBe(
+      "Emma — female, British (not downloaded)",
+    );
+    expect(voiceLabel({ ...emma, name: "my_voice", gender: null, accent: null })).toBe("my_voice");
   });
 });
