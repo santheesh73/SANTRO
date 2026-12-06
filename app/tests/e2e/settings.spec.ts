@@ -5,6 +5,7 @@ import { getJson, mockOnly, signIn, startMock, stopMock } from "./support";
 
 type Settings = components["schemas"]["Settings"];
 type Tool = components["schemas"]["Tool"];
+type VoiceOption = components["schemas"]["VoiceOption"];
 
 test.beforeAll(() => startMock());
 test.afterAll(stopMock);
@@ -71,6 +72,28 @@ test("you, profile and models round-trip", async ({ page, request }) => {
   await reopen(page, "You");
   await expect(page.getByLabel("City", { exact: true })).toHaveValue("Coimbatore");
   await expect(page.getByLabel("Latitude", { exact: true })).toHaveValue("11.0168");
+});
+
+test("the reply voice is picked from /voice/voices, male or female", async ({ page, request }) => {
+  const voices = await getJson<VoiceOption[]>(request, "/voice/voices");
+  const female = voices.find((voice) => voice.gender === "female" && !voice.current);
+  const male = voices.find((voice) => voice.gender === "male");
+  if (!female || !male) throw new Error("the catalog must offer both genders");
+  await openSection(page, "Models");
+  const picker = page.getByRole("combobox", { name: "Voice", exact: true });
+  await expect(picker.locator("option", { hasText: `${male.name} — male` })).toHaveCount(1);
+  await picker.selectOption(female.id);
+  await save(page, "Models");
+  expect((await getJson<Settings>(request, "/settings")).models.tts_voice).toBe(female.id);
+  const after = await getJson<VoiceOption[]>(request, "/voice/voices");
+  expect(after.find((voice) => voice.current)?.id).toBe(female.id);
+
+  await reopen(page, "Models");
+  await expect(picker).toHaveValue(female.id);
+  const label = `${female.name} — female${female.accent ? `, ${female.accent}` : ""}`;
+  await expect(picker.locator("option:checked")).toHaveText(
+    female.installed ? label : `${label} (not downloaded)`,
+  );
 });
 
 test("voice, with devices from /voice/devices and validation", async ({ page, request }) => {
