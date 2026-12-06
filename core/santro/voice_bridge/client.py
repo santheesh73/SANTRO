@@ -614,9 +614,13 @@ class VoiceBridge:
         switched = data.previous != data.mode.id
         mode = self._modes.voice(data.mode.id)
         announce = None
-        if switched and data.source != "voice" and self._modes.settings.modes.confirm_on_switch:
+        from santro.proactive.notify import in_quiet_hours  # the proactive package imports us
+
+        settings = self._modes.settings
+        quiet = data.source == "auto" and in_quiet_hours(settings)
+        if switched and data.source != "voice" and settings.modes.confirm_on_switch and not quiet:
             announce = self._modes.confirmation(data.mode.id)
-        if not switched:
+        if not switched or quiet:
             mode = mode.model_copy(update={"earcon": False})
         await self._command_reply("set_mode", mode=mode, announce=announce)
 

@@ -1,5 +1,6 @@
 Core           ok · vx.y.z · contract x.y.z
 Profile        balanced
+Mode           normal
 Models         qwen3:8b, qwen3:1.7b, bge-m3
 Voice          idle
 Approvals      0 waiting

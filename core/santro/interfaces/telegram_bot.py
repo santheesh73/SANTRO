@@ -278,6 +278,16 @@ class TelegramBridge:
     async def on_button(self, chat_id: int, query_id: str, data: str) -> None:
         if not self.allowed(chat_id):
             return
+        mode = re.fullmatch(r"mode:([a-z][a-z0-9_-]{0,31})", data)
+        if mode is not None:
+            try:
+                switched = await self.core.switch_mode(mode.group(1), "telegram")
+            except CoreError as exc:
+                await self.sender.answer(query_id, exc.message[:190])
+                return
+            await self.sender.answer(query_id, f"{switched.name} mode")
+            await self.sender.send(chat_id, f"Switched to {switched.name} mode.")
+            return
         match = re.fullmatch(r"ap:([A-Za-z0-9_]+):([yn])", data)
         if match is None:
             await self.sender.answer(query_id, "That button is out of date.")
@@ -348,6 +358,7 @@ class TelegramBridge:
             "mute": self._mute,
             "unmute": self._unmute,
             "new": self._new,
+            "mode": self._mode,
             "help": self._help,
             "start": self._help,
         }
@@ -359,7 +370,8 @@ class TelegramBridge:
         models = ", ".join(health.models_loaded) or "none loaded"
         await self.sender.send(
             chat_id,
-            f"Santro is {health.status} (v{health.version}, {health.profile} profile)\n"
+            f"Santro is {health.status} (v{health.version}, {health.profile} profile, "
+            f"{health.active_mode} mode)\n"
             f"Models: {models}\nVoice: {voice}\nWaiting for approval: {len(pending.items)}",
         )
 
@@ -386,6 +398,23 @@ class TelegramBridge:
         await self.core.voice("unmute")
         await self.sender.send(chat_id, "Unmuted.")
 
+    async def _mode(self, chat_id: int, args: list[str]) -> None:
+        """``/mode`` shows the modes as buttons; ``/mode work`` switches straight away."""
+        if args:
+            switched = await self.core.switch_mode(args[0].strip().lower(), "telegram")
+            await self.sender.send(chat_id, f"Switched to {switched.name} mode.")
+            return
+        modes = await self.core.modes()
+        active = await self.core.active_mode()
+        buttons: list[Button] = [
+            (("● " if m.id == active.id else "") + m.name, f"mode:{m.id}")
+            for m in modes
+            if m.available
+        ]
+        await self.sender.send(
+            chat_id, f"I'm in {active.name} mode: {active.tagline}\nPick a mode:", buttons
+        )
+
     async def _new(self, chat_id: int, _args: list[str]) -> None:
         await self.session(new=True)
         await self.sender.send(chat_id, "New conversation started.")
@@ -395,7 +424,7 @@ class TelegramBridge:
             chat_id,
             "Talk to me here like in the app.\n"
             "/status what Santro is doing · /brief [evening] · /kill stop everything\n"
-            "/mute /unmute voice · /new start a fresh conversation",
+            "/mute /unmute voice · /mode [work] how I sound · /new start a fresh conversation",
         )
 
 
