@@ -86,3 +86,12 @@ allowed_roots = ["~/Documents", "~/Desktop", "~/Downloads"]
 
 [shell]                            # binaries shell.run may execute (always needs app approval)
 allowlist = ["git", "python", "uv", "node", "npm", "pnpm"]
+
+[modes]                            # voice modes: how Santro sounds and words things (never what it may do)
+active = "normal"                  # normal | monster | light | work | a custom mode in ~/.santro/modes/
+confirm_on_switch = true           # say a line in the new voice when you switch from the app or Telegram
+earcons = true                     # a short sound before that line
+
+[modes.auto_switch]                # switch at these times (a manual switch holds until the next boundary)
+enabled = false
+# rules = [{ mode = "work", days = ["mon", "tue", "wed", "thu", "fri"], start = "09:00", end = "18:00" }]

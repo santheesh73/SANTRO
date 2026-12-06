@@ -17,7 +17,7 @@ import structlog
 from voice.audio import Float32
 from voice.earcons import RATE as EARCON_RATE
 from voice.earcons import earcon
-from voice.fx import FxChain
+from voice.fx import FxChain, tts_speed
 from voice.ipc import FxConfig, ModeVoice
 from voice.tts import Synthesizer, kokoro_lang
 
@@ -80,7 +80,8 @@ class VoiceBank:
         """Blocking: synthesize ``text`` in ``mode`` and apply its effects (unless ``clear``)."""
         started = time.perf_counter()
         synth = self.synthesizer(mode)
-        audio = synth.synthesize(text, speed=mode.speed, style=self._style(synth, mode))
+        speed = tts_speed(mode.speed, mode.fx, clear=clear)
+        audio = synth.synthesize(text, speed=speed, style=self._style(synth, mode))
         synthesized = time.perf_counter()
         audio = self.chain(mode.fx, synth.sample_rate)(audio, clear=clear)
         done = time.perf_counter()
