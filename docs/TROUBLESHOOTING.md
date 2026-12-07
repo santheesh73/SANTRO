@@ -33,6 +33,11 @@ All of them rotate. Secrets are redacted, so a log is safe to attach to an issue
   `ollama pull qwen3:8b`.
 - **Slow first reply.** Ollama loads the model into memory on first use, which can take 10–30 s
   from a cold disk. Later replies are faster.
+- **Replies take a long time and the log says `llm.model_thinks`.** The model reasons before
+  every answer even with thinking off. In Ollama, `qwen3:4b` now points at Qwen's "Thinking" release,
+  which behaves this way. Santro hides the reasoning (it is never shown, spoken or remembered), but
+  you still wait for it. Use the instruct build: `ollama pull qwen3:4b-instruct`, then set
+  `[models] main = "qwen3:4b-instruct"` in `santro.toml` and restart Santro.
 - **Always slow.** The profile is too big for this PC. Run `uv run python scripts/benchmark.py`,
   or set `profile = "lite"` in `santro.toml`. CPU-only machines should use `lite`.
 - **Wrong routing** ("open X" goes to the model, or the reverse). Run the evals
