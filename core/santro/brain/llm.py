@@ -3,7 +3,8 @@
 * Model routing per role: ``main`` / ``router`` → ``settings.models``; ``cloud`` → Gemini.
 * Streaming yields :class:`TextDelta` items, then exactly one :class:`Completion`.
 * Every call is traced (model, tokens, latency) and errors map to contract error codes.
-* qwen3 "thinking" is switched off (``reasoning_effort="none"`` → Ollama ``think: false``).
+* qwen3 "thinking" is switched off (``reasoning_effort="none"`` → Ollama ``think: false``), and
+  models that think anyway have their reasoning removed (:mod:`santro.brain.reasoning`).
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ import os
 import time
 from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -23,6 +24,7 @@ import structlog
 
 from santro.api.errors import SantroError
 from santro.api.schemas import Settings
+from santro.brain.reasoning import ReasoningFilter, may_think
 from santro.config.profiles import ROUTER_RULES_ONLY
 from santro.config.secrets import GEMINI_API_KEY, KeyringSecrets, SecretSource
 from santro.observability import TraceRecorder, TraceSpan
@@ -166,6 +168,8 @@ class LLMClient:
         self._secrets = secrets or KeyringSecrets()
         self._status = LLMStatus(reachable=False)
         self._litellm_task: asyncio.Future[Any] | None = None
+        self._thinks: dict[str, bool] = {}
+        """Per model: does it reason before answering even with thinking off? (learned)"""
         if provider == "fake" and fake is None:
             from santro.brain.fake_llm import FakeLLM
 
@@ -239,7 +243,7 @@ class LLMClient:
                         source = self._litellm_stream(
                             target, messages, tools, json_mode, temperature, max_tokens
                         )
-                    async for event in source:
+                    async for event in self._without_reasoning(target.model, source):
                         if isinstance(event, Completion):
                             span.prompt_tokens = event.prompt_tokens
                             span.completion_tokens = event.completion_tokens
@@ -252,6 +256,34 @@ class LLMClient:
             except SantroError as exc:
                 span.error_code = exc.code
                 raise
+
+    async def _without_reasoning(
+        self, model: str, source: AsyncIterator[LLMEvent]
+    ) -> AsyncIterator[LLMEvent]:
+        """``source`` with any reasoning before ``</think>`` removed from the text and the
+        completion. Text is held back only for models that think, or that might and are new."""
+        reasoning = ReasoningFilter(hold=self._thinks.get(model, may_think(model)))
+        shown: list[str] = []
+        async for event in source:
+            if isinstance(event, TextDelta):
+                text = reasoning.feed(event.text)
+                if text:
+                    shown.append(text)
+                    yield TextDelta(text)
+                continue
+            rest = reasoning.finish()
+            if rest:
+                shown.append(rest)
+                yield TextDelta(rest)
+            if reasoning.saw_reasoning and not self._thinks.get(model, False):
+                log.warning(
+                    "llm.model_thinks",
+                    model=model,
+                    advice="this model reasons before every answer, which is slow; use an "
+                    "instruct (non-thinking) model, e.g. qwen3:4b-instruct",
+                )
+            self._thinks[model] = reasoning.saw_reasoning
+            yield replace(event, content="".join(shown)) if reasoning.saw_reasoning else event
 
     def _span(
         self, role: ModelRole, target: ModelTarget, run_id: str | None, session_id: str | None
