@@ -76,6 +76,14 @@ uv run python models/wakeword/train_hey_santro.py --eval-only --eval-minutes 60 
 If it passes, copy it over `hey_santro.onnx` and set `[voice] sensitivity = 0.0`, which is the live
 score of 0.8 (`0.8 - 0.6 × sensitivity`). Retrain only if no threshold passes.
 
+## Retrying quickly
+
+The generated training data is saved next to the model (`~/.santro/wakeword/cache/dataset-*.npz`,
+named after the settings that shape it). A retry that only changes training (`--steps`,
+`--threshold`, `--negative-weight`) reuses it and skips the long synthesis, so it takes minutes.
+Changing `--positives`, your recordings or your background audio builds a new set.
+`--negative-weight 8` makes false wakes cost more, which trades a little recall for fewer of them.
+
 ## Making it better
 
 | Option | Effect |
