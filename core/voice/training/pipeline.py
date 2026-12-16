@@ -106,6 +106,16 @@ def _crop(x: npt.NDArray[np.float32], rng: np.random.Generator) -> npt.NDArray[n
     return x[start : start + aug.CLIP_SAMPLES]
 
 
+def _no_audio(option: str, folder: Path) -> str:
+    """Stop before the hours-long synthesis when a folder you named holds nothing usable."""
+    where = (
+        "does not exist"
+        if not folder.is_dir()
+        else "has no readable audio (use .wav, .mp3, .m4a or .flac)"
+    )
+    return f"{option} {folder} {where}. Fix the folder, or leave the option out."
+
+
 def run(
     config: TrainConfig,
     *,
@@ -133,10 +143,14 @@ def run(
             if len(audio) > SAMPLE_RATE:
                 background.append(to_float(audio))
                 log(f"  negative audio: {path.name} ({len(audio) / SAMPLE_RATE:.0f} s)")
+        if not background:
+            raise ValueError(_no_audio("--negatives-dir", config.negatives_dir))
     recorded: list[npt.NDArray[np.float32]] = []
     if config.positives_dir is not None:
         recorded = [to_float(a) for _, a in iter_audio(config.positives_dir)]
         log(f"  your recordings of the wake phrase: {len(recorded)}")
+        if not recorded:
+            raise ValueError(_no_audio("--positives-dir", config.positives_dir))
 
     # -- examples ---------------------------------------------------------------------
     def build() -> tuple[

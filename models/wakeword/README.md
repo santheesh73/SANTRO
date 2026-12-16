@@ -84,6 +84,17 @@ named after the settings that shape it). A retry that only changes training (`--
 Changing `--positives`, your recordings or your background audio builds a new set.
 `--negative-weight 8` makes false wakes cost more, which trades a little recall for fewer of them.
 
+## Recording your own clips
+
+```bash
+uv run --extra voice python models/wakeword/record_hey_santro.py
+```
+
+It asks for 40 clips (change with `--count`), suggests a different way of saying it each time,
+and redoes any clip that is too quiet or has no speech. They are saved as WAV in
+`~/hey_santro_recordings`; train with `--positives-dir` pointing there. A folder given to
+`--positives-dir` or `--negatives-dir` that is missing or empty stops the run at once.
+
 ## Making it better
 
 | Option | Effect |

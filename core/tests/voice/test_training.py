@@ -240,3 +240,49 @@ def test_cache_name_follows_the_data_settings(tmp_path: Path) -> None:
     c = _cache_file(TrainConfig(steps=1), synth, [], [], tmp_path)  # steps do not change the data
     assert a is not None and b is not None and a != b and a == c
     assert _cache_file(TrainConfig(), synth, [], [], None) is None
+
+
+def test_an_empty_audio_folder_stops_before_the_long_synthesis(
+    wake_models: Path, tmp_path: Path
+) -> None:
+    features = (
+        wake_models / "openwakeword" / "melspectrogram.onnx",
+        wake_models / "openwakeword" / "embedding_model.onnx",
+    )
+    empty = tmp_path / "recordings"
+    empty.mkdir()
+    for option, config in (
+        ("--positives-dir", TrainConfig(positives_dir=empty)),
+        ("--negatives-dir", TrainConfig(negatives_dir=tmp_path / "missing")),
+    ):
+        with pytest.raises(ValueError, match=option):
+            run(config, synth=FixtureSynth(), feature_models=features, output=tmp_path / "m.onnx")
+
+
+def test_recorder_keeps_only_clips_with_speech(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import importlib.util
+
+    import voice.mictest as mictest
+    import voice.vad as vad_module
+
+    script = Path(__file__).parents[3] / "models" / "wakeword" / "record_hey_santro.py"
+    spec = importlib.util.spec_from_file_location("record_hey_santro", script)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    loud = np.full(512, 8000, dtype=np.int16)
+    quiet = np.full(512, 3, dtype=np.int16)
+    takes = iter([[quiet] * 5, [loud] * 5, [loud] * 5])  # the first is too quiet: redone
+
+    async def fake_record(_device: str | None, _seconds: float) -> list[np.ndarray]:  # type: ignore[type-arg]
+        return next(takes)
+
+    monkeypatch.setattr(mictest, "record", fake_record)
+    monkeypatch.setattr(vad_module, "SileroVAD", lambda: lambda _frame: 0.9)
+    monkeypatch.setattr("builtins.input", lambda _prompt: "")
+    out = tmp_path / "clips"
+    assert module.main(["--out", str(out), "--count", "2"]) == 0
+    assert sorted(p.name for p in out.glob("*.wav")) == ["hey_santro_001.wav", "hey_santro_002.wav"]
