@@ -77,6 +77,14 @@ Real audio is the honest test. Synthetic speech is cleaner than a room with a TV
 If it still wakes too easily or not easily enough, adjust `[voice] sensitivity` in
 `santro.toml` before retraining.
 
+## What you will see
+
+Nothing is downloaded after the first run (voices and feature models are cached). The run is CPU
+work: Piper speaks about 12,000 clips, and the script prints progress for each batch:
+`positives`, `cut-off phrases`, `near-miss phrases`, `everyday sentences`, `conversation`, then
+`Training on N examples`, `mining` and the final report. On a laptop the speech stages take the
+longest. If a line has not changed for ten minutes, check that `python` is busy in Task Manager.
+
 ## Expected runtime
 
 These are estimates for the default config. The script prints the real time for each stage

@@ -162,23 +162,32 @@ def run(
         add("positive", wake_clip(), 1.0, align_end=True)
         if (i + 1) % 500 == 0:
             log(f"  positives {i + 1}/{config.positives}")
-    for _ in range(config.truncated):  # "hey san…" must not wake Santro
+
+    def progress(kind: str, i: int, total: int) -> None:
+        if (i + 1) % 500 == 0 or i + 1 == total:
+            log(f"  {kind} {i + 1}/{total}")
+
+    for i in range(config.truncated):  # "hey san…" must not wake Santro
         clip = wake_clip()
         add("truncated", clip[: int(len(clip) * rng.uniform(0.35, 0.7))], 0.0, align_end=True)
-    for _ in range(config.adversarial):
+        progress("cut-off phrases", i, config.truncated)
+    for i in range(config.adversarial):
         add(
             "adversarial",
             synth.say(str(rng.choice(ADVERSARIAL)), rng),
             0.0,
             align_end=bool(rng.random() < 0.5),
         )
-    for _ in range(config.speech):
+        progress("near-miss phrases", i, config.adversarial)
+    for i in range(config.speech):
         add("speech", synth.say(str(rng.choice(SPEECH)), rng), 0.0, align_end=False)
+        progress("everyday sentences", i, config.speech)
     if config.conversation:  # windows cut from continuous conversation, like live audio
-        talk = _conversation(synth, rng, config.conversation * 1.2)
+        talk = _conversation(synth, rng, config.conversation * 1.2, log=log)
         for _ in range(config.conversation):
             start = int(rng.integers(0, max(1, len(talk) - aug.CLIP_SAMPLES)))
             add("conversation", talk[start : start + aug.CLIP_SAMPLES], 0.0, align_end=False)
+    log("  noise clips …")
     for _ in range(config.noise):
         kind = str(rng.choice(["white", "pink", "brown", "silence"]))
         base = (
@@ -224,7 +233,9 @@ def run(
         miner = WakeWordDetector(
             WakeWordFiles(feature_models[0], feature_models[1], candidate, "hey_santro", False)
         )
-        mining_audio = aug.to_int16(_conversation(synth, rng, config.mining_minutes * 60))
+        mining_audio = aug.to_int16(
+            _conversation(synth, rng, config.mining_minutes * 60, log=log, label="mining")
+        )
         mined = mine_false_windows(miner, mining_audio, threshold=config.mining_threshold)
         log(f"Hard negatives mined from {config.mining_minutes:g} min of speech: {len(mined)}")
         counts["mined"] = len(mined)
@@ -308,14 +319,23 @@ def run(
 
 
 def _conversation(
-    synth: Synth, rng: np.random.Generator, seconds: float
+    synth: Synth,
+    rng: np.random.Generator,
+    seconds: float,
+    *,
+    log: Log | None = None,
+    label: str = "conversation",
 ) -> npt.NDArray[np.float32]:
     """Continuous speech (everyday sentences and near misses) with pauses, at varied levels."""
     target = int(seconds * SAMPLE_RATE)
     parts: list[npt.NDArray[np.float32]] = []
     total = 0
     phrases = SPEECH + ADVERSARIAL
+    next_report = 0.1
     while total < target:
+        if log is not None and total >= next_report * target:
+            log(f"  {label}: {round(100 * total / target)}% of {seconds / 60:.0f} min of speech")
+            next_report += 0.1
         speech = synth.say(str(rng.choice(phrases)), rng)
         level = 10 ** (rng.uniform(-24, -10) / 20) / (aug.rms(speech) + 1e-9)
         gap = np.zeros(int(rng.uniform(0.1, 1.5) * SAMPLE_RATE), dtype=np.float32)
