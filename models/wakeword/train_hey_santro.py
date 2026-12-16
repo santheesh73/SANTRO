@@ -36,6 +36,18 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--positives", type=int)
     parser.add_argument("--steps", type=int)
     parser.add_argument("--max-false-per-hour", type=float)
+    parser.add_argument(
+        "--threshold", type=float, help="score that counts as a wake (default 0.5; try 0.8)"
+    )
+    parser.add_argument(
+        "--negative-weight", type=float, help="how much a false wake costs (default 3)"
+    )
+    parser.add_argument(
+        "--cache-dir",
+        type=Path,
+        help="where the generated training data is kept (default: next to the model); "
+        "a retry with the same data settings skips the long synthesis",
+    )
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--cuda", action="store_true", help="synthesize on the GPU")
     parser.add_argument("--report", type=Path, help="also write the JSON report here")
@@ -63,6 +75,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         "positives": args.positives,
         "steps": args.steps,
         "max_false_per_hour": args.max_false_per_hour,
+        "threshold": args.threshold,
+        "negative_weight": args.negative_weight,
         "positives_dir": args.positives_dir,
         "negatives_dir": args.negatives_dir,
         "negative_features": args.negative_features,
@@ -97,7 +111,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         limit = config.max_false_per_hour
         return 1 if limit is not None and result["false_triggers_per_hour"] > limit else 0
 
-    report = run(config, synth=synth, feature_models=feature_models, output=output)
+    report = run(
+        config,
+        synth=synth,
+        feature_models=feature_models,
+        output=output,
+        cache_dir=(args.cache_dir or output.parent / "cache").expanduser(),
+    )
     summary = asdict(report)
     print(
         json.dumps(
