@@ -36,6 +36,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--positives", type=int)
     parser.add_argument("--steps", type=int)
     parser.add_argument("--max-false-per-hour", type=float)
+    parser.add_argument(
+        "--threshold", type=float, help="score that counts as a wake (default 0.5; try 0.8)"
+    )
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--cuda", action="store_true", help="synthesize on the GPU")
     parser.add_argument("--report", type=Path, help="also write the JSON report here")
@@ -63,6 +66,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "positives": args.positives,
         "steps": args.steps,
         "max_false_per_hour": args.max_false_per_hour,
+        "threshold": args.threshold,
         "positives_dir": args.positives_dir,
         "negatives_dir": args.negatives_dir,
         "negative_features": args.negative_features,

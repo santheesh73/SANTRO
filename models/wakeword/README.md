@@ -64,6 +64,18 @@ its timestamp, the false wakes per hour, and recall on fresh synthetic phrases. 
 
 Real audio is the honest test. Synthetic speech is cleaner than a room with a TV on.
 
+## It trained but was not installed (too many false wakes)
+
+The model is kept as `hey_santro.candidate.onnx`. Test it at a stricter score without retraining
+(about 10 minutes):
+
+```bash
+uv run python models/wakeword/train_hey_santro.py --eval-only --eval-minutes 60 --threshold 0.8 --output ~/.santro/wakeword/hey_santro.candidate.onnx
+```
+
+If it passes, copy it over `hey_santro.onnx` and set `[voice] sensitivity = 0.0`, which is the live
+score of 0.8 (`0.8 - 0.6 × sensitivity`). Retrain only if no threshold passes.
+
 ## Making it better
 
 | Option | Effect |
