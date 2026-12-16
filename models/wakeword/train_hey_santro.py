@@ -111,13 +111,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         limit = config.max_false_per_hour
         return 1 if limit is not None and result["false_triggers_per_hour"] > limit else 0
 
-    report = run(
-        config,
-        synth=synth,
-        feature_models=feature_models,
-        output=output,
-        cache_dir=(args.cache_dir or output.parent / "cache").expanduser(),
-    )
+    try:
+        report = run(
+            config,
+            synth=synth,
+            feature_models=feature_models,
+            output=output,
+            cache_dir=(args.cache_dir or output.parent / "cache").expanduser(),
+        )
+    except ValueError as exc:  # e.g. a recordings folder that is empty
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
     summary = asdict(report)
     print(
         json.dumps(
