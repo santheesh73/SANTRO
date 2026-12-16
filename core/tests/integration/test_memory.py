@@ -221,18 +221,21 @@ async def test_rest_facts_sync_with_the_vector_index(open_core: Callable[..., An
         )
         fact = created.json()
         index = api.server.app.state.services.memory.index
-        for _ in range(50):
+        for _ in range(600):  # the sync runs in the background; a slow runner can need seconds
             if await index.count("fact"):
                 break
             await asyncio.sleep(0.05)
+        assert await index.count("fact"), "the fact never reached the vector index"
         session = await api.new_session()
         await say(api, stream, session["id"], "where does my sister Priya live these days?")
-        assert "Priya lives in Toronto" in prompts[0]
+        hits = await index.search("where does my sister Priya live these days?", k=6)
+        assert "Priya lives in Toronto" in prompts[0], [(h.score, h.text) for h in hits]
         assert (await api.delete(f"/memory/facts/{fact['id']}")).status_code == 204
-        for _ in range(50):
+        for _ in range(600):
             if not await index.count("fact"):
                 break
             await asyncio.sleep(0.05)
+        assert not await index.count("fact"), "the deleted fact is still in the vector index"
         await say(api, stream, session["id"], "where does my sister Priya live these days?")
     assert "Toronto" not in prompts[1]
 

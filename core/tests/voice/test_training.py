@@ -21,7 +21,14 @@ from voice.training.audio_io import audio_files, decode
 from voice.training.evaluate import false_triggers_per_hour, trigger_times
 from voice.training.mlp import N_FEATURES, N_FRAMES, WakeMLP
 from voice.training.phrases import WAKE_PHRASES
-from voice.training.pipeline import TrainConfig, evaluate_only, run
+from voice.training.pipeline import (
+    TrainConfig,
+    _cache_file,
+    _load_dataset,
+    _save_dataset,
+    evaluate_only,
+    run,
+)
 
 onnx = pytest.importorskip("onnx")
 
@@ -169,6 +176,31 @@ def test_pipeline_end_to_end(wake_models: Path, tmp_path: Path) -> None:
     assert not failed.passed and "recall" in failed.problems[0]
     assert json.loads(output.with_suffix(".json").read_text())["passed"] is True, "kept"
 
+    # With a cache folder, the data is built once; a retry with other training settings reuses it.
+    cache = tmp_path / "cache"
+    first: list[str] = []
+    run(
+        config,
+        synth=FixtureSynth(),
+        feature_models=features,
+        output=output,
+        log=first.append,
+        cache_dir=cache,
+    )
+    assert any("Saved the training data" in line for line in first)
+    retry: list[str] = []
+    retried = TrainConfig(**{**config.__dict__, "steps": 50})
+    run(
+        retried,
+        synth=FixtureSynth(),
+        feature_models=features,
+        output=output,
+        log=retry.append,
+        cache_dir=cache,
+    )
+    assert any("Reusing the saved training data" in line for line in retry)
+    assert not any("positives 500" in line for line in retry)
+
 
 def test_cli_parses() -> None:
     import importlib.util
@@ -182,3 +214,29 @@ def test_cli_parses() -> None:
     spec.loader.exec_module(module)
     args = module.build_parser().parse_args(["--smoke", "--eval-minutes", "2", "--seed", "3"])
     assert (args.smoke, args.eval_minutes, args.seed) == (True, 2.0, 3)
+
+
+def test_training_data_is_cached_and_reloaded(tmp_path: Path) -> None:
+    x = np.random.default_rng(0).random((5, N_FRAMES, N_FEATURES)).astype(np.float32)
+    y = np.asarray([1.0, 0.0, 0.0, 1.0, 0.0])
+    counts = {"positive": 2, "speech": 3}
+    holdout = [np.arange(10, dtype=np.int16), np.arange(7, dtype=np.int16)]
+    path = tmp_path / "cache" / "dataset.npz"
+    _save_dataset(path, x, y, counts, holdout)
+    loaded = _load_dataset(path)
+    assert loaded is not None
+    lx, ly, lcounts, lholdout = loaded
+    assert np.array_equal(lx, x) and np.array_equal(ly, y) and lcounts == counts
+    assert [len(h) for h in lholdout] == [10, 7]
+    path.write_bytes(b"not a numpy file")
+    assert _load_dataset(path) is None  # a damaged file is rebuilt, never trusted
+    assert _load_dataset(tmp_path / "missing.npz") is None
+
+
+def test_cache_name_follows_the_data_settings(tmp_path: Path) -> None:
+    synth = FixtureSynth()
+    a = _cache_file(TrainConfig(), synth, [], [], tmp_path)
+    b = _cache_file(TrainConfig(positives=10), synth, [], [], tmp_path)
+    c = _cache_file(TrainConfig(steps=1), synth, [], [], tmp_path)  # steps do not change the data
+    assert a is not None and b is not None and a != b and a == c
+    assert _cache_file(TrainConfig(), synth, [], [], None) is None

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import time
 from collections.abc import Callable
@@ -112,6 +113,7 @@ def run(
     feature_models: tuple[Path, Path],
     output: Path,
     log: Log = print,
+    cache_dir: Path | None = None,
 ) -> Report:
     rng = np.random.default_rng(config.seed)
     features = FeaturePipeline(*feature_models)
@@ -137,70 +139,96 @@ def run(
         log(f"  your recordings of the wake phrase: {len(recorded)}")
 
     # -- examples ---------------------------------------------------------------------
-    log("Synthesizing and augmenting examples …")
-    x_rows: list[npt.NDArray[np.float32]] = []
-    y_rows: list[float] = []
-    counts: dict[str, int] = {}
-    holdout: list[Int16] = []
+    def build() -> tuple[
+        npt.NDArray[np.float32], npt.NDArray[np.float64], dict[str, int], list[Int16]
+    ]:
+        log("Synthesizing and augmenting examples …")
+        x_rows: list[npt.NDArray[np.float32]] = []
+        y_rows: list[float] = []
+        counts: dict[str, int] = {}
+        holdout: list[Int16] = []
 
-    def add(kind: str, clip: npt.NDArray[np.float32], label: float, *, align_end: bool) -> None:
-        placed = aug.place(_crop(clip, rng), rng, align_end=align_end)
-        x_rows.append(
-            _last_frames(features, aug.to_int16(aug.augment(placed, rng, background=background)))
-        )
-        y_rows.append(label)
-        counts[kind] = counts.get(kind, 0) + 1
+        def add(kind: str, clip: npt.NDArray[np.float32], label: float, *, align_end: bool) -> None:
+            placed = aug.place(_crop(clip, rng), rng, align_end=align_end)
+            x_rows.append(
+                _last_frames(
+                    features, aug.to_int16(aug.augment(placed, rng, background=background))
+                )
+            )
+            y_rows.append(label)
+            counts[kind] = counts.get(kind, 0) + 1
 
-    def wake_clip() -> npt.NDArray[np.float32]:
-        if recorded and rng.random() < 0.3:
-            return recorded[int(rng.integers(0, len(recorded)))]
-        return synth.say(str(rng.choice(WAKE_PHRASES)), rng)
+        def wake_clip() -> npt.NDArray[np.float32]:
+            if recorded and rng.random() < 0.3:
+                return recorded[int(rng.integers(0, len(recorded)))]
+            return synth.say(str(rng.choice(WAKE_PHRASES)), rng)
 
-    for _ in range(config.holdout):
-        holdout.append(aug.to_int16(synth.say(str(rng.choice(WAKE_PHRASES)), rng) * 0.5))
-    for i in range(config.positives):
-        add("positive", wake_clip(), 1.0, align_end=True)
-        if (i + 1) % 500 == 0:
-            log(f"  positives {i + 1}/{config.positives}")
-    for _ in range(config.truncated):  # "hey san…" must not wake Santro
-        clip = wake_clip()
-        add("truncated", clip[: int(len(clip) * rng.uniform(0.35, 0.7))], 0.0, align_end=True)
-    for _ in range(config.adversarial):
-        add(
-            "adversarial",
-            synth.say(str(rng.choice(ADVERSARIAL)), rng),
-            0.0,
-            align_end=bool(rng.random() < 0.5),
-        )
-    for _ in range(config.speech):
-        add("speech", synth.say(str(rng.choice(SPEECH)), rng), 0.0, align_end=False)
-    if config.conversation:  # windows cut from continuous conversation, like live audio
-        talk = _conversation(synth, rng, config.conversation * 1.2)
-        for _ in range(config.conversation):
-            start = int(rng.integers(0, max(1, len(talk) - aug.CLIP_SAMPLES)))
-            add("conversation", talk[start : start + aug.CLIP_SAMPLES], 0.0, align_end=False)
-    for _ in range(config.noise):
-        kind = str(rng.choice(["white", "pink", "brown", "silence"]))
-        base = (
-            np.zeros(aug.CLIP_SAMPLES, np.float32)
-            if kind == "silence"
-            else aug.noise(kind, aug.CLIP_SAMPLES, rng) * 0.05
-        )
-        add("noise", base, 0.0, align_end=False)
-    for source in background[: max(1, config.speech // 2)] if background else []:
-        for _ in range(max(1, config.speech // (2 * max(1, len(background))))):
-            add("your_audio", _crop(source, rng), 0.0, align_end=False)
-    x = np.stack(x_rows).astype(np.float32)
-    y = np.asarray(y_rows, dtype=np.float64)
-    if config.negative_features is not None:
-        bank = np.load(config.negative_features, mmap_mode="r")
-        take = min(config.extra_negative_features, len(bank))
-        rows = np.sort(rng.choice(len(bank), take, replace=False))
-        extra = np.asarray(bank[rows], dtype=np.float32)[:, -N_FRAMES:, :]
-        x = np.concatenate([x, extra])
-        y = np.concatenate([y, np.zeros(len(extra))])
-        counts["precomputed_negative"] = len(extra)
-        log(f"  precomputed negatives: {len(extra)}")
+        for _ in range(config.holdout):
+            holdout.append(aug.to_int16(synth.say(str(rng.choice(WAKE_PHRASES)), rng) * 0.5))
+        for i in range(config.positives):
+            add("positive", wake_clip(), 1.0, align_end=True)
+            if (i + 1) % 500 == 0:
+                log(f"  positives {i + 1}/{config.positives}")
+
+        def progress(kind: str, i: int, total: int) -> None:
+            if (i + 1) % 500 == 0 or i + 1 == total:
+                log(f"  {kind} {i + 1}/{total}")
+
+        for i in range(config.truncated):  # "hey san…" must not wake Santro
+            clip = wake_clip()
+            add("truncated", clip[: int(len(clip) * rng.uniform(0.35, 0.7))], 0.0, align_end=True)
+            progress("cut-off phrases", i, config.truncated)
+        for i in range(config.adversarial):
+            add(
+                "adversarial",
+                synth.say(str(rng.choice(ADVERSARIAL)), rng),
+                0.0,
+                align_end=bool(rng.random() < 0.5),
+            )
+            progress("near-miss phrases", i, config.adversarial)
+        for i in range(config.speech):
+            add("speech", synth.say(str(rng.choice(SPEECH)), rng), 0.0, align_end=False)
+            progress("everyday sentences", i, config.speech)
+        if config.conversation:  # windows cut from continuous conversation, like live audio
+            talk = _conversation(synth, rng, config.conversation * 1.2, log=log)
+            for _ in range(config.conversation):
+                start = int(rng.integers(0, max(1, len(talk) - aug.CLIP_SAMPLES)))
+                add("conversation", talk[start : start + aug.CLIP_SAMPLES], 0.0, align_end=False)
+        log("  noise clips …")
+        for _ in range(config.noise):
+            kind = str(rng.choice(["white", "pink", "brown", "silence"]))
+            base = (
+                np.zeros(aug.CLIP_SAMPLES, np.float32)
+                if kind == "silence"
+                else aug.noise(kind, aug.CLIP_SAMPLES, rng) * 0.05
+            )
+            add("noise", base, 0.0, align_end=False)
+        for source in background[: max(1, config.speech // 2)] if background else []:
+            for _ in range(max(1, config.speech // (2 * max(1, len(background))))):
+                add("your_audio", _crop(source, rng), 0.0, align_end=False)
+        x = np.stack(x_rows).astype(np.float32)
+        y = np.asarray(y_rows, dtype=np.float64)
+        if config.negative_features is not None:
+            bank = np.load(config.negative_features, mmap_mode="r")
+            take = min(config.extra_negative_features, len(bank))
+            rows = np.sort(rng.choice(len(bank), take, replace=False))
+            extra = np.asarray(bank[rows], dtype=np.float32)[:, -N_FRAMES:, :]
+            x = np.concatenate([x, extra])
+            y = np.concatenate([y, np.zeros(len(extra))])
+            counts["precomputed_negative"] = len(extra)
+            log(f"  precomputed negatives: {len(extra)}")
+        return x, y, counts, holdout
+
+    cache_file = _cache_file(config, synth, background, recorded, cache_dir)
+    cached = _load_dataset(cache_file)
+    if cached is not None and cache_file is not None:
+        log(f"Reusing the saved training data ({cache_file.name}); delete it to rebuild.")
+        x, y, counts, holdout = cached
+    else:
+        x, y, counts, holdout = build()
+        if cache_file is not None:
+            _save_dataset(cache_file, x, y, counts, holdout)
+            log(f"Saved the training data to {cache_file.name} for faster retries.")
     lap("data")
 
     # -- train ------------------------------------------------------------------------
@@ -224,7 +252,9 @@ def run(
         miner = WakeWordDetector(
             WakeWordFiles(feature_models[0], feature_models[1], candidate, "hey_santro", False)
         )
-        mining_audio = aug.to_int16(_conversation(synth, rng, config.mining_minutes * 60))
+        mining_audio = aug.to_int16(
+            _conversation(synth, rng, config.mining_minutes * 60, log=log, label="mining")
+        )
         mined = mine_false_windows(miner, mining_audio, threshold=config.mining_threshold)
         log(f"Hard negatives mined from {config.mining_minutes:g} min of speech: {len(mined)}")
         counts["mined"] = len(mined)
@@ -307,15 +337,94 @@ def run(
     return report
 
 
+_DATA_FIELDS = (
+    "positives",
+    "truncated",
+    "adversarial",
+    "speech",
+    "conversation",
+    "noise",
+    "holdout",
+    "seed",
+    "extra_negative_features",
+)
+
+
+def _cache_file(
+    config: TrainConfig,
+    synth: Synth,
+    background: list[npt.NDArray[np.float32]],
+    recorded: list[npt.NDArray[np.float32]],
+    cache_dir: Path | None,
+) -> Path | None:
+    """Where the generated training data is kept, named after everything that shapes it."""
+    if cache_dir is None:
+        return None
+    key = {name: getattr(config, name) for name in _DATA_FIELDS}
+    key["voices"] = synth.variety
+    key["recorded"] = [len(a) for a in recorded]
+    key["background"] = [len(a) for a in background]
+    key["negative_features"] = str(config.negative_features)
+    digest = hashlib.sha256(json.dumps(key, sort_keys=True).encode()).hexdigest()[:12]
+    return cache_dir / f"dataset-{digest}.npz"
+
+
+def _save_dataset(
+    path: Path,
+    x: npt.NDArray[np.float32],
+    y: npt.NDArray[np.float64],
+    counts: dict[str, int],
+    holdout: list[Int16],
+) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    with tmp.open("wb") as handle:
+        np.savez(
+            handle,
+            x=x,
+            y=y,
+            counts=np.frombuffer(json.dumps(counts).encode(), dtype=np.uint8),
+            holdout=np.concatenate(holdout) if holdout else np.zeros(0, np.int16),
+            holdout_lengths=np.asarray([len(h) for h in holdout], dtype=np.int64),
+        )
+    tmp.replace(path)
+
+
+def _load_dataset(
+    path: Path | None,
+) -> tuple[npt.NDArray[np.float32], npt.NDArray[np.float64], dict[str, int], list[Int16]] | None:
+    if path is None or not path.exists():
+        return None
+    try:
+        with np.load(path) as data:
+            counts = {str(k): int(v) for k, v in json.loads(data["counts"].tobytes()).items()}
+            cuts = np.cumsum(data["holdout_lengths"])[:-1]
+            holdout = [h.astype(np.int16) for h in np.split(data["holdout"], cuts)]
+            if not len(data["holdout_lengths"]):
+                holdout = []
+            return data["x"], data["y"], counts, holdout
+    except (OSError, ValueError, KeyError):
+        return None  # a damaged file is rebuilt, not trusted
+
+
 def _conversation(
-    synth: Synth, rng: np.random.Generator, seconds: float
+    synth: Synth,
+    rng: np.random.Generator,
+    seconds: float,
+    *,
+    log: Log | None = None,
+    label: str = "conversation",
 ) -> npt.NDArray[np.float32]:
     """Continuous speech (everyday sentences and near misses) with pauses, at varied levels."""
     target = int(seconds * SAMPLE_RATE)
     parts: list[npt.NDArray[np.float32]] = []
     total = 0
     phrases = SPEECH + ADVERSARIAL
+    next_report = 0.1
     while total < target:
+        if log is not None and total >= next_report * target:
+            log(f"  {label}: {round(100 * total / target)}% of {seconds / 60:.0f} min of speech")
+            next_report += 0.1
         speech = synth.say(str(rng.choice(phrases)), rng)
         level = 10 ** (rng.uniform(-24, -10) / 20) / (aug.rms(speech) + 1e-9)
         gap = np.zeros(int(rng.uniform(0.1, 1.5) * SAMPLE_RATE), dtype=np.float32)
