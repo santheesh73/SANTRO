@@ -240,3 +240,20 @@ def test_cache_name_follows_the_data_settings(tmp_path: Path) -> None:
     c = _cache_file(TrainConfig(steps=1), synth, [], [], tmp_path)  # steps do not change the data
     assert a is not None and b is not None and a != b and a == c
     assert _cache_file(TrainConfig(), synth, [], [], None) is None
+
+
+def test_an_empty_audio_folder_stops_before_the_long_synthesis(
+    wake_models: Path, tmp_path: Path
+) -> None:
+    features = (
+        wake_models / "openwakeword" / "melspectrogram.onnx",
+        wake_models / "openwakeword" / "embedding_model.onnx",
+    )
+    empty = tmp_path / "recordings"
+    empty.mkdir()
+    for option, config in (
+        ("--positives-dir", TrainConfig(positives_dir=empty)),
+        ("--negatives-dir", TrainConfig(negatives_dir=tmp_path / "missing")),
+    ):
+        with pytest.raises(ValueError, match=option):
+            run(config, synth=FixtureSynth(), feature_models=features, output=tmp_path / "m.onnx")
