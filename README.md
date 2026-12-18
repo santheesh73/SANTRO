@@ -48,6 +48,16 @@ by the setup scripts (`scripts/setup.ps1`, `scripts/setup.sh`), or from `profile
 uv run santro
 ```
 
+To run it without keeping a terminal open, start it in the background, or have it start at
+every login (a small file in your Startup folder, LaunchAgents or autostart; remove it any time):
+
+```bash
+uv run santro start
+uv run santro service install
+uv run santro service status
+uv run santro service uninstall
+```
+
 The app connects with the token in `~/.santro/auth_token`. To check the whole system end to
 end (chat, an approval, the kill switch and a brief, on a throwaway home folder):
 

@@ -20,6 +20,7 @@ from santro.config import CoreEnv, SettingsError, SettingsStore, get_paths
 from santro.config.token import ensure_token
 from santro.observability import configure_logging
 from santro.observability.console import utf8_stdio
+from santro.service import Entry
 from santro.storage import open_database
 
 HOST = "127.0.0.1"
@@ -142,6 +143,53 @@ def register_core_commands(app: typer.Typer) -> None:
 
         env = CoreEnv()
         done(checks.main(get_paths(env.home), env, as_json=as_json))
+
+    @app.command()
+    def start() -> None:
+        """Start the core in the background (no terminal window needed)."""
+        from santro import service
+
+        command = service.launch_command(service.current_platform())
+        if service.start_detached(command, DEFAULT_PORT):
+            print(f"Santro is running on {HOST}:{DEFAULT_PORT}.")
+            return
+        print(
+            "error: Santro did not start in 30 s. Run `santro serve` to see why.", file=sys.stderr
+        )
+        raise typer.Exit(1)
+
+    svc = typer.Typer(help="Start Santro automatically when you log in.", no_args_is_help=True)
+    app.add_typer(svc, name="service")
+
+    def autostart_entry() -> Entry:
+        from santro import service
+
+        platform = service.current_platform()
+        return service.entry(platform, service.launch_command(platform), Path.home())
+
+    @svc.command("install")
+    def service_install() -> None:
+        """Run Santro in the background at every login."""
+        from santro import service
+
+        print(f"Santro will start at login ({service.install(autostart_entry())}).")
+
+    @svc.command("uninstall")
+    def service_uninstall() -> None:
+        """Stop starting Santro at login."""
+        from santro import service
+
+        removed = service.uninstall(autostart_entry())
+        print("Removed." if removed else "Santro was not set to start at login.")
+
+    @svc.command("status")
+    def service_status() -> None:
+        """Say whether it starts at login and whether it is running now."""
+        from santro import service
+
+        item = autostart_entry()
+        print(f"Starts at login : {'yes' if service.installed(item) else 'no'} ({item.path})")
+        print(f"Running now     : {'yes' if service.is_running(DEFAULT_PORT) else 'no'}")
 
     auth = typer.Typer(
         help="Connect GitHub or Google (secrets go to the OS keyring).", no_args_is_help=True
