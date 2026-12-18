@@ -123,6 +123,7 @@ def test_trigger_counting_has_a_refractory_period() -> None:
     assert false_triggers_per_hour(2, 1800) == 4.0
 
 
+@pytest.mark.timeout(300)  # four full pipeline runs; a slow Windows runner needs more than 120 s
 def test_pipeline_end_to_end(wake_models: Path, tmp_path: Path) -> None:
     features = (
         wake_models / "openwakeword" / "melspectrogram.onnx",
