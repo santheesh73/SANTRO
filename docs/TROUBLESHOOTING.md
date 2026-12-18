@@ -15,6 +15,9 @@ All of them rotate. Secrets are redacted, so a log is safe to attach to an issue
 
 ## The app says "Core offline"
 
+Santro is not running. Start it with `uv run santro start` (no terminal needed) or run
+`uv run santro service install` once so it starts at every login. Ollama must be running too.
+
 | Cause | Fix |
 |---|---|
 | The core isn't running | `uv run santro` (or `uv run python -m santro`). |
