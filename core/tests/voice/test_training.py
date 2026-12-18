@@ -287,3 +287,29 @@ def test_recorder_keeps_only_clips_with_speech(
     out = tmp_path / "clips"
     assert module.main(["--out", str(out), "--count", "2"]) == 0
     assert sorted(p.name for p in out.glob("*.wav")) == ["hey_santro_001.wav", "hey_santro_002.wav"]
+
+
+def test_background_recorder_saves_chunks_and_skips_silence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import importlib.util
+
+    import voice.mictest as mictest
+
+    script = Path(__file__).parents[3] / "models" / "wakeword" / "record_background.py"
+    spec = importlib.util.spec_from_file_location("record_background", script)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    loud = np.full(512, 4000, dtype=np.int16)
+    silent = np.zeros(512, dtype=np.int16)
+    takes = iter([[loud] * 4, [silent] * 4, [loud] * 4])
+
+    async def fake_record(_device: str | None, _seconds: float) -> list[np.ndarray]:  # type: ignore[type-arg]
+        return next(takes)
+
+    monkeypatch.setattr(mictest, "record", fake_record)
+    out = tmp_path / "bg"
+    assert module.main(["--out", str(out), "--minutes", "15", "--chunk", "5"]) == 0
+    assert sorted(p.name for p in out.glob("*.wav")) == ["background_001.wav", "background_002.wav"]

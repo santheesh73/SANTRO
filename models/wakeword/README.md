@@ -95,6 +95,17 @@ and redoes any clip that is too quiet or has no speech. They are saved as WAV in
 `~/hey_santro_recordings`; train with `--positives-dir` pointing there. A folder given to
 `--positives-dir` or `--negatives-dir` that is missing or empty stops the run at once.
 
+### Recording background audio
+
+Real background sound teaches the model what must **not** wake Santro. To record it from your
+microphone while you work, talk or watch videos (60 minutes by default, saved every five minutes):
+
+```bash
+uv run --extra voice python models/wakeword/record_background.py --out D:\SANTRO\my_background
+```
+
+Then train with `--negatives-dir D:\SANTRO\my_background`. Do not say "hey santro" while it runs.
+
 ## Making it better
 
 | Option | Effect |
