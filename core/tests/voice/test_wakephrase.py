@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
+import pytest
 
 from voice.audio import FRAME_SAMPLES, Int16
 from voice.stt import FakeSTT
@@ -71,3 +74,36 @@ def test_the_summary_counts_each_stage() -> None:
     )
     assert "Missed wakes" in text and "Dropped wakes" in text
     assert summary([]) == "No attempts."
+
+
+@pytest.mark.parametrize(("flags", "hinted"), [([], False), (["--prompt"], True)])
+def test_the_command_line_builds_whisper_with_or_without_the_hint(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    flags: list[str],
+    hinted: bool,
+) -> None:
+    import voice.__main__ as entry
+    import voice.stt
+    import voice.wakephrase
+    from voice.ipc import VoiceConfig
+
+    (tmp_path / "hey_santro.onnx").write_bytes(b"")
+    config = VoiceConfig(model_dir=str(tmp_path), wakeword_dir=str(tmp_path))
+    built: dict[str, object] = {}
+
+    class RecordingSTT(FakeSTT):
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            super().__init__()
+            built.update(kwargs)
+
+    def fake_run(**kwargs: object) -> int:
+        built["attempts"] = kwargs["attempts"]
+        return 0
+
+    monkeypatch.setattr(entry, "_config_from_settings", lambda: config)
+    monkeypatch.setattr(voice.stt, "WhisperSTT", RecordingSTT)
+    monkeypatch.setattr(voice.wakephrase, "run", fake_run)
+    assert entry.main(["wakephrase", "--attempts", "3", *flags]) == 0
+    assert built["attempts"] == 3
+    assert built["initial_prompt"] == ("Hey Santro." if hinted else None)

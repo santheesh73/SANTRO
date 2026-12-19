@@ -226,11 +226,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                 device=config.stt_device,
                 compute_type=config.stt_compute,
                 language=config.language,
-                initial_prompt=None
-                if args.no_prompt
-                else stt_prompt(
+                initial_prompt=stt_prompt(
                     config.wakeword, Path(config.wakeword_dir), verify=config.verify_wake
-                ),
+                )
+                if args.prompt
+                else None,
             ),
         )
     if args.command == "devices":
