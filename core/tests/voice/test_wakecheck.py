@@ -24,6 +24,15 @@ from voice.wakecheck import strip_wake_phrase, stt_prompt
         ("Santro what time is it", "what time is it"),
         ("Hey, tan true, what time is it?", "what time is it?"),  # heard on a real PC
         ("Hey and row, what time is it", "what time is it"),
+        # Whisper base on a real PC, which keeps the consonants but not the spelling:
+        ("Hey Sandrobe, what time is it?", "what time is it?"),
+        ("Please untrub, what time is it?", "what time is it?"),
+        ("this and row what time is it?", "what time is it?"),
+        ("Is Andrew what time is it?", "what time is it?"),
+        ("in the center what time is it?", "what time is it?"),
+        ("central what time is it?", "what time is it?"),
+        ("and draw what time is it?", "what time is it?"),
+        ("Next intro, what time is it?", "what time is it?"),
     ],
 )
 def test_the_phrase_is_found_and_removed(text: str, command: str) -> None:
@@ -40,6 +49,14 @@ def test_the_phrase_is_found_and_removed(text: str, command: str) -> None:
         "",
         "thanks everybody see you next week",
         "hey can do what you said",
+        "that is very interesting to me",
+        "he went to the country side",
+        "turn on the lights please",
+        "so the next thing is to enter the code",
+        "yes that is true",
+        "one two three four",
+        "tell me a story",
+        "10%",
     ],
 )
 def test_other_speech_is_rejected(text: str) -> None:

@@ -21,6 +21,38 @@ NAME_MATCH = 0.6
 JOINED_MATCH = 0.72
 
 
+SOUND_MATCH = 0.75
+SKELETON_MAP = str.maketrans({"d": "t", "z": "s", "c": "s", "q": "k"})
+
+
+def skeleton(text: str) -> str:
+    """The consonants of *text* as they sound: "Andrew" → "ntr", "central" → "sntrl".
+
+    Whisper base cannot spell "Santro" (it writes Sandrobe, untrub, and row, center, central), but
+    it keeps the consonants in order. Vowels, h, w and y are dropped, d/t and c/s are merged, and
+    repeats are collapsed.
+    """
+    letters = [
+        c for c in text.lower().translate(SKELETON_MAP) if c.isalpha() and c not in "aeiouyhw"
+    ]
+    return "".join(c for i, c in enumerate(letters) if i == 0 or c != letters[i - 1])
+
+
+def _is_subsequence(needle: str, haystack: str) -> bool:
+    remaining = iter(haystack)
+    return all(char in remaining for char in needle)
+
+
+def _sound_score(words: str, name: str) -> float:
+    """0 unless every consonant of the name (without its first "s") is heard in order."""
+    target = skeleton(name)
+    heard = skeleton(words)
+    core = target.lstrip("s")
+    if not heard or not _is_subsequence(core, heard):
+        return 0.0
+    return max(SequenceMatcher(None, heard, goal).ratio() for goal in (target, core))
+
+
 def _like(word: str, target: str, minimum: float) -> bool:
     return SequenceMatcher(None, word, target).ratio() >= minimum
 
@@ -60,7 +92,21 @@ def strip_wake_phrase(text: str, wakeword: str) -> str | None:
             return _rest(text, end)
         if _like(word, name, 0.75):
             return _rest(text, end)
-    return None
+    return _by_sound(text, name, spans)
+
+
+def _by_sound(text: str, name: str, spans: list[tuple[str, int]]) -> str | None:
+    """Fall back to how the name sounds: the best one or two of the first words."""
+    best, best_end = SOUND_MATCH, -1
+    for i in range(min(SEARCH_WORDS, len(spans))):
+        for width in (1, 2):
+            group = spans[i : i + width]
+            if len(group) < width:
+                continue
+            score = _sound_score("".join(w for w, _ in group), name)
+            if score >= best and (score > best or best_end < 0 or width == 2):
+                best, best_end = score, group[-1][1]
+    return None if best_end < 0 else _rest(text, best_end)
 
 
 def _rest(text: str, end: int) -> str:
