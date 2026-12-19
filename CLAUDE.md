@@ -49,6 +49,14 @@ imports, even though you write both sides.
   checksum in `core/tests/unit/test_contract_files.py`, plus the app's types (`pnpm gen:types`).
 - Never let a formatter touch `contracts/CONTRACT.md` (ruff excludes `*.md`).
 
+## Commit identity
+
+Commit as **Santheesh S <santheesh737@gmail.com>**, the owner, never as "Claude". Before the first
+commit of a session run `git config user.name "Santheesh S"` and
+`git config user.email "santheesh737@gmail.com"`. Do not add `Co-Authored-By: Claude`,
+`Claude-Session:` or "Generated with Claude Code" lines to commit messages or PR descriptions.
+Never rewrite `main`'s history without the owner asking.
+
 ## Before every commit
 
 ```bash
