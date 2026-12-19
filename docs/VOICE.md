@@ -97,6 +97,18 @@ Voice conversations go to a session called **Voice**, like any other chat.
 | Barge-in minimum | 96 ms | consecutive speech before it counts |
 | Barge-in grace | 300 ms | ignored right after playback starts (speaker echo onset) |
 
+### The wake-phrase check
+
+A trained `hey_santro` model is deliberately loose, so it never misses you but also fires on speech
+that sounds close. When it is the model in use, the voice process keeps the last 2.5 s of audio,
+and after you stop speaking Whisper transcribes it together with your request. The utterance is
+used only if the text starts with "hey santro" or something close (Santro, Sandro, Centro, "heysantro").
+Otherwise it is dropped (`voice.wake_rejected` in `voice.jsonl`) and nothing reaches the core. Saying
+only "Hey Santro" makes Santro wait for the request. The check is off for the `hey_jarvis` fallback and
+can be turned off with `verify_wake = false` in the voice config. Cost: a false wake still shows
+"listening" for a moment and costs one transcription, and a real request carries about a second of
+extra audio into Whisper.
+
 ## Privacy
 
 - The voice process binds two random ports on `127.0.0.1` only, and every command must carry a

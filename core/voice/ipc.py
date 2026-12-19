@@ -82,6 +82,8 @@ class VoiceConfig(_Model):
     sensitivity: float = Field(0.5, ge=0, le=1)
     barge_in: bool = True
     ptt_only: bool = False
+    verify_wake: bool = True
+    """With a trained wake word, drop utterances whose transcript does not start with it."""
     stt_model: str = "base"
     stt_device: Literal["auto", "cpu", "cuda"] = "cpu"
     stt_compute: str = "int8"
