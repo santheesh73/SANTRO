@@ -60,9 +60,9 @@ def _like(word: str, target: str, minimum: float) -> bool:
 def stt_prompt(wakeword: str, wakeword_dir: Path, *, verify: bool = True) -> str | None:
     """Whisper's ``initial_prompt``: the wake phrase itself, spelled the way it should come out.
 
-    Without it the base model writes "Santro" as "Sandro", "tantrum", "intro" or "and row", which
-    the phrase check then rightly cannot match. Only used when a trained model is installed
-    (``hey_santro.onnx``) and the check is on; the ``hey_jarvis`` fallback needs neither.
+    Not used by the live pipeline. Tried on a real PC it made Whisper treat "Hey Santro." as text
+    already said, so "hey santro, what time is it" came out as "What time is it?" (D170). Kept
+    for ``python -m voice wakephrase --prompt``, to compare on another voice or model size.
     """
     if not verify or not (wakeword_dir / f"{wakeword}.onnx").exists():
         return None

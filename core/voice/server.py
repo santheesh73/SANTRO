@@ -126,8 +126,6 @@ def build_engines(config: VoiceConfig, fake: FakeOptions | None) -> Engines:
         raise FileNotFoundError(
             "Voice models missing: " + ", ".join(absent) + ". Run `uv run python -m voice setup`."
         )
-    from voice.wakecheck import stt_prompt
-
     model_dir = Path(config.model_dir)
     tts = build_bank(config, None)
     return Engines(
@@ -141,9 +139,6 @@ def build_engines(config: VoiceConfig, fake: FakeOptions | None) -> Engines:
             device=config.stt_device,
             compute_type=config.stt_compute,
             language=config.language,
-            initial_prompt=stt_prompt(
-                config.wakeword, Path(config.wakeword_dir), verify=config.verify_wake
-            ),
         ),
         tts=tts,
         player=SoundDevicePlayer(config.output_device),
