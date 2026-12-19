@@ -76,6 +76,20 @@ uv run python models/wakeword/train_hey_santro.py --eval-only --eval-minutes 60 
 If it passes, copy it over `hey_santro.onnx` and set `[voice] sensitivity = 0.0`, which is the live
 score of 0.8 (`0.8 - 0.6 × sensitivity`). Retrain only if no threshold passes.
 
+### Using a model that failed the false-wake gate
+
+The gate (1 false wake per hour) is strict because a false wake used to start a request.
+With the wake-phrase check (`docs/VOICE.md`) a false wake only costs a moment of "listening", so
+a candidate with high recall can be installed by hand. Copy it and use a high threshold
+(`[voice] sensitivity = 0.0` means a score of 0.8):
+
+```bash
+Copy-Item $HOME\.santro\wakeword\hey_santro.candidate.onnx $HOME\.santro\wakeword\hey_santro.onnx
+```
+
+Then watch `voice.wake_rejected` in `~/.santro/logs/voice.jsonl` to see how often it fires falsely.
+To go back to "hey jarvis", delete `hey_santro.onnx`.
+
 ## Retrying quickly
 
 The generated training data is saved next to the model (`~/.santro/wakeword/cache/dataset-*.npz`,

@@ -48,10 +48,13 @@ from voice.ptt import PushToTalk
 from voice.stt import Transcriber
 from voice.vad import Segmenter, SpeechDetector, VadEvent
 from voice.voicebank import Rendered, VoiceBank
+from voice.wakecheck import strip_wake_phrase
 
 log = structlog.get_logger(__name__)
 
 PREROLL_MS = 320
+WAKE_AUDIO_MS = 2500
+"""Audio kept while idle, so the wake phrase itself can be transcribed and checked."""
 LEVEL_INTERVAL_MS = 64  # ≤ 20 Hz (contract §5)
 THINKING_TIMEOUT_S = 45.0
 
@@ -83,6 +86,8 @@ class _Utterance:
     speech_started: float | None = None
     last_partial: float = 0.0
     partial_text: str = ""
+    verify: bool = False
+    """The transcript must start with the wake phrase, or the wake word was a false alarm."""
 
 
 @dataclass(frozen=True)
@@ -124,6 +129,8 @@ class VoicePipeline:
         self._stt_pool = ThreadPoolExecutor(1, thread_name_prefix="stt")
         self._tts_pool = ThreadPoolExecutor(1, thread_name_prefix="tts")
         self._preroll: deque[Int16] = deque(maxlen=PREROLL_MS // FRAME_MS)
+        self._wake_audio: deque[Int16] = deque(maxlen=WAKE_AUDIO_MS // FRAME_MS)
+        self._verify = config.verify_wake and engines.wake.name == config.wakeword
         self._utterance: _Utterance | None = None
         self._partial_busy = False
         self._listen_deadline = 0.0
@@ -208,12 +215,14 @@ class VoicePipeline:
             return
         if self.state == "idle":
             self._preroll.append(frame)
+            if self._verify:
+                self._wake_audio.append(frame)
             if self.config.ptt_only:
                 return
             score = self.engines.wake(frame)
             if score >= self.engines.wake.threshold:
                 self._publish(WakeEvent(score=round(score, 3), model=self.engines.wake.name))
-                self._begin("wake")
+                self._begin("wake", verify=self._verify)
             return
         if self.state == "thinking":
             if now - self._thinking_since > THINKING_TIMEOUT_S:
@@ -223,16 +232,19 @@ class VoicePipeline:
         if self.state == "listening" and self._utterance is not None:
             self._listen(frame, now)
 
-    def _begin(self, trigger: str, *, keep_preroll: bool = False) -> None:
+    def _begin(self, trigger: str, *, keep_preroll: bool = False, verify: bool = False) -> None:
         now = self._clock()
-        self._utterance = _Utterance(id=f"utt_{secrets.token_hex(8)}", trigger=trigger, started=now)
+        self._utterance = _Utterance(
+            id=f"utt_{secrets.token_hex(8)}", trigger=trigger, started=now, verify=verify
+        )
         self.engines.vad.reset()
         self.segmenter.reset()
-        if keep_preroll:
-            self._utterance.audio.extend(self._preroll)
+        if keep_preroll or verify:
+            self._utterance.audio.extend(self._wake_audio if verify else self._preroll)
             self.segmenter.speaking = True
             self._utterance.speech_started = now
         self._preroll.clear()
+        self._wake_audio.clear()
         self._listen_deadline = now + self.config.listen_timeout_s
         self._set_state("listening")
 
@@ -311,6 +323,17 @@ class VoicePipeline:
             if self.state == "thinking":
                 self._set_state("idle")
             return
+        if utterance.verify:
+            command = strip_wake_phrase(text, self.config.wakeword)
+            if command is None:
+                log.info("voice.wake_rejected", audio_ms=len(audio) // 16)
+                if self.state == "thinking":
+                    self._set_state("idle")
+                return
+            if not command:  # only "hey santro": now listen for the request itself
+                self._begin("wake")
+                return
+            text = command
         self._turn_utterance, self._stt_ms = utterance.id, stt_ms
         self._final_sent, self._first_speak = self._clock(), None
         self._publish(

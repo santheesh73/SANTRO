@@ -33,13 +33,16 @@ class Clock:
 
 
 class Harness:
-    def __init__(self, config: VoiceConfig, finals: list[str], player_speed: float) -> None:
+    def __init__(
+        self, config: VoiceConfig, finals: list[str], player_speed: float, wake_name: str = "fake"
+    ) -> None:
         self.clock = Clock()
         self.events: list[Any] = []
         self.stt = FakeSTT(finals, partial="what is")
         self.tts = FakeTTS(ms_per_char=40)
         self.player = FakePlayer(speed=player_speed)
         self.wake = FakeWake(after=3)
+        self.wake.name = wake_name
         self.pipe = VoicePipeline(
             config,
             Engines(
@@ -78,9 +81,12 @@ async def make() -> AsyncIterator[Callable[..., Harness]]:
     made: list[Harness] = []
 
     def factory(
-        finals: list[str] | None = None, player_speed: float = 20.0, **config: Any
+        finals: list[str] | None = None,
+        player_speed: float = 20.0,
+        wake_name: str = "fake",
+        **config: Any,
     ) -> Harness:
-        harness = Harness(VoiceConfig(**config), finals or [], player_speed)
+        harness = Harness(VoiceConfig(**config), finals or [], player_speed, wake_name)
         made.append(harness)
         return harness
 
@@ -255,7 +261,8 @@ async def test_mode_switch_waits_for_the_sentence_boundary(make: Callable[..., H
     h.pipe.end_reply("r")
     await h.until(lambda: h.pipe.state == "speaking")
     h.pipe.set_mode(MODES["work"])  # mid-sentence: no announcement, no earcon
-    await h.until(lambda: bool(h.of("spoken")))
+    # Real-time playback of three sentences is about 4.5 s of audio: wait well past it.
+    await h.until(lambda: bool(h.of("spoken")), timeout=20.0)
     assert h.tts.spoken.count(sentences[0]) == 1, "the playing sentence is not cut or redone"
     by_text = dict(zip(h.tts.spoken, h.tts.speeds, strict=True))
     assert by_text[sentences[0]] == 1.0
@@ -270,3 +277,38 @@ async def test_mode_switch_announces_in_the_new_voice(make: Callable[..., Harnes
     assert h.tts.spoken == ["Hi there, sunshine!"]  # the earcon is generated, not synthesized
     assert h.tts.speeds == [1.05]
     assert h.pipe.mode.id == "light"
+
+
+async def test_trained_wake_word_is_checked_against_the_transcript(
+    make: Callable[..., Harness],
+) -> None:
+    h = make(finals=["Hey Santro, what is the weather"], wake_name="hey_santro")
+    await h.feed(read_wav(fixture("command")))
+    await h.until(lambda: bool(h.of("final")))
+    assert h.of("final")[0].text == "what is the weather"
+
+
+async def test_false_wake_is_dropped_without_reaching_the_core(
+    make: Callable[..., Harness],
+) -> None:
+    h = make(finals=["what is the weather in chennai today"], wake_name="hey_santro")
+    await h.feed(read_wav(fixture("command")))
+    await h.until(lambda: len(h.states()) >= 3)
+    assert h.of("final") == []
+    assert h.states()[:3] == ["listening", "thinking", "idle"]
+
+
+async def test_wake_phrase_alone_waits_for_the_request(make: Callable[..., Harness]) -> None:
+    h = make(finals=["hey santro", "what time is it"], wake_name="hey_santro")
+    await h.feed(read_wav(fixture("command")))
+    await h.feed(SILENCE)
+    await h.until(lambda: bool(h.of("final")))
+    assert [e.text for e in h.of("final")] == ["what time is it"]
+    assert h.states()[:4] == ["listening", "thinking", "listening", "thinking"]
+
+
+async def test_the_check_can_be_turned_off(make: Callable[..., Harness]) -> None:
+    h = make(finals=["what is the weather"], wake_name="hey_santro", verify_wake=False)
+    await h.feed(read_wav(fixture("command")))
+    await h.until(lambda: bool(h.of("final")))
+    assert h.of("final")[0].text == "what is the weather"
