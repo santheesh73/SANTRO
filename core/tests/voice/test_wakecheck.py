@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
-from voice.wakecheck import strip_wake_phrase
+from voice.wakecheck import strip_wake_phrase, stt_prompt
 
 
 @pytest.mark.parametrize(
@@ -20,6 +22,8 @@ from voice.wakecheck import strip_wake_phrase
         ("Hey Santro", ""),
         ("hey santro.", ""),
         ("Santro what time is it", "what time is it"),
+        ("Hey, tan true, what time is it?", "what time is it?"),  # heard on a real PC
+        ("Hey and row, what time is it", "what time is it"),
     ],
 )
 def test_the_phrase_is_found_and_removed(text: str, command: str) -> None:
@@ -35,7 +39,15 @@ def test_the_phrase_is_found_and_removed(text: str, command: str) -> None:
         "the cat sat on the mat and then it left",
         "",
         "thanks everybody see you next week",
+        "hey can do what you said",
     ],
 )
 def test_other_speech_is_rejected(text: str) -> None:
     assert strip_wake_phrase(text, "hey_santro") is None
+
+
+def test_the_whisper_prompt_is_the_phrase_when_the_model_is_installed(tmp_path: Path) -> None:
+    assert stt_prompt("hey_santro", tmp_path) is None
+    (tmp_path / "hey_santro.onnx").write_bytes(b"")
+    assert stt_prompt("hey_santro", tmp_path) == "Hey Santro."
+    assert stt_prompt("hey_santro", tmp_path, verify=False) is None

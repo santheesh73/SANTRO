@@ -173,6 +173,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     phrase.add_argument("--attempts", type=int, default=10)
     phrase.add_argument("--seconds", type=float, default=4.0)
     phrase.add_argument("--device", default=None, help="an input id from `devices`")
+    phrase.add_argument(
+        "--no-prompt", action="store_true", help="transcribe without the wake-phrase hint"
+    )
     latency = sub.add_parser("latency", help="summarise voice_latency_ms from the voice log")
     latency.add_argument("--last", type=int, default=20, help="how many recent turns to show")
     args = parser.parse_args(argv)
@@ -205,6 +208,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return mic_test(device, args.seconds)
     if args.command == "wakephrase":
         from voice.stt import WhisperSTT
+        from voice.wakecheck import stt_prompt
         from voice.wakephrase import run as wake_phrase
 
         config = _config_from_settings()
@@ -222,6 +226,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                 device=config.stt_device,
                 compute_type=config.stt_compute,
                 language=config.language,
+                initial_prompt=None
+                if args.no_prompt
+                else stt_prompt(
+                    config.wakeword, Path(config.wakeword_dir), verify=config.verify_wake
+                ),
             ),
         )
     if args.command == "devices":
