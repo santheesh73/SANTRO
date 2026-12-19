@@ -109,6 +109,18 @@ can be turned off with `verify_wake = false` in the voice config. Cost: a false 
 "listening" for a moment and costs one transcription, and a real request carries about a second of
 extra audio into Whisper.
 
+#### Measuring it on your voice
+
+```bash
+uv run --extra voice python -m voice wakephrase --attempts 10
+```
+
+Stop Santro first (`Get-Process pythonw | Stop-Process`), because only one program can hold the
+microphone. For each attempt, press Enter and say "hey santro, what time is it". It prints the
+model's best score against your threshold, what Whisper heard, and whether the phrase check
+accepts it. The summary tells apart a miss (raise `[voice] sensitivity`) from a dropped wake (the
+model fired but Whisper did not hear the phrase). Nothing is written to the logs.
+
 ## Privacy
 
 - The voice process binds two random ports on `127.0.0.1` only, and every command must carry a

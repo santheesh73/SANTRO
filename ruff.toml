@@ -19,6 +19,7 @@ ignore = [
 "core/santro/observability/doctor.py" = ["T20"]
 "core/voice/__main__.py" = ["T20"]
 "core/voice/mictest.py" = ["T20"]  # `python -m voice mic` prints its verdict
+"core/voice/wakephrase.py" = ["T20"]  # `python -m voice wakephrase` prints its results
 "core/voice/training/audio_io.py" = ["T20"]
 "core/evals/run_evals.py" = ["T20"]
 "models/**" = ["T20"]
