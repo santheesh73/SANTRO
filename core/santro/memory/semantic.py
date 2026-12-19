@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+import threading
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -61,6 +62,7 @@ class SemanticIndex:
         self._db: Any = None
         self._tables: dict[str, Any] = {}
         self._write_lock = asyncio.Lock()
+        self._table_lock = threading.Lock()
 
     # ------------------------------------------------------------------ plumbing
 
@@ -73,33 +75,39 @@ class SemanticIndex:
         return self._db
 
     def _table(self, model: str, dims: int | None) -> Any | None:
-        """Open (or, given ``dims``, create) the table for ``model``."""
-        name = _table_name(model)
-        if name in self._tables:
-            return self._tables[name]
-        db = self._connect()
-        if name in db.list_tables().tables:
-            table = db.open_table(name)
-        elif dims is None:
-            return None
-        else:
-            import pyarrow as pa  # type: ignore[import-untyped]
+        """Open (or, given ``dims``, create) the table for ``model``.
 
-            schema = pa.schema(
-                [
-                    pa.field("id", pa.string()),
-                    pa.field("kind", pa.string()),
-                    pa.field("text", pa.string()),
-                    pa.field("source", pa.string()),
-                    pa.field("source_ref", pa.string()),
-                    pa.field("content_hash", pa.string()),
-                    pa.field("updated_at", pa.string()),
-                    pa.field("vector", pa.list_(pa.float32(), dims)),
-                ]
-            )
-            table = db.create_table(name, schema=schema)
-        self._tables[name] = table
-        return table
+        Runs on worker threads (reads and the writer at once), so it is atomic: a reader that
+        opened the table while it was being created used to cache a handle that never saw the
+        later writes, and recall silently missed new facts.
+        """
+        with self._table_lock:
+            name = _table_name(model)
+            if name in self._tables:
+                return self._tables[name]
+            db = self._connect()
+            if name in db.list_tables().tables:
+                table = db.open_table(name)
+            elif dims is None:
+                return None
+            else:
+                import pyarrow as pa  # type: ignore[import-untyped]
+
+                schema = pa.schema(
+                    [
+                        pa.field("id", pa.string()),
+                        pa.field("kind", pa.string()),
+                        pa.field("text", pa.string()),
+                        pa.field("source", pa.string()),
+                        pa.field("source_ref", pa.string()),
+                        pa.field("content_hash", pa.string()),
+                        pa.field("updated_at", pa.string()),
+                        pa.field("vector", pa.list_(pa.float32(), dims)),
+                    ]
+                )
+                table = db.create_table(name, schema=schema)
+            self._tables[name] = table
+            return table
 
     # ------------------------------------------------------------------ writes
 

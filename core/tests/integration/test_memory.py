@@ -240,6 +240,28 @@ async def test_rest_facts_sync_with_the_vector_index(open_core: Callable[..., An
     assert "Toronto" not in prompts[1]
 
 
+async def test_a_reader_never_pins_a_stale_table_handle(paths: SantroPaths) -> None:
+    """A count or search that opens the table while the first write creates it must not cache a
+    handle that never sees that write (recall used to miss new facts until a restart)."""
+    from santro.memory.semantic import IndexItem
+
+    for n in range(12):
+        index = SemanticIndex(paths.lancedb / f"race{n}", HashingEmbedder())
+        stop = asyncio.Event()
+
+        async def reader(index: SemanticIndex = index, stop: asyncio.Event = stop) -> None:
+            while not stop.is_set():
+                await index.count("fact")
+
+        task = asyncio.create_task(reader())
+        await index.upsert(
+            [IndexItem(id=f"f{n}", kind="fact", text="Priya lives in Toronto", source="fact")]
+        )
+        stop.set()
+        await task
+        assert await index.count("fact") == 1, f"round {n}: the reader's handle is stale"
+
+
 # ----------------------------------------------------------------------------- stores
 
 
