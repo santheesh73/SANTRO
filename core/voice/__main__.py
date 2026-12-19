@@ -174,7 +174,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     phrase.add_argument("--seconds", type=float, default=4.0)
     phrase.add_argument("--device", default=None, help="an input id from `devices`")
     phrase.add_argument(
-        "--no-prompt", action="store_true", help="transcribe without the wake-phrase hint"
+        "--prompt", action="store_true", help="try Whisper with the wake phrase as a hint"
     )
     latency = sub.add_parser("latency", help="summarise voice_latency_ms from the voice log")
     latency.add_argument("--last", type=int, default=20, help="how many recent turns to show")
