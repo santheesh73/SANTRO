@@ -33,10 +33,12 @@ class WhisperSTT:
         device: str = "cpu",
         compute_type: str = "int8",
         language: str | None = None,
+        initial_prompt: str | None = None,
     ) -> None:
         from faster_whisper import WhisperModel
 
         self.language = language
+        self.initial_prompt = initial_prompt
         root = str(whisper_root(model_dir))
         started = time.perf_counter()
         try:
@@ -76,6 +78,7 @@ class WhisperSTT:
             without_timestamps=True,
             condition_on_previous_text=False,
             temperature=0.0,
+            initial_prompt=self.initial_prompt,
         )
         return " ".join(segment.text.strip() for segment in segments).strip()
 
