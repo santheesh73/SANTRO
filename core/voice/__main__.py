@@ -169,6 +169,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     mic = sub.add_parser("mic", help="record a few seconds: does Santro hear you?")
     mic.add_argument("--seconds", type=float, default=3.0)
     mic.add_argument("--device", default=None, help="an input id from `devices`")
+    phrase = sub.add_parser("wakephrase", help="measure the wake word on your own voice")
+    phrase.add_argument("--attempts", type=int, default=10)
+    phrase.add_argument("--seconds", type=float, default=4.0)
+    phrase.add_argument("--device", default=None, help="an input id from `devices`")
     latency = sub.add_parser("latency", help="summarise voice_latency_ms from the voice log")
     latency.add_argument("--last", type=int, default=20, help="how many recent turns to show")
     args = parser.parse_args(argv)
@@ -199,6 +203,27 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         device = args.device or _config_from_settings().input_device
         return mic_test(device, args.seconds)
+    if args.command == "wakephrase":
+        from voice.stt import WhisperSTT
+        from voice.wakephrase import run as wake_phrase
+
+        config = _config_from_settings()
+        return wake_phrase(
+            attempts=args.attempts,
+            seconds=args.seconds,
+            device=args.device or config.input_device,
+            wakeword=config.wakeword,
+            sensitivity=config.sensitivity,
+            model_dir=Path(config.model_dir),
+            wakeword_dir=Path(config.wakeword_dir),
+            stt=WhisperSTT(
+                config.stt_model,
+                model_dir=Path(config.model_dir),
+                device=config.stt_device,
+                compute_type=config.stt_compute,
+                language=config.language,
+            ),
+        )
     if args.command == "devices":
         from voice.capture import list_devices
 
