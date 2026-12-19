@@ -261,7 +261,8 @@ async def test_mode_switch_waits_for_the_sentence_boundary(make: Callable[..., H
     h.pipe.end_reply("r")
     await h.until(lambda: h.pipe.state == "speaking")
     h.pipe.set_mode(MODES["work"])  # mid-sentence: no announcement, no earcon
-    await h.until(lambda: bool(h.of("spoken")))
+    # Real-time playback of three sentences is about 4.5 s of audio: wait well past it.
+    await h.until(lambda: bool(h.of("spoken")), timeout=20.0)
     assert h.tts.spoken.count(sentences[0]) == 1, "the playing sentence is not cut or redone"
     by_text = dict(zip(h.tts.spoken, h.tts.speeds, strict=True))
     assert by_text[sentences[0]] == 1.0
