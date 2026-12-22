@@ -8,13 +8,8 @@ from santro.memory.embeddings import CachedEmbedder, HashingEmbedder, cosine, no
 from santro.memory.episodic import fts_query
 from santro.memory.ingest import chunk_text, is_supported
 from santro.memory.profile import normalize_key
-from santro.memory.writer import (
-    Candidate,
-    contains_secret,
-    parse_candidates,
-    redact_secrets,
-    worth_extracting,
-)
+from santro.memory.redaction import contains_secret, redact_secrets
+from santro.memory.writer import Candidate, parse_candidates, worth_extracting
 
 # ----------------------------------------------------------------------------- secrets
 
@@ -34,6 +29,9 @@ from santro.memory.writer import (
         "4111 1111 1111 1111",
         "card 5500-0000-0000-0004",
         "my password is hunter2",
+        "my password for github is hunter2",
+        "the password to the wifi at home is hunter2",
+        "change my github password to hunter2",
         "the wifi pin: 4821",
         "OTP is 993812",
         "d41d8cd98f00b204e9800998ecf8427e",
@@ -54,6 +52,8 @@ def test_secrets_detected(text: str) -> None:
         "the meeting is on 2026-11-22",
         "1234 5678 9012 3456",  # fails Luhn
         "I have a password manager",
+        "remind me to change my password",
+        "reset my password for github tomorrow",
     ],
 )
 def test_not_secrets(text: str) -> None:

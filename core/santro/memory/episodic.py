@@ -1,4 +1,8 @@
-"""Episodic memory: finished exchanges in SQLite, searchable with FTS5 (BM25)."""
+"""Episodic memory: finished exchanges in SQLite, searchable with FTS5 (BM25).
+
+Later chats read these rows back in their prompt, so secrets are removed before a row is written,
+and an exchange that read outside content is stored without Santro's reply.
+"""
 
 from __future__ import annotations
 
@@ -9,6 +13,7 @@ from datetime import datetime, timedelta
 from sqlalchemy import text
 
 from santro.api.schemas import new_id, utcnow
+from santro.memory.redaction import redact_secrets
 from santro.storage import Database
 from santro.storage.models import EpisodeRow
 
@@ -51,8 +56,8 @@ class EpisodicMemory:
             id=f"epi_{new_id('evt')[4:]}",
             session_id=session_id,
             run_id=run_id,
-            user_text=user_text[:MAX_STORED_CHARS],
-            reply=reply[:MAX_STORED_CHARS],
+            user_text=redact_secrets(user_text)[:MAX_STORED_CHARS],
+            reply=redact_secrets(reply)[:MAX_STORED_CHARS],
             tools=tools,
         )
         async with self._db.session() as s:
@@ -115,4 +120,6 @@ def describe(episode: Episode) -> str:
     day = episode.created_at.strftime("%d %b")
     asked = " ".join(episode.user_text.split())[:160]
     answered = " ".join(episode.reply.split())[:200]
+    if not answered:
+        return f"On {day} you asked “{asked}”"
     return f"On {day} you asked “{asked}” and I answered “{answered}”"

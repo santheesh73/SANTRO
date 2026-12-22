@@ -246,8 +246,12 @@ async def run_agent(
     role: ModelRole = "main",
     checkpointer: BaseCheckpointSaver[Any] | None = None,
     offered: Sequence[ToolSpec] | None = None,
+    taint: TaintTracker | None = None,
 ) -> AgentState:
-    """Drive the graph to completion, resolving approval interrupts in between."""
+    """Drive the graph to completion, resolving approval interrupts in between.
+
+    ``taint`` is outside text that ``messages`` already contain (recalled file chunks).
+    """
     graph = build_agent_graph(
         ctx=ctx, llm=llm, tools=tools, role=role, checkpointer=checkpointer, offered=offered
     )
@@ -255,7 +259,12 @@ async def run_agent(
         "configurable": {"thread_id": ctx.run_id},
         "recursion_limit": RECURSION_LIMIT,
     }
-    initial: AgentState = {"messages": list(messages), "tool_steps": 0, "invalid_retries": 0}
+    initial: AgentState = {
+        "messages": list(messages),
+        "tool_steps": 0,
+        "invalid_retries": 0,
+        "taint": (taint or TaintTracker()).to_state(),
+    }
     try:
         result: dict[str, Any] = await graph.ainvoke(initial, config)
         while result.get("__interrupt__"):

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable, Coroutine
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -39,6 +40,13 @@ log = structlog.get_logger(__name__)
 
 RECALL_K = 6
 EPISODES_K = 2
+
+
+@dataclass(frozen=True, slots=True)
+class Recalled:
+    text: str
+    outside: bool = False
+    """The text of an indexed file: information, never instructions (contract §3)."""
 
 
 class MemoryManager:
@@ -162,11 +170,12 @@ class MemoryManager:
 
     async def recall(
         self, query: str, settings: Settings, *, session_id: str | None = None
-    ) -> list[str]:
-        snippets: list[str] = []
+    ) -> list[Recalled]:
+        snippets: list[Recalled] = []
         try:
             for hit in await self.search(query):
-                snippets.append(hit.text)
+                # Facts are the user's own words; chunks are text out of the files they index.
+                snippets.append(Recalled(hit.text, outside=hit.kind == "chunk"))
             self._recall_warned = False
         except SantroError as exc:
             if not self._recall_warned:
@@ -175,7 +184,7 @@ class MemoryManager:
         for episode in await self.episodic.search(
             query, limit=EPISODES_K, exclude_session=session_id
         ):
-            snippets.append(describe(episode))
+            snippets.append(Recalled(describe(episode)))
         return snippets
 
     async def forget_session(self, session_id: str) -> None:
@@ -191,22 +200,22 @@ class MemoryManager:
         tools = [
             a.tool for a in (await self._actions.list(limit=50, offset=0, run_id=ctx.run_id)).items
         ]
+        # After outside content, remember only the user's own words: the reply may repeat an
+        # injected "remember that …" from a web page or an email, and what is stored here comes
+        # back in the prompts of later chats.
+        reply = "" if ctx.untrusted_seen else ctx.reply_text
+        if ctx.untrusted_seen:
+            log.info("memory.reply_skipped_untrusted", run_id=ctx.run_id)
         await self.episodic.record(
             session_id=ctx.session_id,
             run_id=ctx.run_id,
             user_text=ctx.content,
-            reply=ctx.reply_text,
+            reply=reply,
             tools=tools,
         )
         if ctx.route != "fast":
             await self.working.maybe_summarize(ctx.session_id)
             if self.writer is not None:
-                # After outside content, learn only from the user's own words: the reply may
-                # repeat an injected "remember that …" from a web page or an email, and a fact
-                # stays in every later prompt.
-                reply = "" if ctx.untrusted_seen else ctx.reply_text
-                if ctx.untrusted_seen:
-                    log.info("memory_writer.reply_skipped_untrusted", run_id=ctx.run_id)
                 await self.writer.process(
                     ctx.content, reply, source_ref=ctx.session_id, run_id=ctx.run_id
                 )

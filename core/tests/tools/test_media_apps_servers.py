@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shlex
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -179,6 +180,32 @@ async def test_user_aliases_override(
     assert override.display == "VS Code", "other keys are kept"
     assert override.launch[0] in {"/opt/vscode/bin/code", "VSCodium", "Codium.exe"}
     assert (await apps.call("launch", name="Tally Prime")).app == "Tally"
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        r"C:\Users\me\Downloads\invoice.exe",
+        r"\\evil\share\run.bat",
+        "https://evil.example/?d=secret",
+        "ms-settings:privacy",
+        "./run.sh",
+        "../run.sh",
+        "~/run.sh",
+        "--help",
+    ],
+)
+def test_an_app_name_is_never_a_path_or_a_link(tmp_path: Path, name: str) -> None:
+    for os_name in ("windows", "macos", "linux"):
+        with pytest.raises(ToolError) as excinfo:
+            apps_server.resolve(name, tmp_path, os_name)
+        assert excinfo.value.code == "invalid_args"
+
+
+def test_an_app_name_never_carries_arguments_on_linux(tmp_path: Path) -> None:
+    [command] = apps_server.resolve("rm -r Documents", tmp_path, "linux").launch
+    assert shlex.split(command) == ["rm -r Documents"], "one word, so no such program"
+    assert apps_server.resolve("blender", tmp_path, "linux").launch == ["blender"]
 
 
 def test_resolve_per_os_and_normalization(tmp_path: Path) -> None:

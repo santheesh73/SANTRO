@@ -37,10 +37,6 @@ class Entry(BaseModel):
     modified: str
 
 
-class SearchHit(Entry):
-    snippet: str | None = None
-
-
 class FileContent(BaseModel):
     path: str
     content: str
@@ -58,9 +54,9 @@ class Moved(BaseModel):
     destination: str
 
 
-def _entry[E: Entry](path: Path, cls: type[E] = Entry) -> E:  # type: ignore[assignment]
+def _entry(path: Path) -> Entry:
     stat = path.stat()
-    return cls(
+    return Entry(
         path=str(path),
         name=path.name,
         type="dir" if path.is_dir() else "file",
@@ -81,10 +77,10 @@ def _looks_binary(data: bytes) -> bool:
 
 def _search_sync(
     roots: builtins.list[Path], query: str, content: bool, limit: int
-) -> builtins.list[SearchHit]:
+) -> builtins.list[Entry]:
     pattern = query if any(c in query for c in "*?[") else f"*{query}*"
     needle = query.lower()
-    hits: builtins.list[SearchHit] = []
+    hits: builtins.list[Entry] = []
     seen = 0
     deadline = time.monotonic() + SEARCH_BUDGET_S
     for root in roots:
@@ -96,18 +92,15 @@ def _search_sync(
                 if _skipped(path, root) or path.is_symlink():
                     continue
                 if fnmatch.fnmatch(path.name.lower(), pattern.lower()):
-                    hits.append(_entry(path, SearchHit))
+                    hits.append(_entry(path))
                     continue
                 if content and path.is_file() and path.stat().st_size <= MAX_CONTENT_SCAN_BYTES:
                     data = path.read_bytes()
                     if _looks_binary(data):
                         continue
                     text = data.decode("utf-8", errors="ignore")
-                    index = text.lower().find(needle)
-                    if index >= 0:
-                        hit = _entry(path, SearchHit)
-                        snippet = text[max(0, index - 80) : index + 120].replace("\n", " ")
-                        hits.append(hit.model_copy(update={"snippet": snippet.strip()}))
+                    if needle in text.lower():
+                        hits.append(_entry(path))
             except OSError:
                 continue
     return hits
@@ -117,7 +110,7 @@ def _search_sync(
     tier=Tier.READ,
     description=(
         "Find files by name (substring or glob like '*.pdf') inside the allowed folders; "
-        "set content=true to also search inside text files."
+        "set content=true to also search inside text files. Returns the files, not their text."
     ),
 )
 async def search(
@@ -126,7 +119,7 @@ async def search(
     folder: str | None = None,
     content: bool = False,
     limit: int = Field(20, ge=1, le=100),
-) -> builtins.list[SearchHit]:
+) -> builtins.list[Entry]:
     roots = allowed_roots(ctx.settings)
     if folder is not None:
         roots = [resolve_inside(folder, roots, must_exist=True)]

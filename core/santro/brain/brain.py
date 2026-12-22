@@ -33,6 +33,7 @@ from santro.sessions.manager import SessionManager
 from santro.sessions.runs import RunContext
 from santro.tools.catalog import ToolCatalog
 from santro.tools.gateway import ToolGateway
+from santro.tools.trust import TaintTracker, untrusted_block
 from santro.tools.types import ToolSpec
 from santro.voice_bridge.client import VoiceBridge
 from santro.voice_bridge.voices import VoiceSwitcher
@@ -94,7 +95,7 @@ class SantroBrain:
             await self._fast(ctx, decision.intent)
             return
         mode = decision.mode if decision.mode != "fast" else "chitchat"
-        built, offered = await self._context(ctx, mode)
+        built, offered, taint = await self._context(ctx, mode)
         if mode == "chitchat":
             await self._chitchat(ctx, built)
             return
@@ -108,6 +109,7 @@ class SantroBrain:
                 role=role,
                 checkpointer=self.checkpointer,
                 offered=None if role == "cloud" else offered,
+                taint=taint,
             )
         except SantroError as exc:
             if role != "cloud" or exc.code not in ("unavailable", "timeout"):
@@ -121,6 +123,7 @@ class SantroBrain:
                 role="main",
                 checkpointer=self.checkpointer,
                 offered=offered,
+                taint=taint,
             )
         if ctx.reply_text.strip():
             await ctx.finish_reply()
@@ -131,19 +134,29 @@ class SantroBrain:
 
     async def _context(
         self, ctx: RunContext, mode: str
-    ) -> tuple[list[dict[str, Any]], list[ToolSpec]]:
-        """The first call's messages, and the tools a local model is offered with them."""
+    ) -> tuple[list[dict[str, Any]], list[ToolSpec], TaintTracker]:
+        """The first call's messages, the tools a local model is offered with them, and the
+        outside text (indexed files) that recall already put in the prompt."""
         summary: str | None = None
         memories: list[str] = []
+        taint = TaintTracker()
         if self.memory is not None:
             working = await self.memory.context(ctx.session_id, ctx.message_id)
             history, summary = working.history, working.summary
             try:
-                memories = await self.memory.recall(
+                recalled = await self.memory.recall(
                     ctx.content, ctx.settings, session_id=ctx.session_id
                 )
             except Exception:
                 log.exception("brain.recall_failed")
+                recalled = []
+            for memory in recalled:
+                if memory.outside:
+                    taint.add("memory", memory.text)
+                    memories.append(untrusted_block("indexed_file", memory.text))
+                else:
+                    memories.append(memory.text)
+            ctx.untrusted_seen = ctx.untrusted_seen or taint.tainted
         else:
             history = await self.sessions.recent_messages(ctx.session_id, 21)
             history = [m for m in history if m.id != ctx.message_id]
@@ -183,7 +196,7 @@ class SantroBrain:
                     "Your message is longer than the local model can read at once, "
                     "so I'm using its start and its end.",
                 )
-        return messages, offered
+        return messages, offered, taint
 
     def _style(self, ctx: RunContext) -> str | None:
         """The run's mode overlay, from the settings snapshot taken at ``run.started``."""
