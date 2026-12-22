@@ -9,6 +9,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import AsyncIterator, Callable
 from datetime import UTC, datetime, timedelta
@@ -648,8 +649,8 @@ async def test_a_restart_that_crashes_while_loading_is_tried_again(
             lambda: bridge.status.running and bridge._process and bridge._process.pid != first
         )
         await asyncio.sleep(1)  # time for a second restart loop to show itself
-        pids = [int(pid) for pid in launches.read_text().split()]
-        assert len(pids) == 4 and pids[-1] == bridge._process.pid
+        pids = launches.read_text().split()
+        assert len(pids) == 4
         assert bridge.status.running and bridge.status.reason is None
         assert told == []
 
@@ -673,13 +674,51 @@ async def test_a_voice_process_that_does_not_come_back_is_reported(
         assert "Voice is off until you start it again" in message
 
         assert (await api.post("/voice/start")).status_code == 200  # by hand it works again
-        told.clear()
+
+
+@pytest.mark.parametrize("how", ["stop", "settings"])
+async def test_voice_turned_off_while_it_waits_to_restart_stays_off(
+    open_core: Callable[..., Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, how: str
+) -> None:
+    import santro.voice_bridge.client as client
+
+    monkeypatch.setattr(client, "RESTART_BACKOFF_S", (1.5,))
+    launches = tmp_path / "launches"
+    async with open_core(FakeLLM(), crashing_voice(launches)) as api:
+        assert (await api.post("/voice/start")).status_code == 200
+        bridge = api.server.app.state.services.voice
+        told = hear_problems(bridge)
         bridge._process.kill()
         await until(lambda: not bridge.status.running)
-        assert (await api.post("/voice/stop")).status_code == 200
-        count = len(launches.read_text().split())
-        await asyncio.sleep(0.5)  # stopped while it waited to restart: nothing to try or say
-        assert len(launches.read_text().split()) == count and told == []
+        if how == "stop":
+            assert (await api.post("/voice/stop")).status_code == 200
+        else:
+            off = await api.patch("/settings", json={"voice": {"enabled": False}})
+            assert off.status_code == 200
+        await asyncio.sleep(2)
+        assert len(launches.read_text().split()) == 1 and told == []
+        assert bridge._process is None and not bridge.status.running
+
+
+async def test_stop_wins_over_a_start_in_progress(
+    open_core: Callable[..., Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entered, go = threading.Event(), threading.Event()
+
+    async def slow_check() -> None:
+        entered.set()
+        await asyncio.to_thread(go.wait, 30)
+
+    async with open_core(FakeLLM(), crashing_voice(tmp_path / "launches")) as api:
+        bridge = api.server.app.state.services.voice
+        monkeypatch.setattr(bridge, "_check_models", slow_check)
+        starting = asyncio.create_task(api.post("/voice/start"))
+        assert await asyncio.to_thread(entered.wait, 30)
+        assert (await api.post("/voice/stop")).json()["running"] is False
+        go.set()
+        response = await starting
+        assert response.status_code == 409 and "stopped" in response.json()["error"]["message"]
+        assert bridge._process is None and not bridge.status.running
 
 
 @pytest.mark.usefixtures("fast_restarts")

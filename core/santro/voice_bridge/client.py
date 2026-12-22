@@ -168,9 +168,12 @@ class _Link:
             self._req.setsockopt(zmq.REQ_CORRELATE, 1)
             self._req.connect(self._rep_url)
         self._req.send(raw)
-        if self._req.poll(int(wait_s * 1000)):
-            reply: bytes = self._req.recv()
-            return reply
+        deadline = time.monotonic() + wait_s
+        # In slices, so that close() finds this thread free: a socket belongs to one thread.
+        while not self._stop.is_set() and (left := deadline - time.monotonic()) > 0:
+            if self._req.poll(min(100, int(left * 1000) + 1)):
+                reply: bytes = self._req.recv()
+                return reply
         return None
 
     async def request(self, raw: bytes, wait_s: float) -> bytes | None:
@@ -342,20 +345,22 @@ class VoiceBridge:
 
     async def start(self) -> VoiceStatus:
         """Start voice (the user or settings asked): the restart budget starts afresh."""
+        self._require_available()
+        self._wanted = True
         status = await self._start()
         self._restarts = 0
         return status
 
     async def _start(self) -> VoiceStatus:
-        self._require_available()
         async with self._starting:
-            self._wanted = True
+            self._still_wanted()
             if self._process is not None and self._process.returncode is None:
                 return await self._listen()
             await self._check_models()
             await self._terminate()  # what a process that just died left open
             try:
                 process, exited = await self._spawn_process()
+                self._still_wanted()
                 status = await self._listen()
             except BaseException:
                 # Never leave a half-started process or open ZeroMQ sockets behind.
@@ -365,6 +370,10 @@ class VoiceBridge:
             self._supervisor = self._spawn(self._supervise(process, exited))
             log.info("voice.started", pid=process.pid)
             return status
+
+    def _still_wanted(self) -> None:
+        if not self._wanted:  # the microphone must stay off
+            raise SantroError("conflict", "Voice was stopped while it was starting")
 
     async def _listen(self) -> VoiceStatus:
         reply = await self._command_reply("start")
@@ -954,8 +963,8 @@ class VoiceBridge:
             return
         if settings.voice.enabled and not self._status.running:
             await self.start()
-        elif not settings.voice.enabled and self._status.running:
-            await self.stop()
+        elif not settings.voice.enabled and (self._wanted or self._status.running):
+            await self.stop()  # also when it is starting or waiting to be restarted
         elif self._status.running:
             await self._send(self._configure_command(), wait_s=COMMAND_TIMEOUT_S)
 
