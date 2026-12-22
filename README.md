@@ -7,7 +7,7 @@ works offline by default, and has no telemetry.
 |---|---|---|
 | **Santro Core** (`core/`) | Python daemon on `127.0.0.1:7777`: brain, memory, tools, voice, proactive engine | P0–P11 built |
 | **Santro App** (`app/`) | Tauri 2 desktop app, plus plug-ins (`docs/KICKOFF_APP.md`) | C1–C11 built |
-| **Contract** (`contracts/`) | The single interface between the two | v1.8.0 |
+| **Contract** (`contracts/`) | The single interface between the two | v1.10.0 |
 
 ## Quick start
 
@@ -38,7 +38,7 @@ by the setup scripts (`scripts/setup.ps1`, `scripts/setup.sh`), or from `profile
 
 | Profile | For | Pull |
 |---|---|---|
-| `lite` | any CPU | `ollama pull qwen3:4b` and `ollama pull nomic-embed-text` |
+| `lite` | any CPU | `ollama pull qwen3:4b-instruct` and `ollama pull nomic-embed-text` |
 | `balanced` | NVIDIA 4–7 GB, Apple Silicon ≥ 16 GB | `qwen3:8b`, `qwen3:1.7b`, `bge-m3` |
 | `turbo` | NVIDIA ≥ 8 GB | `qwen3:14b`, `qwen3:1.7b`, `bge-m3` |
 

@@ -89,3 +89,15 @@ async def test_cancelled_get_loses_nothing() -> None:
     await asyncio.gather(waiter, return_exceptions=True)
     bus.publish(PongEvent())
     assert (await sub.get()).type == "pong"  # type: ignore[attr-defined]
+
+
+async def test_recover_after_an_overflow() -> None:
+    bus = EventBus()
+    sub = bus.subscribe(maxsize=1)
+    bus.publish(state())
+    bus.publish(state())
+    assert sub.overflowed
+    sub.recover()
+    assert sub.pending() == 0
+    bus.publish(PongEvent())
+    assert (await sub.get()).type == "pong"  # type: ignore[attr-defined]

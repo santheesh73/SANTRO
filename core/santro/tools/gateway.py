@@ -51,9 +51,10 @@ def has_side_effects(tier: Tier) -> bool:
 
 def approval_reason(spec: ToolSpec, *, untrusted_origin: bool) -> str:
     if untrusted_origin:
+        sends = " It sends the details below to a website." if spec.sends else ""
         return (
             f"Santro wants to run {spec.name} ({spec.tier}) after reading external content — "
-            "check that you asked for this."
+            f"check that you asked for this.{sends}"
         )
     return f"Santro wants to run {spec.name} ({spec.tier})."
 
@@ -156,7 +157,12 @@ class ToolGateway:
         except ToolArgsError as exc:
             return PreparedCall(name=name, args={}, error=f"Invalid arguments for {name}: {exc}")
         tracker = taint or TaintTracker()
-        untrusted = tracker.untrusted_origin(valid, has_side_effects=has_side_effects(spec.tier))
+        untrusted = tracker.untrusted_origin(
+            valid,
+            has_side_effects=has_side_effects(spec.tier),
+            sends=spec.sends,
+            user_text=ctx.content,
+        )
         tier = effective_tier(spec.tier, untrusted_origin=untrusted)
         action = await ctx.start_action(name, valid, tier, untrusted_origin=untrusted)
         approval_id: str | None = None
@@ -205,6 +211,7 @@ class ToolGateway:
             return ToolOutcome(
                 ok=False, content=f"Error: {error.message}", status="failed", error=error
             )
+        ctx.acted = ctx.acted or spec.tier != "read"
         try:
             async with asyncio.timeout(spec.timeout_s + 10):
                 result = await self.invoke(call.name, call.args)
@@ -233,7 +240,7 @@ class ToolGateway:
         await ctx.finish_action(call.action_id, "failed", error=error)
         return ToolOutcome(
             ok=False,
-            content=f"Error ({error.code}): {error.message}",
+            content=clip(f"Error ({error.code}): {error.message}"),
             status="failed",
             error=error,
         )

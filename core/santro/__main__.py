@@ -6,6 +6,9 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import getpass
+import json
 import sys
 from collections.abc import Sequence
 from enum import StrEnum
@@ -16,6 +19,7 @@ import typer
 
 from santro import __version__
 from santro.api.schemas import CONTRACT_VERSION
+from santro.api.schemas.models import UserSettings
 from santro.config import CoreEnv, SettingsError, SettingsStore, get_paths
 from santro.config.token import ensure_token
 from santro.observability import configure_logging
@@ -32,9 +36,20 @@ STARTER_TOML = """\
 # the full, documented list. PATCH /api/v1/settings (the app's Settings screen) edits this file.
 
 [user]
-name = "Santheesh"
+name = {name}
 timezone = "{timezone}"
 """
+
+
+def account_name() -> str:
+    """The name of this PC's account, as what Santro calls its owner until they change it."""
+    try:
+        name = getpass.getuser().strip()
+    except (OSError, KeyError, ImportError):
+        name = ""
+    if not name or name.lower() in ("root", "user", "admin", "administrator"):
+        return UserSettings().name
+    return name.title() if name.isupper() or name.islower() else name
 
 
 def local_timezone() -> str:
@@ -58,7 +73,10 @@ async def _init(env: CoreEnv) -> int:
     configure_logging(paths.logs, level=env.log_level, console=False)
     if not paths.config_file.exists():
         paths.config_file.write_text(
-            STARTER_TOML.format(timezone=local_timezone()), encoding="utf-8"
+            STARTER_TOML.format(
+                name=json.dumps(account_name(), ensure_ascii=False), timezone=local_timezone()
+            ),
+            encoding="utf-8",
         )
     ensure_token(paths.auth_token)
     try:
@@ -76,23 +94,45 @@ async def _init(env: CoreEnv) -> int:
     return 0
 
 
+def _who_has(port: int) -> tuple[bool, str]:
+    """Whether the program on Santro's port is Santro (it may still be starting), and a message."""
+    from santro import service
+
+    if service.is_running(port, timeout=service.STARTUP_S):
+        return True, f"Santro is already running on {HOST}:{port}."
+    return False, (
+        f"error: another program uses {HOST}:{port}. Close it and try again "
+        "(`santro doctor` checks the port)."
+    )
+
+
 def _serve(port: int) -> int:
     import uvicorn
 
+    from santro import service
     from santro.app import create_app
 
+    try:
+        sock = service.claim_port(port)  # before anything else: see claim_port
+    except OSError:
+        print(_who_has(port)[1], file=sys.stderr)
+        return 1
     # Contract §0: loopback only. uvicorn picks uvloop automatically where it is installed.
     # Open WebSockets get GRACEFUL_SHUTDOWN_S to close before uvicorn cancels them; then the
     # lifespan stops every subsystem (each bounded, see santro.app.stop_within).
-    uvicorn.run(
-        create_app(),
-        host=HOST,
-        port=port,
-        log_config=None,
-        access_log=False,
-        timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_S,
+    server = uvicorn.Server(
+        uvicorn.Config(
+            create_app(),
+            host=HOST,
+            port=port,
+            log_config=None,
+            access_log=False,
+            timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_S,
+        )
     )
-    return 0
+    with sock, contextlib.suppress(KeyboardInterrupt):
+        server.run(sockets=[sock])
+    return 0 if server.started else 3  # uvicorn's own exit code for a failed startup
 
 
 def _paths(env: CoreEnv) -> int:
@@ -149,13 +189,16 @@ def register_core_commands(app: typer.Typer) -> None:
         """Start the core in the background (no terminal window needed)."""
         from santro import service
 
+        if service.port_taken(DEFAULT_PORT):
+            ours, message = _who_has(DEFAULT_PORT)
+            print(message, file=sys.stdout if ours else sys.stderr)
+            raise typer.Exit(0 if ours else 1)
+        print("Starting Santro…", flush=True)
         command = service.launch_command(service.current_platform())
         if service.start_detached(command, DEFAULT_PORT):
             print(f"Santro is running on {HOST}:{DEFAULT_PORT}.")
             return
-        print(
-            "error: Santro did not start in 30 s. Run `santro serve` to see why.", file=sys.stderr
-        )
+        print("error: Santro did not start. Run `santro serve` to see why.", file=sys.stderr)
         raise typer.Exit(1)
 
     svc = typer.Typer(help="Start Santro automatically when you log in.", no_args_is_help=True)

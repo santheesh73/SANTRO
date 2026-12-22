@@ -68,14 +68,14 @@ async def test_ollama_and_models(ctx: DoctorContext) -> None:
     down = await check_ollama(ctx)
     assert down.status == "fail" and "ollama serve" in (down.fix or "")
 
-    route.mock(return_value=httpx.Response(200, json={"models": [{"name": "qwen3:4b"}]}))
-    missing = await check_ollama(ctx)  # lite: main qwen3:4b, router rules, embed nomic
+    route.mock(return_value=httpx.Response(200, json={"models": [{"name": "qwen3:4b-instruct"}]}))
+    missing = await check_ollama(ctx)  # lite: main qwen3:4b-instruct, router rules, embed nomic
     assert missing.status == "fail" and missing.fix == "ollama pull nomic-embed-text"
 
-    pulled = [{"name": "qwen3:4b"}, {"name": "nomic-embed-text:latest"}]
+    pulled = [{"name": "qwen3:4b-instruct"}, {"name": "nomic-embed-text:latest"}]
     route.mock(return_value=httpx.Response(200, json={"models": pulled}))
     ok = await check_ollama(ctx)
-    assert ok.status == "ok" and "qwen3:4b" in ok.detail
+    assert ok.status == "ok" and "qwen3:4b-instruct" in ok.detail
 
 
 async def test_keyring_probe_leaves_nothing_behind(ctx: DoctorContext) -> None:

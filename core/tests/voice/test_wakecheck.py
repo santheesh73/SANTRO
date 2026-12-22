@@ -6,7 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from voice.wakecheck import strip_wake_phrase, stt_prompt
+from voice.training.phrases import ADVERSARIAL, SPEECH
+from voice.wakecheck import is_echo, strip_wake_phrase, stt_prompt
 
 
 @pytest.mark.parametrize(
@@ -33,6 +34,19 @@ from voice.wakecheck import strip_wake_phrase, stt_prompt
         ("central what time is it?", "what time is it?"),
         ("and draw what time is it?", "what time is it?"),
         ("Next intro, what time is it?", "what time is it?"),
+        ("please and row, what time is it?", "what time is it?"),
+        ("Please, Sandro, what time is it?", "what time is it?"),
+        ("Peace and rho. What time is it?", "What time is it?"),
+        ("A Sandro what time is it?", "what time is it?"),
+        ("Hey, tantrum, what time is it?", "what time is it?"),
+        ("and true what time is it?", "what time is it?"),
+        ("Hey Central, what is your name?", "what is your name?"),
+        ("s and row what time is it?", "what time is it?"),
+        ("is central, what time is it?", "what time is it?"),
+        ("aisandro", ""),
+        ("K-santro, what time is it?", "what time is it?"),
+        ("He is sentrove. What time is it?", "What time is it?"),
+        ("Hey, control, what time is it?", "what time is it?"),
     ],
 )
 def test_the_phrase_is_found_and_removed(text: str, command: str) -> None:
@@ -57,6 +71,14 @@ def test_the_phrase_is_found_and_removed(text: str, command: str) -> None:
         "one two three four",
         "tell me a story",
         "10%",
+        "hey santa what do you bring",
+        "hey sandra how are you",
+        "my friend sandra is visiting this weekend",
+        "my phone battery is almost empty again",
+        "my calendar for tomorrow",
+        "another thing I wanted to say",
+        "and there was nothing left",
+        "and run the tests again",
     ],
 )
 def test_other_speech_is_rejected(text: str) -> None:
@@ -68,3 +90,42 @@ def test_the_whisper_prompt_is_the_phrase_when_the_model_is_installed(tmp_path: 
     (tmp_path / "hey_santro.onnx").write_bytes(b"")
     assert stt_prompt("hey_santro", tmp_path) == "Hey Santro."
     assert stt_prompt("hey_santro", tmp_path, verify=False) is None
+
+
+def test_everyday_speech_hardly_ever_passes() -> None:
+    """A false wake starts anywhere in a conversation, so every point of every sentence counts."""
+    windows = [
+        " ".join(words[i:])
+        for words in (sentence.split() for sentence in SPEECH)
+        for i in range(max(1, len(words) - 3))
+    ]
+    passed = [w for w in windows if strip_wake_phrase(w, "hey_santro") is not None]
+    assert len(passed) <= len(windows) * 0.02, passed
+
+
+def test_near_misses_that_pass_all_sound_like_the_name() -> None:
+    """What text alone can't tell apart: the owner's own "hey santro" is often written "central"."""
+    passed = {p for p in ADVERSARIAL if strip_wake_phrase(p, "hey_santro") is not None}
+    assert {p for p in passed if "santro" not in p} == {
+        "hey sander",
+        "hey central",
+        "hey centre",
+        "hey sentry",
+        "hey centro",
+        "they sent row",
+        "they centre",
+    }
+
+
+def test_the_phrase_can_come_after_santros_own_words() -> None:
+    text = "about thirty one degrees today with hey santro stop"
+    assert strip_wake_phrase(text, "hey_santro") is None
+    assert strip_wake_phrase(text, "hey_santro", anywhere=True) == "stop"
+    assert strip_wake_phrase("it will rain in the evening", "hey_santro", anywhere=True) is None
+
+
+def test_an_echo_is_told_from_a_request() -> None:
+    said = "It's sunny in Chennai, about 31 degrees."
+    assert is_echo("sunny in chennai about", said)
+    assert not is_echo("stop", said), "one or two words are never treated as an echo"
+    assert not is_echo("what about the weather tomorrow", said)

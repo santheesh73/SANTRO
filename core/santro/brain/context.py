@@ -6,24 +6,39 @@ rules, and a closing line says the rules win over style, so a mode can only chan
 
 Budget order when trimming: oldest history first, then memories; the persona, the overlay, the
 tool rules and the current message are always kept.
+
+:func:`fit_messages` then keeps every later call of a run inside the model's window, because tool
+results pile up after the first one.
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+import json
+import re
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from importlib import resources
-from typing import Literal
+from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
 from santro.api.schemas import Fact, Message, Profile, Settings
-from santro.brain.llm import ChatMessage
+from santro.brain.llm import CONTEXT_WINDOW, ChatMessage
 
 RouteMode = Literal["chitchat", "agent", "cloud"]
 
 CONTEXT_BUDGET: dict[Profile, int] = {"turbo": 8192, "balanced": 6144, "lite": 3072}
-"""Prompt tokens per profile (the rest of the model's window is left for the answer)."""
+"""Most tokens the conversation itself may take per profile (long prompts are slow without a GPU).
+Tool definitions come on top, and :data:`PROMPT_LIMIT` caps the two together."""
+REPLY_RESERVE = 1024
+PROMPT_LIMIT = CONTEXT_WINDOW - REPLY_RESERVE
+"""Everything sent to a local model (messages + tool definitions) must fit in this."""
+TOOL_BUDGET = 3000
+"""Tokens for tool definitions (about 22 of the built-in tools)."""
+_DIGITS = re.compile(r"[0-9]")
+_MARKS = re.compile(r"[!-/:-@\[-`{-~]")
+SHORTENED_FLOOR = 600
+"""Characters that always survive when a long message is shortened."""
 HISTORY_TURNS = 20
 STYLE_GUARD = (
     "The mode above changes only your wording and tone. Facts, tool results, approvals, safety "
@@ -37,8 +52,80 @@ def load_prompt(name: str) -> str:
 
 
 def estimate_tokens(text: str) -> int:
-    """Cheap, model-agnostic estimate (~4 characters per token)."""
-    return len(text) // 4 + 4
+    """Cheap estimate of Qwen's token count, checked against its tokenizer: about right for
+    prose, a little high for code and JSON. Digits are a token each, and scripts like Tamil and
+    Hindi take more than one token per character."""
+    digits = len(_DIGITS.findall(text))
+    marks = len(_MARKS.findall(text))
+    other = 0 if text.isascii() else sum(not c.isascii() for c in text)
+    plain = len(text) - digits - marks - other
+    return plain // 4 + digits + (marks * 3 + other * 7) // 5 + 4
+
+
+def tools_tokens(definitions: Sequence[Mapping[str, Any]] | None) -> int:
+    return sum(estimate_tokens(json.dumps(d, ensure_ascii=False)) for d in definitions or ())
+
+
+def message_tokens(message: ChatMessage) -> int:
+    calls = message.get("tool_calls")
+    return estimate_tokens(str(message.get("content") or "")) + (
+        estimate_tokens(json.dumps(calls, ensure_ascii=False)) if calls else 0
+    )
+
+
+_UNTRUSTED_END = "\n</untrusted>"
+
+
+def shorten(content: str, limit: int, *, keep_end: bool = False) -> str:
+    """At most ~``limit`` characters of ``content``. An ``<untrusted>`` block stays closed, so
+    text after it can't be mistaken for part of it."""
+    if len(content) <= limit:
+        return content
+    end = _UNTRUSTED_END if content.endswith(_UNTRUSTED_END) else ""
+    body = content.removesuffix(end)
+    note = "\n…[shortened to fit]"
+    if not keep_end:
+        return body[:limit] + note + end
+    head = limit * 2 // 3
+    return f"{body[:head]}{note}\n{body[-(limit - head) :]}{end}"
+
+
+def fit_messages(messages: Sequence[ChatMessage], limit: int) -> list[ChatMessage]:
+    """``messages`` cut down to ``limit`` tokens, least useful first: older tool results, then the
+    oldest turns, then the latest tool results, then the middle of the user's own message. The
+    system prompt is never touched, and a tool call always keeps its result."""
+    fitted = list(messages)
+
+    def excess() -> int:
+        return sum(message_tokens(m) for m in fitted) - limit
+
+    def cut(index: int, *, keep_end: bool = False) -> None:
+        over = excess()
+        if over > 0:
+            content = str(fitted[index].get("content") or "")
+            size = max(SHORTENED_FLOOR, len(content) - over * 4 - 60)
+            fitted[index] = {
+                **fitted[index],
+                "content": shorten(content, size, keep_end=keep_end),
+            }
+
+    if excess() <= 0:
+        return fitted
+    user = max((i for i, m in enumerate(fitted) if m["role"] == "user"), default=0)
+    last_call = max((i for i, m in enumerate(fitted) if m.get("tool_calls")), default=len(fitted))
+    results = [i for i, m in enumerate(fitted) if m["role"] == "tool"]
+    for index in (i for i in results if i < last_call):
+        cut(index)
+    while user > 1 and excess() > 0:
+        fitted.pop(1)
+        user -= 1
+        results = [i - 1 for i in results]
+        last_call -= 1
+    for index in (i for i in results if i > last_call):
+        cut(index)
+    if fitted[user]["role"] == "user":
+        cut(user, keep_end=True)
+    return fitted
 
 
 def format_now(settings: Settings, now: datetime | None = None) -> str:
@@ -88,10 +175,12 @@ def build_messages(
     summary: str | None = None,
     style: str | None = None,
     budget_tokens: int | None = None,
+    tool_tokens: int = 0,
     now: datetime | None = None,
 ) -> BuiltContext:
-    """Assemble the chat messages for one LLM call within ``budget_tokens``."""
-    budget = budget_tokens or CONTEXT_BUDGET[settings.profile]
+    """Assemble the chat messages for one LLM call within ``budget_tokens`` (default: the
+    profile's budget, or what the tool definitions leave of the model's window if less)."""
+    budget = budget_tokens or min(CONTEXT_BUDGET[settings.profile], PROMPT_LIMIT - tool_tokens)
     memories = list(memories[:MAX_MEMORIES])
     turns = [m for m in history if m.role in ("user", "assistant") and m.content.strip()]
 

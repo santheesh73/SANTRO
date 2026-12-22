@@ -476,6 +476,25 @@ async def test_cloud_falls_back_to_local(brain_core: Callable[..., Any], tmp_pat
     assert reply_of(events) == "Local answer."
 
 
+async def test_a_cloud_run_that_acted_does_not_start_over(
+    brain_core: Callable[..., Any], tmp_path: Path
+) -> None:
+    (tmp_path / "santro.toml").write_text('[cloud]\nenabled = true\nprovider = "gemini"\n')
+    lost = FakeTurn(error=SantroError("unavailable", "connection lost"))
+    fake = FakeLLM()
+    fake.push(FakeTurn(tool_calls=[call("test.read", text="a")]), lost)
+    fake.push(FakeTurn(text="Local answer."))  # it only read: safe to start over
+    fake.push(FakeTurn(tool_calls=[("apps__launch", {"name": "calc"})]), lost)
+    async with brain_core(fake) as api, api.events() as stream:
+        read = await run(api, stream, "plan a study schedule from my notes", mode="cloud")
+        acted = await run(api, stream, "plan my day and open calc", mode="cloud")
+    assert reply_of(read) == "Local answer."
+    assert [a["tool"] for a in actions_of(acted)] == ["apps.launch"]
+    finished = data(acted[-1])
+    assert finished["status"] == "failed"
+    assert "stopped partway (connection lost)" in finished["error"]["message"]
+
+
 async def test_empty_model_reply_gets_a_fallback(brain_core: Callable[..., Any]) -> None:
     fake = FakeLLM()
     fake.push(FakeTurn(text=""))

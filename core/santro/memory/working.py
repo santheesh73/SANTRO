@@ -13,6 +13,7 @@ import structlog
 from santro.api.errors import SantroError
 from santro.api.schemas import Message
 from santro.brain.llm import LLMClient
+from santro.memory.redaction import redact_secrets
 from santro.sessions.manager import SessionManager
 from santro.storage.kv import KeyValueStore
 
@@ -67,7 +68,7 @@ class WorkingMemory:
         new_messages = [
             m for m in page.items[covered:older_count] if m.role in ("user", "assistant")
         ]
-        transcript = "\n".join(f"{m.role}: {m.content[:600]}" for m in new_messages)
+        transcript = "\n".join(f"{m.role}: {redact_secrets(m.content)[:600]}" for m in new_messages)
         previous = stored.get("text", "") if isinstance(stored, dict) else ""
         try:
             completion = await self._llm.complete(

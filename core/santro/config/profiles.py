@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
@@ -37,7 +36,7 @@ PROFILE_MODELS: dict[Profile, ModelSettings] = {
         tts_voice="bm_george",
     ),
     "lite": ModelSettings(
-        main="qwen3:4b",
+        main="qwen3:4b-instruct",
         router=ROUTER_RULES_ONLY,
         embed="nomic-embed-text",
         stt="base",
@@ -46,20 +45,6 @@ PROFILE_MODELS: dict[Profile, ModelSettings] = {
     ),
 }
 
-
-@dataclass(frozen=True, slots=True)
-class SttRuntime:
-    """faster-whisper runtime options per profile (§10 parentheses)."""
-
-    device: Literal["cuda", "cpu", "auto"]
-    compute_type: Literal["float16", "int8"]
-
-
-STT_RUNTIME: dict[Profile, SttRuntime] = {
-    "turbo": SttRuntime(device="cuda", compute_type="float16"),
-    "balanced": SttRuntime(device="auto", compute_type="int8"),
-    "lite": SttRuntime(device="cpu", compute_type="int8"),
-}
 
 ProfileSource = Literal["explicit", "benchmark", "fallback"]
 

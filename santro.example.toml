@@ -4,7 +4,7 @@
 # touching the file: SANTRO__<SECTION>__<KEY>=<json or text>, e.g. SANTRO__VOICE__ENABLED=false.
 
 [user]
-name = "Santheesh"
+name = "friend"                    # what Santro calls you
 # city = "Chennai"
 # latitude = 13.08
 # longitude = 80.27

@@ -9,6 +9,8 @@ import { useCoreClient } from "../../api/useCoreClient";
 import { useConnection } from "../../stores/connection";
 import { useRuns } from "../../stores/runs";
 
+/** What a request ends with when the core goes away before it answers. */
+const LOST = { error: { message: "The connection to Santro was lost. Reconnecting…" } };
 const routes = ["auto", "fast", "agent", "cloud"] as const;
 type RouteChoice = (typeof routes)[number];
 
@@ -93,14 +95,16 @@ export function ChatPage() {
   const select = useCallback(
     async (id: string) => {
       const state = useRuns.getState();
-      if (state.selectedSessionId === id && state.messages.length) return;
-      state.selectSession(id);
+      if (state.selectedSessionId === id && state.loaded) return;
+      if (state.selectedSessionId !== id) state.selectSession(id);
       setProblem(null);
       setMessageCursor(null);
       setMessagesLoading(true);
-      const { data, error } = await client.GET("/api/v1/sessions/{session_id}/messages", {
-        params: { path: { session_id: id }, query: { limit: 100 } },
-      });
+      const { data, error } = await client
+        .GET("/api/v1/sessions/{session_id}/messages", {
+          params: { path: { session_id: id }, query: { limit: 100 } },
+        })
+        .catch(() => ({ data: undefined, error: LOST }));
       setMessagesLoading(false);
       if (error) {
         setProblem(error.error.message);
@@ -131,10 +135,17 @@ export function ChatPage() {
         setSessionsLoaded(true);
         if (error) setProblem(`Couldn't load conversations: ${error.error.message}`);
         if (!data) return;
-        useRuns.getState().setSessions(data.items);
         setSessionCursor(data.next_cursor ?? null);
-        if (!useRuns.getState().selectedSessionId && data.items[0]) void select(data.items[0].id);
-      });
+        const { sessions, selectedSessionId, sending, setSessions } = useRuns.getState();
+        const listed = data.items.some((session) => session.id === selectedSessionId);
+        const open = sessions.find((session) => session.id === selectedSessionId);
+        // A conversation started while the list was loading isn't in it yet.
+        setSessions(open && sending && !listed ? [open, ...data.items] : data.items);
+        const keep = listed || sending || data.next_cursor;
+        const next = (keep && selectedSessionId) || data.items[0]?.id;
+        if (next) void select(next); // after a reconnect this loads the open conversation again
+      })
+      .catch(() => undefined); // offline again: the next connection loads the list
     return () => {
       cancelled = true;
     };
@@ -192,7 +203,7 @@ export function ChatPage() {
       params: { path: { session_id: selectedId }, query: { limit: 100, cursor: messageCursor } },
     });
     if (error) return setProblem(error.error.message);
-    useRuns.getState().setMessages([...data.items, ...useRuns.getState().messages]);
+    useRuns.getState().setMessages(data.items); // they go before the ones already shown
     setMessageCursor(data.next_cursor ?? null);
   }
 
@@ -216,10 +227,12 @@ export function ChatPage() {
     }
     setDraft("");
     useRuns.getState().setSending(true);
-    const result = await client.POST("/api/v1/sessions/{session_id}/messages", {
-      params: { path: { session_id: session.id } },
-      body: { content, mode: route },
-    });
+    const result = await client
+      .POST("/api/v1/sessions/{session_id}/messages", {
+        params: { path: { session_id: session.id } },
+        body: { content, mode: route },
+      })
+      .catch(() => ({ data: undefined, error: LOST }));
     if (result.error) {
       useRuns.getState().setSending(false);
       setDraft(content);

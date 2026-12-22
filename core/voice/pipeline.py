@@ -4,9 +4,13 @@
 idle ──wake word──► listening ──VAD end / PTT release──► thinking ──speak──► speaking ──► idle
   ▲                    ▲  │ (no speech within listen_timeout_s → idle)          │
   └────────────────────┼──┘                                                     │
-                       └───────────────────── barge-in (user talks over TTS) ◄──┘
+                       ├────── barge-in (the wake word is said over the reply) ◄┤
+                       └────── a question was asked (``listen``) ◄──────────────┘
 muted / disabled: frames are dropped
 ```
+
+Only the wake word (or push-to-talk) interrupts a reply. Any-speech barge-in can't work on open
+speakers: the microphone hears Santro, and Santro would interrupt and answer itself.
 
 Engines are injected (real or fake), so the whole machine runs in tests without audio
 hardware. STT and TTS run in worker threads; the frame loop never blocks.
@@ -27,7 +31,6 @@ import numpy as np
 import structlog
 
 from voice.audio import FRAME_MS, Float32, Int16, rms_level, to_float
-from voice.bargein import BargeInDetector
 from voice.capture import AudioSource
 from voice.ipc import (
     BargeInEvent,
@@ -48,13 +51,17 @@ from voice.ptt import PushToTalk
 from voice.stt import Transcriber
 from voice.vad import Segmenter, SpeechDetector, VadEvent
 from voice.voicebank import Rendered, VoiceBank
-from voice.wakecheck import strip_wake_phrase
+from voice.wakecheck import is_echo, strip_wake_phrase
 
 log = structlog.get_logger(__name__)
 
 PREROLL_MS = 320
 WAKE_AUDIO_MS = 2500
 """Audio kept while idle, so the wake phrase itself can be transcribed and checked."""
+INTERRUPT_AUDIO_MS = 1500
+"""Audio checked for the wake phrase while a reply plays: short, so it holds little of the reply."""
+ANSWER_GRACE_S = 0.25
+"""Pause between a question and listening for its answer, so its last word isn't heard."""
 LEVEL_INTERVAL_MS = 64  # ≤ 20 Hz (contract §5)
 THINKING_TIMEOUT_S = 45.0
 
@@ -80,7 +87,7 @@ class Engines:
 @dataclass
 class _Utterance:
     id: str
-    trigger: str  # wake | ptt | barge_in
+    trigger: str  # wake | ptt | barge_in | answer
     started: float
     audio: list[Int16] = field(default_factory=list)
     speech_started: float | None = None
@@ -88,6 +95,8 @@ class _Utterance:
     partial_text: str = ""
     verify: bool = False
     """The transcript must start with the wake phrase, or the wake word was a false alarm."""
+    over: str | None = None
+    """What Santro was saying when it was interrupted (its echo may be in the audio)."""
 
 
 @dataclass(frozen=True)
@@ -99,6 +108,8 @@ class _Sentence:
     """No effects (approvals, errors)."""
     earcon: bool = False
     """Play the mode's switch sound instead of speech."""
+    listen: bool = False
+    """A question: listen for the answer when it ends, without the wake word."""
 
 
 @dataclass
@@ -123,8 +134,9 @@ class VoicePipeline:
         self._publish = publish
         self._clock = clock
         self.state: VoiceState = "idle"
+        self._rest_state: VoiceState = "idle"
+        """Where a reply ends: ``muted`` and ``disabled`` outlast Santro speaking."""
         self.segmenter = Segmenter()
-        self.bargein = BargeInDetector()
         self.ptt = PushToTalk()
         self._stt_pool = ThreadPoolExecutor(1, thread_name_prefix="stt")
         self._tts_pool = ThreadPoolExecutor(1, thread_name_prefix="tts")
@@ -133,10 +145,19 @@ class VoicePipeline:
         self._verify = config.verify_wake and engines.wake.name == config.wakeword
         self._utterance: _Utterance | None = None
         self._partial_busy = False
+        self._saying: str | None = None
+        self._says_name = False
+        """The sentence playing contains the wake phrase, so hearing it means nothing."""
+        self._deaf_until = 0.0
+        """Until then the microphone may still hold the name from the sentence before."""
+        self._interrupting: list[Int16] | None = None
+        """Audio since a wake word heard over a reply, while its transcript is being checked."""
+        self._answer_next = False
         self._listen_deadline = 0.0
         self._thinking_since = 0.0
         self._last_level = 0.0
         self._replies: deque[_Reply] = deque()
+        self._playing: _Reply | None = None
         self._speaker: asyncio.Task[None] | None = None
         self._wake_event = asyncio.Event()
         # latency bookkeeping for the current turn
@@ -155,12 +176,6 @@ class VoicePipeline:
         self.config = config
         self.segmenter = Segmenter(
             threshold=config.vad_threshold, min_silence_ms=config.end_silence_ms
-        )
-        self.bargein = BargeInDetector(
-            threshold=config.barge_in_threshold,
-            min_ms=config.barge_in_min_ms,
-            grace_ms=config.barge_in_grace_ms,
-            enabled=config.barge_in,
         )
         from voice.wakeword import sensitivity_to_threshold
 
@@ -204,20 +219,19 @@ class VoicePipeline:
             source.close()
 
     def on_frame(self, frame: Int16) -> None:
-        if self.state in ("muted", "disabled"):
+        if self._rest_state != "idle":
             return
         now = self._clock()
+        if self._interrupting is not None:
+            self._interrupting.append(frame)
         if self.state == "speaking":
-            prob = self.engines.vad(frame)
-            self._preroll.append(frame)
-            if self.bargein.update(prob, self._ms()):
-                self._barge_in()
+            self._watch_for_interrupt(frame, now)
             return
         if self.state == "idle":
             self._preroll.append(frame)
             if self._verify:
                 self._wake_audio.append(frame)
-            if self.config.ptt_only:
+            if self.config.ptt_only or self._interrupting is not None:
                 return
             score = self.engines.wake(frame)
             if score >= self.engines.wake.threshold:
@@ -231,6 +245,39 @@ class VoicePipeline:
             return
         if self.state == "listening" and self._utterance is not None:
             self._listen(frame, now)
+
+    def _watch_for_interrupt(self, frame: Int16, now: float) -> None:
+        """The wake word over a reply interrupts it. A loose (trained) wake word is checked against
+        the transcript first; until then the reply keeps playing, only quieter."""
+        self._wake_audio.append(frame)
+        if self._interrupting is not None or not self.config.barge_in or self.config.ptt_only:
+            return
+        score = self.engines.wake(frame)
+        if score < self.engines.wake.threshold or self._says_name or now < self._deaf_until:
+            return
+        self._publish(WakeEvent(score=round(score, 3), model=self.engines.wake.name))
+        if not self._verify:
+            self._barge_in([], now)
+            return
+        self._interrupting = []
+        self.engines.player.duck(True)
+        audio = list(self._wake_audio)[-(INTERRUPT_AUDIO_MS // FRAME_MS) :]
+        self._spawn(self._check_interrupt(np.concatenate(audio), now))
+
+    async def _check_interrupt(self, audio: Int16, since: float) -> None:
+        try:
+            text = await asyncio.get_running_loop().run_in_executor(
+                self._stt_pool, lambda: self.engines.stt.transcribe(to_float(audio), partial=False)
+            )
+            if strip_wake_phrase(text, self.config.wakeword, anywhere=True) is None:
+                log.info("voice.wake_rejected", speaking=True)
+            elif self.state in ("speaking", "idle") and self._rest_state == "idle":
+                # (not if push-to-talk or mute came first)
+                self._barge_in(self._interrupting or [], since)
+        finally:
+            self._interrupting = None
+            self.engines.player.duck(False)
+            self.engines.wake.reset()
 
     def _begin(self, trigger: str, *, keep_preroll: bool = False, verify: bool = False) -> None:
         now = self._clock()
@@ -310,6 +357,11 @@ class VoicePipeline:
         audio = np.concatenate(utterance.audio) if utterance.audio else np.zeros(0, np.int16)
         self._spawn(self._final(utterance, audio))
 
+    def _listen_again(self) -> None:
+        """Nothing was asked yet ("hey santro" alone): wait for the request itself."""
+        if self.state == "thinking":
+            self._begin("wake")
+
     async def _final(self, utterance: _Utterance, audio: Int16) -> None:
         loop = asyncio.get_running_loop()
         started = self._clock()
@@ -330,10 +382,20 @@ class VoicePipeline:
                 if self.state == "thinking":
                     self._set_state("idle")
                 return
-            if not command:  # only "hey santro": now listen for the request itself
-                self._begin("wake")
+            if not command:
+                self._listen_again()
                 return
             text = command
+        elif utterance.over is not None and is_echo(text, utterance.over):
+            self._listen_again()
+            return
+        elif self._verify and utterance.trigger in ("answer", "barge_in"):
+            # Not needed here, but often said anyway, or said twice when the reply didn't stop.
+            command = strip_wake_phrase(text, self.config.wakeword)
+            if command == "":
+                self._listen_again()
+                return
+            text = command or text
         self._turn_utterance, self._stt_ms = utterance.id, stt_ms
         self._final_sent, self._first_speak = self._clock(), None
         self._publish(
@@ -355,12 +417,14 @@ class VoicePipeline:
         *,
         voice: ModeVoice | None = None,
         clear: bool = False,
+        listen: bool = False,
     ) -> None:
+        """Queue a sentence. ``listen``: it ends a question, so listen for the answer after it."""
         if self._first_speak is None and self._final_sent is not None:
             self._first_speak = self._clock()
         reply = self._reply_for(reply_id)
         if text.strip():
-            reply.sentences.append(_Sentence(text.strip(), voice, clear))
+            reply.sentences.append(_Sentence(text.strip(), voice, clear, listen=listen))
         reply.final = reply.final or final
         self._ensure_speaker()
 
@@ -428,7 +492,7 @@ class VoicePipeline:
         and a sentence prefetched in the old mode is rendered again in the new one.
         """
         while self._replies:
-            reply = self._replies[0]
+            reply = self._playing = self._replies[0]
             pending: asyncio.Task[tuple[_Sentence, Rendered]] | None = None
             interrupted = False
             while True:
@@ -444,16 +508,16 @@ class VoicePipeline:
                     pending = asyncio.ensure_future(self._synth(reply.sentences.popleft()))
                 sentence, rendered = await pending
                 pending = None
-                if reply not in self._replies:  # stopped while synthesizing
+                while self._user_has_the_floor():  # noqa: ASYNC110 - polled like the queue above
+                    await asyncio.sleep(0.02)
+                if reply not in self._replies:  # stopped while synthesizing or waiting
                     interrupted = True
                     break
                 if self._stale(sentence, rendered):
                     sentence, rendered = await self._synth(sentence)
                 if reply.sentences:
                     pending = asyncio.ensure_future(self._synth(reply.sentences.popleft()))
-                if self.state != "speaking":
-                    self._set_state("speaking")
-                    self.bargein.start_playback(self._ms())
+                self._start_sentence(sentence)
                 if not reply.first_audio_logged and not sentence.earcon:
                     reply.first_audio_logged = True
                     self._log_latency(rendered)
@@ -467,14 +531,54 @@ class VoicePipeline:
                     if pending is not None:
                         pending.cancel()
                     break
+                self._answer_next = sentence.listen
             if self._replies and self._replies[0] is reply:
                 self._replies.popleft()
+            self._playing = None
             self._publish(SpokenEvent(reply_id=reply.id, interrupted=interrupted))
-            if interrupted:
+            if interrupted and not self._replies:
                 return
-        self.bargein.stop_playback()
-        if self.state == "speaking":
-            self._set_state("idle")
+            if self._answer_next and not self._replies:
+                await asyncio.sleep(ANSWER_GRACE_S)
+        self._finish_speaking()
+
+    def _user_has_the_floor(self) -> bool:
+        """Someone is talking to Santro, or about to: don't talk over them. A question that is
+        still waiting for its answer doesn't count, it may have been answered in the app."""
+        utterance = self._utterance
+        return (
+            self.state == "listening"
+            and utterance is not None
+            and (utterance.trigger != "answer" or utterance.speech_started is not None)
+        )
+
+    def _start_sentence(self, sentence: _Sentence) -> None:
+        self._saying = sentence.text
+        if self._says_name:
+            self._deaf_until = self._clock() + INTERRUPT_AUDIO_MS / 1000
+        self._says_name = self._has_wake_phrase(sentence.text.lower())
+        self._utterance = None
+        self._set_state("speaking")
+
+    def _has_wake_phrase(self, text: str) -> bool:
+        names = {self.config.wakeword.split("_")[-1], self.engines.wake.name.split("_")[-1]}
+        return any(name in text for name in names) or (
+            self._verify
+            and strip_wake_phrase(text, self.config.wakeword, anywhere=True) is not None
+        )
+
+    def _finish_speaking(self) -> None:
+        answer, self._answer_next = self._answer_next, False
+        if self.state != "speaking":
+            return
+        self._wake_audio.clear()  # it holds Santro's own voice
+        if self._says_name or not self.config.barge_in:
+            self.engines.wake.reset()  # don't wake on Santro saying its own name
+        self._says_name = False
+        if answer and not self.config.ptt_only and self._rest_state == "idle":
+            self._begin("answer")
+        else:
+            self._set_state(self._rest_state)
 
     def _log_latency(self, rendered: Rendered) -> None:
         if self._speech_end is None or self._turn_utterance is None:
@@ -496,26 +600,42 @@ class VoicePipeline:
     def stop_speaking(self) -> bool:
         """Stop playback and drop queued sentences. ``True`` if anything was playing/queued."""
         active = bool(self._replies) or self.engines.player.playing
-        self._replies.clear()
-        self.engines.player.stop()
-        self.bargein.stop_playback()
+        self._drop_replies()
+        self._says_name = False
+        self._wake_audio.clear()
         if self.state in ("speaking", "thinking"):
-            self._set_state("idle")
+            self._set_state(self._rest_state)
         return active
 
-    def _barge_in(self) -> None:
-        reply_id = self._replies[0].id if self._replies else None
-        reaction = self.bargein.reaction_ms or 0
+    def _drop_replies(self) -> None:
+        """Every reply is reported exactly once: the speaker reports the one it is playing."""
+        dropped = [reply for reply in self._replies if reply is not self._playing]
         self._replies.clear()
+        self._answer_next = False
         self.engines.player.stop()
+        for reply in dropped:
+            self._publish(SpokenEvent(reply_id=reply.id, interrupted=True))
+
+    def _barge_in(self, heard: list[Int16], since: float) -> None:
+        """Stop the reply and listen. ``heard`` is what the user said while the wake word was
+        being checked, so "hey santro, stop" works in one breath."""
+        reply_id = self._replies[0].id if self._replies else None
+        self._drop_replies()
+        reaction = round((self._clock() - since) * 1000)
         self._publish(BargeInEvent(reply_id=reply_id, reaction_ms=reaction))
         log.info("voice.barge_in", reaction_ms=reaction)
-        self._begin("barge_in", keep_preroll=True)
+        self._begin("barge_in")
+        assert self._utterance is not None
+        self._utterance.over = self._saying
+        for frame in heard:
+            if self.state != "listening":
+                break
+            self._listen(frame, self._clock())
 
     # ----------------------------------------------------------------- commands
 
     def press(self) -> None:
-        if self.state in ("muted", "disabled"):
+        if self._rest_state != "idle":
             return
         if self.state == "speaking":
             self.stop_speaking()
@@ -533,21 +653,27 @@ class VoicePipeline:
 
     def mute(self, muted: bool) -> None:
         if muted:
-            self.stop_speaking()
-            self._utterance = None
-            self._set_state("muted")
-        elif self.state == "muted":
-            self.engines.wake.reset()
-            self._set_state("idle")
+            self._close_microphone("muted")
+        elif self._rest_state == "muted":
+            self._open_microphone()
 
     def disable(self) -> None:
-        self.stop_speaking()
-        self._utterance = None
-        self._set_state("disabled")
+        self._close_microphone("disabled")
 
     def enable(self) -> None:
-        if self.state == "disabled":
-            self.engines.wake.reset()
+        if self._rest_state == "disabled":
+            self._open_microphone()
+
+    def _close_microphone(self, state: VoiceState) -> None:
+        self.stop_speaking()
+        self._utterance = None
+        self._rest_state = state
+        self._set_state(state)
+
+    def _open_microphone(self) -> None:
+        self.engines.wake.reset()
+        self._rest_state = "idle"
+        if self.state != "speaking":
             self._set_state("idle")
 
     async def aclose(self) -> None:

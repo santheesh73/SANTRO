@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hmac
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -14,7 +15,7 @@ import structlog
 
 from voice import __version__
 from voice.audio import Int16
-from voice.capture import AudioSource, MicCapture, WavCapture, list_devices
+from voice.capture import AudioSource, MicCapture, WavCapture, list_devices, refresh_devices
 from voice.ipc import (
     HOST,
     Configure,
@@ -42,6 +43,10 @@ from voice.voicebank import SynthFactory, VoiceBank
 
 log = structlog.get_logger(__name__)
 
+MIC_RETRY_S = 5.0
+MIC_STEADY_S = 30.0
+"""A microphone that worked this long and stops is worth a new message."""
+
 
 @dataclass
 class FakeOptions:
@@ -54,7 +59,8 @@ class FakeOptions:
 
 
 class FakeWake:
-    """Fires once, ``after`` frames after each reset (stands in for the wake word)."""
+    """Fires once after each reset, on the ``after``-th frame that isn't silent (stands in for
+    the wake word)."""
 
     name = "fake"
     threshold = 0.5
@@ -64,6 +70,8 @@ class FakeWake:
         self._count = 0
 
     def __call__(self, samples: Int16) -> float:
+        if not samples.any():
+            return 0.0
         self._count += 1
         return 1.0 if self._count == self.after else 0.0
 
@@ -187,15 +195,35 @@ class VoiceServer:
     def _start_capture(self) -> None:
         if self.pipeline is None or (self._capture is not None and not self._capture.done()):
             return
-        self._source = self._open_source(self.pipeline.config)
-        self._capture = asyncio.ensure_future(self.pipeline.run(self._source))
-        self._capture.add_done_callback(self._capture_done)
+        self._capture = asyncio.ensure_future(self._listen(self.pipeline))
 
-    def _capture_done(self, task: asyncio.Task[None]) -> None:
-        if not task.cancelled() and task.exception() is not None:
-            message = f"Microphone stopped: {task.exception()}"
-            log.error("voice.capture_failed", error=message)
-            self.publish(ErrorEvent(message=message))
+    async def _listen(self, pipeline: VoicePipeline) -> None:
+        """Feed the microphone to the pipeline. If it goes away, say so once and keep trying."""
+        reported = False
+        while True:
+            opened = time.monotonic()
+            try:
+                self._source = self._open_source(pipeline.config)
+                await pipeline.run(self._source)
+                return  # only a fake source ends
+            except Exception as exc:
+                if not reported or time.monotonic() - opened >= MIC_STEADY_S:
+                    log.error("voice.capture_failed", error=repr(exc)[:300])
+                    self.publish(
+                        ErrorEvent(
+                            message=f"The microphone stopped working ({exc}). Check that it is "
+                            "plugged in; Santro listens again as soon as it is back."
+                        )
+                    )
+                reported = True
+            await asyncio.sleep(MIC_RETRY_S)
+            if not pipeline.engines.player.playing:
+                with contextlib.suppress(Exception):
+                    self._refresh_devices()
+
+    def _refresh_devices(self) -> None:
+        if self._fake is None:
+            refresh_devices()
 
     def _stop_capture(self) -> None:
         if self._source is not None:
@@ -266,6 +294,7 @@ class VoiceServer:
                 command.final,
                 voice=command.voice,
                 clear=command.clear,
+                listen=command.listen,
             )
         elif isinstance(command, SetMode):
             await self._set_mode(

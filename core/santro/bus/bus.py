@@ -77,6 +77,12 @@ class Subscription:
             await self._ready.wait()
         return self._queue.popleft()
 
+    def recover(self) -> None:
+        """Start over after an overflow: the backlog is lost, new events arrive again. For
+        consumers inside the core, which nobody reconnects."""
+        self._queue.clear()
+        self.overflowed = False
+
     def pending(self) -> int:
         return len(self._queue)
 

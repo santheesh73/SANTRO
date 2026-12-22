@@ -20,13 +20,18 @@ type ChatState = {
   sessions: Session[];
   selectedSessionId: string | null;
   messages: Message[];
+  /** The history of the selected conversation has been loaded (on this connection). */
+  loaded: boolean;
   runs: Record<string, LiveRun>;
   sending: boolean;
   setSessions: (sessions: Session[]) => void;
   selectSession: (id: string) => void;
+  /** Show the loaded history, keeping messages that arrived while it was loading. */
   setMessages: (messages: Message[]) => void;
   addMessage: (message: Message) => void;
   setSending: (sending: boolean) => void;
+  /** A new connection to the core: the events of runs in progress were missed or never come. */
+  reconnected: () => void;
   dispatch: (event: SantroEvent) => void;
 };
 
@@ -34,11 +39,20 @@ export const useRuns = create<ChatState>((set) => ({
   sessions: [],
   selectedSessionId: null,
   messages: [],
+  loaded: false,
   runs: {},
   sending: false,
   setSessions: (sessions) => set({ sessions }),
-  selectSession: (id) => set({ selectedSessionId: id, messages: [], sending: false }),
-  setMessages: (messages) => set({ messages }),
+  selectSession: (id) =>
+    set({ selectedSessionId: id, messages: [], loaded: false, sending: false }),
+  setMessages: (messages) =>
+    set((state) => ({
+      loaded: true,
+      messages: [
+        ...messages,
+        ...state.messages.filter((live) => !messages.some((item) => item.id === live.id)),
+      ],
+    })),
   addMessage: (message) =>
     set((state) => ({
       messages: state.messages.some((item) => item.id === message.id)
@@ -46,6 +60,15 @@ export const useRuns = create<ChatState>((set) => ({
         : [...state.messages, message],
     })),
   setSending: (sending) => set({ sending }),
+  reconnected: () =>
+    set((state) => ({
+      sending: false,
+      messages: [],
+      loaded: false,
+      runs: Object.fromEntries(
+        Object.entries(state.runs).filter(([, run]) => run.status !== "running"),
+      ),
+    })),
   dispatch: (event) =>
     set((state) => {
       switch (event.type) {

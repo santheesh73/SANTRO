@@ -77,7 +77,7 @@ async def test_search_by_name_glob_and_content(client: TestingClient) -> None:
     assert [h.name for h in await client.call("search", query="*.md")] == ["notes.md"]
     content = await client.call("search", query="ship the fs", content=True)
     assert [h.name for h in content] == ["notes.md"]
-    assert content[0].snippet and "ship the fs server" in content[0].snippet
+    assert "ship the fs server" not in content[0].model_dump_json(), "text comes from fs.read"
     scoped = await client.call("search", query="notes", folder="projects")
     assert [h.name for h in scoped] == ["notes.md"]
 

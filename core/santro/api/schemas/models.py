@@ -317,7 +317,7 @@ TimeZoneName = Annotated[str, AfterValidator(_valid_timezone), Field(examples=["
 
 
 class UserSettings(ContractModel):
-    name: str = "Santheesh"
+    name: str = "friend"
     city: str | None = None
     latitude: float | None = Field(default=None, ge=-90, le=90)
     longitude: float | None = Field(default=None, ge=-180, le=180)

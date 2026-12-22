@@ -523,6 +523,36 @@ dd {
   color: var(--muted);
   font-size: 12px;
 }
+.home-quick-input {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+  padding: 12px 18px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.home-quick-input label {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.home-quick-input input {
+  flex: 1;
+  min-width: 0;
+  min-height: 37px;
+  padding: 7px 10px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  font: inherit;
+  font-size: 13px;
+}
+.home-quick-input button {
+  flex: none;
+}
 .action-link {
   display: flex;
   align-items: center;
@@ -2147,6 +2177,7 @@ dd {
 
 /* ---------------------------------------------------------------- C8: mini orb window */
 body.mini-body {
+  min-width: 0;
   overflow: hidden;
   background: var(--bg);
 }
@@ -2305,6 +2336,9 @@ body.mini-body {
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--surface);
+}
+.voice-card + .mode-switcher {
+  margin-top: 14px;
 }
 .mode-switcher-head {
   display: flex;

@@ -7,7 +7,12 @@ Environment (optional):
 * ``SANTRO_BROWSER_EXECUTABLE`` — use an installed Chrome/Chromium instead of Playwright's.
 * ``SANTRO_SEARCH_URL`` — search endpoint template with ``{query}`` (default: DuckDuckGo HTML).
 
-Page content is external, so ``read_page`` and ``search`` are ``untrusted_output``.
+Page content is external, so ``read_page`` and ``search`` are ``untrusted_output``, and the other
+tools return the page's address but none of its text, not even the title.
+
+``click`` is ``safe`` because it only *follows links*: it loads the link's address instead of
+clicking, so no script on the page runs for it. Anything else a click can do (send a form, press a
+"Pay now" button) goes through ``submit``, which is ``write`` and asks first.
 """
 
 from __future__ import annotations
@@ -34,9 +39,8 @@ DEFAULT_SEARCH_URL = "https://html.duckduckgo.com/html/?q={query}"
 _SELECTOR_HINT = re.compile(r"^[#.\[]|[>=\[\]:]|^(?:input|button|a|form|textarea|select)\b")
 
 
-class PageInfo(BaseModel):
+class PageUrl(BaseModel):
     url: str
-    title: str
 
 
 class Link(BaseModel):
@@ -44,7 +48,8 @@ class Link(BaseModel):
     url: str
 
 
-class PageText(PageInfo):
+class PageText(PageUrl):
+    title: str
     text: str
     truncated: bool
     links: list[Link]
@@ -56,7 +61,7 @@ class SearchResult(BaseModel):
     snippet: str
 
 
-class Screenshot(PageInfo):
+class Screenshot(PageUrl):
     path: str
 
 
@@ -111,10 +116,6 @@ class _Browser:
 
 
 BROWSER = _Browser()
-
-
-async def _info(page: Any) -> PageInfo:
-    return PageInfo(url=page.url, title=await page.title())
 
 
 _OTHER_SCHEME = re.compile(r"^[a-z][a-z0-9+.-]*:(?!\d)", re.IGNORECASE)  # javascript:, data:…
@@ -181,18 +182,32 @@ async def _act(page: Any, action: Any) -> None:
             await committed
 
 
-def _locator(page: Any, target: str) -> Any:
-    """CSS selector if it looks like one, otherwise the element with that visible text."""
+async def _find(page: Any, target: str, role: str) -> Any:
+    """The element for a CSS selector or, for plain words, the ``role`` (link, button) with that
+    name, or else whatever shows that text."""
     if _SELECTOR_HINT.search(target):
         return page.locator(target).first
+    named = page.get_by_role(role, name=target)
+    if await _guard(named.count()):
+        return named.first
     return page.get_by_text(target, exact=False).first
 
 
-@server.tool(tier=Tier.SAFE, description="Open a web page in Santro's browser.")
-async def open(ctx: ToolContext, url: str) -> PageInfo:
+_LINK_ADDRESS = """el => {
+    const link = el.closest('a[href]');
+    const href = link ? link.getAttribute('href').trim() : '';
+    return href && href !== '#' ? new URL(href, document.baseURI).href : null;
+}"""
+_IS_TEXT_FIELD = """el => el.matches(
+    'textarea, select, [contenteditable], input:not([type=button], [type=submit], [type=image], ' +
+    '[type=reset], [type=checkbox], [type=radio])')"""
+
+
+@server.tool(tier=Tier.SAFE, description="Open a web page in Santro's browser.", sends=("url",))
+async def open(ctx: ToolContext, url: str) -> PageUrl:
     page = await BROWSER.page(ctx)
     await _guard(page.goto(_check_url(url), wait_until="domcontentloaded"))
-    return await _info(page)
+    return PageUrl(url=page.url)
 
 
 @server.tool(
@@ -210,9 +225,12 @@ async def read_page(ctx: ToolContext, max_chars: int = Field(8000, ge=200, le=50
         )
     )
     links = [Link(text=t[:120], url=u) for t, u in raw_links if t and u.startswith("http")][:30]
-    info = await _info(page)
     return PageText(
-        **info.model_dump(), text=text[:max_chars], truncated=len(text) > max_chars, links=links
+        url=page.url,
+        title=await page.title(),
+        text=text[:max_chars],
+        truncated=len(text) > max_chars,
+        links=links,
     )
 
 
@@ -227,6 +245,7 @@ def _unwrap(href: str) -> str:
     tier=Tier.READ,
     description="Search the web and return the top results (title, link, snippet).",
     untrusted_output=True,
+    sends=("query",),
 )
 async def search(
     ctx: ToolContext,
@@ -255,43 +274,55 @@ async def search(
 
 @server.tool(
     tier=Tier.SAFE,
-    description="Click a link or button on the current page (by visible text or CSS selector).",
+    description="Click a link on the current page (by visible text or CSS selector). For buttons "
+    "and forms use browser.submit.",
 )
-async def click(ctx: ToolContext, target: str = Field(min_length=1, max_length=300)) -> PageInfo:
+async def click(ctx: ToolContext, target: str = Field(min_length=1, max_length=300)) -> PageUrl:
     page = await BROWSER.page(ctx)
-    await _act(page, _locator(page, target).click())
-    return await _info(page)
+    element = await _find(page, target, "link")
+    href = await _guard(element.evaluate(_LINK_ADDRESS))
+    if href is None or urlparse(href).scheme not in ("http", "https"):
+        raise ToolError(
+            "permission",
+            "That isn't a plain link, so clicking it could send something to the website. "
+            "Call browser.submit with the same target instead; it asks the user first.",
+        )
+    await _guard(page.goto(href, wait_until="domcontentloaded", referer=page.url))
+    return PageUrl(url=page.url)
 
 
 @server.tool(
     tier=Tier.SAFE,
     description="Type a value into a form field, found by its label, placeholder or CSS selector.",
+    sends=("value",),  # a page's script can read a field before anything is submitted
 )
 async def fill(
     ctx: ToolContext,
     target: str = Field(min_length=1, max_length=300),
     value: str = Field(max_length=10_000),
-) -> PageInfo:
+) -> PageUrl:
     page = await BROWSER.page(ctx)
     if _SELECTOR_HINT.search(target):
         field = page.locator(target).first
     else:
         field = page.get_by_label(target).or_(page.get_by_placeholder(target)).first
     await _guard(field.fill(value))
-    return await _info(page)
+    return PageUrl(url=page.url)
 
 
 @server.tool(
     tier=Tier.WRITE,
     description=(
-        "Submit a form on the current page (sends data to the website): presses Enter in the "
-        "given field, or submits the first form."
+        "Press a button or submit a form on the current page (sends data to the website): clicks "
+        "the given button, presses Enter in the given field, or submits the first form."
     ),
 )
-async def submit(ctx: ToolContext, target: str | None = None) -> PageInfo:
+async def submit(ctx: ToolContext, target: str | None = None) -> PageUrl:
     page = await BROWSER.page(ctx)
     if target:
-        await _act(page, _locator(page, target).press("Enter"))
+        element = await _find(page, target, "button")
+        is_field = await _guard(element.evaluate(_IS_TEXT_FIELD))
+        await _act(page, element.press("Enter") if is_field else element.click())
     else:
         has_form = await _guard(page.evaluate("() => document.forms.length > 0"))
         if not has_form:
@@ -303,7 +334,7 @@ async def submit(ctx: ToolContext, target: str | None = None) -> PageInfo:
                 "f.requestSubmit ? f.requestSubmit() : f.submit(); }"
             ),
         )
-    return await _info(page)
+    return PageUrl(url=page.url)
 
 
 @server.tool(
@@ -315,8 +346,7 @@ async def screenshot(ctx: ToolContext, full_page: bool = False) -> Screenshot:
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / f"{datetime.now(UTC).strftime('%Y%m%dT%H%M%S%f')}.png"
     await _guard(page.screenshot(path=str(path), full_page=full_page))
-    info = await _info(page)
-    return Screenshot(**info.model_dump(), path=str(path))
+    return Screenshot(url=page.url, path=str(path))
 
 
 if __name__ == "__main__":

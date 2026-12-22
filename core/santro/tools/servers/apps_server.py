@@ -2,7 +2,8 @@
 
 Names go through an alias table (``apps_aliases.toml`` next to this file, plus your own
 ``SANTRO_HOME/apps_aliases.toml``, which wins), so "vs code", "code" and "visual studio code" all
-mean the same app, with the right command per OS. Unknown names are tried as given.
+mean the same app, with the right command per OS. Unknown names are tried as given, but only as
+the *name* of an app: a path, a link or a command line would open or run anything without asking.
 
 ``close`` is ``write``: the app may lose unsaved work. Everything else is ``safe``, apart from
 ``list_running``, which only reads.
@@ -11,6 +12,7 @@ mean the same app, with the right command per OS. Unknown names are tried as giv
 from __future__ import annotations
 
 import re
+import shlex
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -27,6 +29,7 @@ BUILTIN_ALIASES = Path(__file__).with_name("apps_aliases.toml")
 USER_ALIASES = "apps_aliases.toml"
 URL_SCHEMES = ("http", "https", "mailto")
 _OTHER_SCHEME = re.compile(r"^[a-z][a-z0-9+.-]*:(?!\d)", re.IGNORECASE)
+_NOT_A_NAME = re.compile(r"[\\/:%]")
 _adapter: OsAdapter | None = None
 
 
@@ -66,7 +69,7 @@ def load_aliases(home: Path) -> dict[str, dict[str, Any]]:
 
 
 def resolve(name: str, home: Path, os_name: str | None = None) -> AppTarget:
-    """The app ``name`` refers to on this OS (unknown names pass through as typed)."""
+    """The app ``name`` refers to on this OS (unknown names pass through as one plain name)."""
     system = os_name or _os.current()
     wanted = normalize(name)
     if not wanted:
@@ -81,8 +84,12 @@ def resolve(name: str, home: Path, os_name: str | None = None) -> AppTarget:
                 processes=[str(p) for p in table.get(f"{system}_proc", [])],
             )
     raw = name.strip()
+    if _NOT_A_NAME.search(raw) or raw.startswith((".", "-", "~")):
+        raise ToolError("invalid_args", "Give the app's name, not a path, a link or a command")
     processes = [raw, f"{raw}.exe"] if system == "windows" else [raw]
-    return AppTarget(key=wanted, display=raw, launch=[raw], processes=processes)
+    # Linux launch commands are command lines: quoted, the name can't bring arguments along.
+    launch = [shlex.quote(raw) if system == "linux" else raw]
+    return AppTarget(key=wanted, display=raw, launch=launch, processes=processes)
 
 
 # ----------------------------------------------------------------------------- tools
@@ -122,7 +129,9 @@ async def close(ctx: ToolContext, name: str = Field(min_length=1, max_length=100
 
 
 @server.tool(
-    tier=Tier.SAFE, description="Open a web link (http, https or mailto) in the default app."
+    tier=Tier.SAFE,
+    description="Open a web link (http, https or mailto) in the default app.",
+    sends=("url",),
 )
 async def open_url(ctx: ToolContext, url: str = Field(min_length=1, max_length=2000)) -> AppResult:
     url = url.strip()

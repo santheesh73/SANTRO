@@ -17,7 +17,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from santro import __version__
 from santro.api.errors import ContractMiddleware, install_error_handlers
 from santro.api.rest import build_router
-from santro.api.schemas import CONTRACT_HEADER, CONTRACT_VERSION
+from santro.api.schemas import CONTRACT_HEADER, CONTRACT_VERSION, utcnow
 from santro.api.ws import IDLE_TIMEOUT_S
 from santro.api.ws import router as ws_router
 from santro.brain.brain import SantroBrain
@@ -35,6 +35,7 @@ from santro.observability import TraceRecorder, configure_logging
 from santro.proactive.engine import ProactiveEngine
 from santro.proactive.notifications import NotificationStore
 from santro.proactive.notify import NotificationRouter, Presence
+from santro.proactive.sdk import NotificationDraft
 from santro.services import Services
 from santro.sessions.manager import SessionManager
 from santro.sessions.runs import Brain, RunManager, UnavailableBrain
@@ -268,7 +269,19 @@ def create_app(options: CoreOptions | None = None) -> FastAPI:
                 gateway=gateway,
                 registry=registry,
             )
-            voice.attach(runs=runs, sessions=sessions, approvals=approvals)
+
+            async def tell(problem: str) -> None:
+                hour = utcnow().strftime("%Y%m%d%H")  # the same problem once an hour at most
+                await proactive.router.deliver(
+                    NotificationDraft(
+                        kind="system",
+                        title="Voice",
+                        body=problem,
+                        dedupe_key=f"voice:{hour}:{problem}"[:300],
+                    )
+                )
+
+            voice.attach(runs=runs, sessions=sessions, approvals=approvals, tell=tell)
             await voice.startup(autostart=env.voice_autostart)
             stack.push_async_callback(stop_within, "voice", voice.shutdown)
             await runs.recover()

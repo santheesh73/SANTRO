@@ -145,7 +145,11 @@ class ProactiveEngine:
             name="proactive",
         )
         try:
-            async for _event in subscription:
+            while True:
+                try:
+                    await subscription.get()
+                except OverflowError:  # resync reads the current settings anyway
+                    subscription.recover()
                 self.resync()
         finally:
             self._bus.unsubscribe(subscription)

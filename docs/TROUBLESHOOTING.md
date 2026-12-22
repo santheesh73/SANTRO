@@ -22,7 +22,8 @@ Santro is not running. Start it with `uv run santro start` (no terminal needed) 
 |---|---|
 | The core isn't running | `uv run santro` (or `uv run python -m santro`). |
 | Wrong token (the app shows "Core rejected the access token") | The app reads `~/.santro/auth_token`. If you set `SANTRO_HOME`, the app must see the same value, or paste the token in Settings. |
-| Port 7777 is taken | `santro doctor` says by what. Close that program. |
+| "Santro is already running" | Nothing to do: one Santro runs per PC, and starting it again changes nothing. |
+| "another program uses 127.0.0.1:7777" | `santro doctor` says by what. Close that program. |
 | `403 permission: Host not allowed` | Something called the core by a name other than `127.0.0.1`, `localhost` or `[::1]` (a LAN IP, a custom hosts-file name). Use `http://127.0.0.1:7777`. This refusal is what stops web pages using DNS rebinding. |
 | `santro doctor`: **privacy** warns | Other accounts on this PC can open `.santro` (usually after moving it to another drive). Run the `icacls …` (Windows) or `chmod …` command it prints, then run doctor again. |
 | "Core/App version mismatch" | The app and core are on different contract majors. Update both to the same release. |
@@ -34,6 +35,9 @@ Santro is not running. Start it with `uv run santro start` (no terminal needed) 
   "what's the time") keep working without it.
 - **"model not found".** Pull the models `santro doctor` lists, for example
   `ollama pull qwen3:8b`.
+- **It forgets what you just said, or ignores its tools.** Update Santro: before December 2026 long
+  prompts were cut off by Ollama's default context size. Santro now asks for an 8,192-token window
+  itself; `ollama ps` should show `8192` under CONTEXT after a message.
 - **Slow first reply.** Ollama loads the model into memory on first use, which can take 10–30 s
   from a cold disk. Later replies are faster.
 - **Replies take a long time and the log says `llm.model_thinks`.** The model reasons before
@@ -55,9 +59,11 @@ Santro is not running. Start it with `uv run santro start` (no terminal needed) 
 | `PortAudio library not found` (Linux) | `sudo apt install libportaudio2`. |
 | Santro doesn't react to your voice, or `voice.empty_utterance` in `voice.jsonl` | `uv run --extra voice python -m voice mic` records 3 s and says what Santro hears: **pure silence** (Windows: Settings → Privacy & security → Microphone → "Let desktop apps access your microphone", or a muted mic), **too quiet** (raise the input volume, move closer), or speech. Try another input with `--device "<id from voice devices>"`, then set it as `[voice] input_device`. |
 | No microphone, or the wrong one | `uv run python -m voice devices`, then pick one in Settings → Voice (`[voice] input_device`). On Windows/macOS, allow microphone access for the terminal or the app. |
+| "The microphone stopped working" | It was unplugged, or the PC slept. Plug it in: Santro tries again every 5 seconds and listens as soon as it is back. |
+| Santro says "My AI model isn't running" | Start Ollama (tray icon, or `ollama serve`) and ask again. `run.finished` in `santro.log` names the error code and reason of every failed request. |
 | The wake word never triggers | Until you train "hey santro" (`models/wakeword/README.md`), say **"hey jarvis"**. Raise `[voice] sensitivity` (0–1), or use push-to-talk (`ptt_only = true`). |
 | It wakes up by itself | Lower `sensitivity`, or retrain with your own negatives (`--negatives-dir`). |
-| "The voice process keeps exiting" | It crashed 3 times quickly and Santro gave up. Read the end of `logs/voice.jsonl`, fix the cause, then start voice again from the app. |
+| "The voice process keeps exiting" | It crashed again after 3 restarts and Santro gave up. Read the end of `logs/voice.jsonl`, fix the cause, then start voice again from the app. |
 | Slow spoken answers | `uv run python -m voice latency` shows where the time goes (STT, model, TTS). |
 
 ## GitHub, Google, keyring

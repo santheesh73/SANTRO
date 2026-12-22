@@ -50,6 +50,7 @@ Rules:
 | `description`: one sentence, written for the LLM, saying what the tool does and when to use it | The model picks tools by these descriptions. |
 | **Honest tier**: `READ` (no side effects), `SAFE` (local, reversible), `WRITE` (persistent or external), `DANGEROUS` (destructive, code execution, irreversible) | `write` needs approval (voice or app); `dangerous` needs approval **in the app only**. |
 | `untrusted_output=True` when the result contains outside content (web pages, emails, files outside `SANTRO_HOME`) | The gateway delimits it in the prompt and taints the run (see §4). |
+| `sends=("url",)`: the arguments that leave the PC for a place outside the user's own accounts (a web address, a search query, text typed into a web page) | After outside content, the gateway asks before sending anything the user didn't say (see §4). |
 | `raise ToolError(code, message)` for anticipated failures. Codes: `not_found`, `invalid_args`, `permission`, `unavailable`, `timeout`, `internal` | The message reaches the model and the user. Any other exception is reported as `internal`, without its text. |
 | `timeout_s=` on the decorator if 30 s isn't right | The call is cancelled at the timeout and reported as `timeout`. |
 | OS-specific code only in `servers/_os/{windows,macos,linux}.py`; pick one with `santro.tools.servers._os.current()` | Cross-platform (kickoff §1). |
@@ -107,8 +108,9 @@ LLM tool call ─► validate args (JSON Schema) ─► resolve tier ─► tain
   on `/kill` and on restart.
 - **Trust layer.** Once a tool with `untrusted_output` has returned, the run is tainted. After
   that, a call is `untrusted_origin` (and at least `write`) when its arguments derive from the
-  untrusted text, or when it has side effects at all. Read and safe calls with unrelated
-  arguments keep running without asking.
+  untrusted text, when it has side effects at all, or when an argument in `sends` isn't the user's
+  own: an address must be one they typed, exactly, and other text must consist of their words.
+  Other read and safe calls with unrelated arguments keep running without asking.
 - **Supervision.** The registry restarts a crashed server with exponential backoff (1 s → 60 s)
   and pings it every 30 s. A crash mid-call fails that action with `unavailable`; the run
   continues.
@@ -119,7 +121,7 @@ LLM tool call ─► validate args (JSON Schema) ─► resolve tier ─► tain
 
 | Tool | Tier | Untrusted output | Notes |
 |---|---|---|---|
-| `fs.search` | read | | Name substring or glob (`*.pdf`); `content=true` also searches text files. |
+| `fs.search` | read | | Name substring or glob (`*.pdf`); `content=true` also searches text files. Returns the files, never their text: that comes from `fs.read`, which is marked. |
 | `fs.read` | read | ✓ | Text, Markdown, code, PDF, DOCX; 10 MB limit; binary files refused. |
 | `fs.list` | read | | No `path` lists the allowed roots. |
 | `fs.write` | write | | Refuses to overwrite unless `overwrite=true`. |
@@ -129,8 +131,9 @@ LLM tool call ─► validate args (JSON Schema) ─► resolve tier ─► tain
 | `browser.open` | safe | | http(s) only. |
 | `browser.read_page` | read | ✓ | Visible text and up to 30 links. |
 | `browser.search` | read | ✓ | DuckDuckGo HTML by default (`SANTRO_SEARCH_URL`). |
-| `browser.click` / `browser.fill` | safe | | By visible text, label, placeholder or CSS selector. |
-| `browser.submit` | write | | Sends data to the website. |
+| `browser.click` | safe | | Follows a link, by its text or a CSS selector. Refuses everything else and points to `browser.submit`. |
+| `browser.fill` | safe | | By label, placeholder or CSS selector. |
+| `browser.submit` | write | | Presses a button or sends a form: data goes to the website. |
 | `browser.screenshot` | read | | Saved under `~/.santro/browser/screenshots`. |
 | `github.repos` / `github.ci_status` | read | | Your repositories; latest Actions runs. |
 | `github.issues` / `github.pulls` / `github.ci_logs` | read | ✓ | Issues, PRs, failed-job log tails. |
@@ -167,7 +170,7 @@ settings. The browser needs Chromium once: `uv run playwright install chromium` 
 | `media.volume_get` / `volume_set` / `volume_change` / `mute` | read / safe / safe / safe | | System output volume, 0–100. |
 | `media.now_playing` | read | | Linux and macOS only. |
 | `web.search` | read | ✓ | DuckDuckGo via `ddgs`, no key. |
-| `web.fetch` | read | ✓ | Readable text via `trafilatura`. Refuses the local network (localhost, private and link-local addresses, `.local`), checks every redirect, 3 MB cap. |
+| `web.fetch` | read | ✓ | Readable text via `trafilatura`. Refuses the local network (localhost, private and link-local addresses, `.local`), checks every redirect and the address it really connects to, 3 MB cap. |
 | `apps.launch` / `focus` / `open_url` / `lock_screen` / `show_desktop` | safe | | Names go through `apps_aliases.toml`. `open_url` takes http(s) and mailto only. |
 | `apps.list_running` | read | | |
 | `apps.close` | write | | Asks the app to quit (never force-kills), so it can lose unsaved work. |

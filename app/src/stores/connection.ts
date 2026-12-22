@@ -61,6 +61,7 @@ export function dispatchCoreEvent(event: SantroEvent) {
   }
   switch (event.type) {
     case "hello":
+      useRuns.getState().reconnected();
       useConnection.setState({
         phase: "online",
         contract: event.data.contract_version,

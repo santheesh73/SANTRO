@@ -3,6 +3,7 @@ wording (lines, overlays) and where the overlay sits in the prompt."""
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -10,7 +11,11 @@ import pytest
 
 from santro.api.errors import SantroError
 from santro.api.schemas import Settings
-from santro.api.schemas.events import ModeChangedEvent, SettingsUpdatedEvent
+from santro.api.schemas.events import (
+    ModeChangedEvent,
+    SettingsUpdatedData,
+    SettingsUpdatedEvent,
+)
 from santro.api.schemas.requests import ModeFxPatch, ModePatch, ModeTtsPatch
 from santro.brain.context import STYLE_GUARD, build_messages
 from santro.bus import EventBus
@@ -186,6 +191,31 @@ async def test_settings_patch_announces_once(tmp_path: Path, store: SettingsStor
     )
     assert sub.pending() == 0
     assert not isinstance(event, SettingsUpdatedEvent)
+
+
+async def test_a_mode_change_among_lost_events_is_still_announced(
+    tmp_path: Path, store: SettingsStore
+) -> None:
+    bus = EventBus()
+    manager = ModeManager(ModeRegistry(tmp_path / "modes", tmp_path / "voice"), store, bus)
+    follower = asyncio.create_task(manager.follow())
+    try:
+        await asyncio.sleep(0)
+        [listener] = bus._subscribers
+        listener._maxsize = 1
+        sub = bus.subscribe(predicate=lambda e: isinstance(e, ModeChangedEvent))
+        for mode in ("monster", "work"):  # the second time round, it must still be listening
+            data = store.settings.model_dump()
+            data["modes"]["active"] = mode
+            store._settings = Settings.model_validate(data)
+            for _ in range(3):
+                bus.publish(SettingsUpdatedEvent(data=SettingsUpdatedData(settings=store.settings)))
+            assert listener.overflowed
+            event = await asyncio.wait_for(sub.get(), 5)
+            assert isinstance(event, ModeChangedEvent) and event.data.mode.id == mode
+            await asyncio.sleep(0.01)
+    finally:
+        follower.cancel()
 
 
 def test_voice_and_snapshot(tmp_path: Path, store: SettingsStore) -> None:

@@ -47,9 +47,14 @@ def unreachable(api_base: str | None) -> str:
         return "I can't reach the cloud model right now."
     return (
         f"My AI model isn't running (Ollama at {api_base}). Start Ollama and pull your model "
-        "(e.g. `ollama pull qwen3:4b`). Quick commands like “what time is it” or “add milk to "
-        "my todos” still work."
+        "(e.g. `ollama pull qwen3:4b-instruct`). Quick commands like “what time is it” or “add "
+        "milk to my todos” still work."
     )
+
+
+def unreachable_error(api_base: str | None) -> SantroError:
+    reason = "model_server_down" if api_base else "cloud"
+    return SantroError("unavailable", unreachable(api_base), details={"reason": reason})
 
 
 def ensure_loopback_bypasses_proxy() -> None:
@@ -94,6 +99,12 @@ GEMINI_KEY_NAME = GEMINI_API_KEY
 DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
 DEFAULT_TIMEOUT_S: dict[ModelRole, float] = {"main": 120.0, "router": 1.5, "cloud": 120.0}
 PROBE_TTL_S = 10.0
+CONTEXT_WINDOW = 8192
+"""``num_ctx`` for the main model. Without it Ollama picks a window from the free VRAM (4,096 on
+most PCs) and silently cuts longer prompts from the front, system prompt first. One value per
+model, always: Ollama reloads a model whose window changes between calls."""
+SMALL_CONTEXT_WINDOW = 4096
+"""``num_ctx`` for a separate router model: short prompts, less VRAM."""
 
 ChatMessage = dict[str, Any]
 """OpenAI-style chat message (``role``, ``content``, ``tool_calls``, ``tool_call_id``)."""
@@ -140,6 +151,8 @@ class ModelTarget:
     """LiteLLM model string (``ollama_chat/qwen3:8b``)."""
     api_base: str | None = None
     api_key: str | None = None
+    num_ctx: int | None = None
+    """Context window to ask Ollama for."""
 
 
 @dataclass
@@ -203,7 +216,10 @@ class LLMClient:
         if role == "router" and model == ROUTER_RULES_ONLY:
             raise SantroError("unavailable", "This profile has no router model")
         return ModelTarget(
-            model=model, litellm_model=f"ollama_chat/{model}", api_base=self.ollama_url
+            model=model,
+            litellm_model=f"ollama_chat/{model}",
+            api_base=self.ollama_url,
+            num_ctx=CONTEXT_WINDOW if model == settings.models.main else SMALL_CONTEXT_WINDOW,
         )
 
     # ------------------------------------------------------------------ calls
@@ -226,7 +242,7 @@ class LLMClient:
         target = self._fake_target(role) if self.provider == "fake" else self.target(role)
         if target.api_base and not (await self.probe()).reachable:
             # Fail fast: a refused connection can take seconds per attempt (Windows).
-            raise SantroError("unavailable", unreachable(target.api_base))
+            raise unreachable_error(target.api_base)
         async with self._span(role, target, run_id, session_id) as span:
             try:
                 async with asyncio.timeout(timeout):
@@ -326,6 +342,8 @@ class LLMClient:
         if target.api_base:
             kwargs["api_base"] = target.api_base
             kwargs["reasoning_effort"] = "none"  # qwen3: no <think> phase (latency)
+        if target.num_ctx:
+            kwargs["num_ctx"] = target.num_ctx
         if target.api_key:
             kwargs["api_key"] = target.api_key
         if tools:
@@ -581,12 +599,19 @@ def _map_litellm_error(exc: Exception, target: ModelTarget) -> SantroError:
         return SantroError(
             "unavailable",
             f"The model {target.model} is not installed. Run: ollama pull {target.model}",
+            details={"reason": "model_missing"},
         )
     if "connection" in name.lower() or "connect" in lowered or "refused" in lowered:
-        return SantroError("unavailable", unreachable(target.api_base))
+        return unreachable_error(target.api_base)
     if "authentication" in name.lower() or "api key" in lowered:
-        return SantroError("unavailable", "The cloud API key was rejected")
+        return SantroError(
+            "unavailable", "The cloud API key was rejected", details={"reason": "cloud"}
+        )
     if "ratelimit" in name.lower():
-        return SantroError("unavailable", "The cloud model is rate-limited; try again shortly")
+        return SantroError(
+            "unavailable",
+            "The cloud model is rate-limited; try again shortly",
+            details={"reason": "cloud"},
+        )
     log.warning("llm.error", error_type=name, error=text[:300])
     return SantroError("internal", f"The model call failed ({name})")

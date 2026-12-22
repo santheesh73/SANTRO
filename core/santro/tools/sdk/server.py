@@ -7,7 +7,7 @@ import functools
 import inspect
 import re
 import typing
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -44,6 +44,7 @@ class ToolDefinition:
     tier: Tier
     untrusted_output: bool
     timeout_s: float
+    sends: tuple[str, ...]
     fn: ToolFn
     arguments: type[BaseModel]
     """Pydantic model of the arguments (built from the signature, ``ctx`` excluded)."""
@@ -58,6 +59,7 @@ class ToolDefinition:
                 "tier": self.tier.value,
                 "untrusted_output": self.untrusted_output,
                 "timeout_s": self.timeout_s,
+                "sends": list(self.sends),
             }
         }
 
@@ -103,11 +105,15 @@ class ToolServer:
         untrusted_output: bool = False,
         timeout_s: float = DEFAULT_TIMEOUT_S,
         name: str | None = None,
+        sends: Sequence[str] = (),
     ) -> Callable[[ToolFn], ToolFn]:
         """Register an ``async def fn(ctx: ToolContext, ...)`` function as ``<server>.<name>``.
 
         ``name`` defaults to the function name; pass it to expose e.g. ``list`` without shadowing
         the builtin in your module (``@server.tool(name="list") async def list_items(...)``).
+
+        ``sends`` names the arguments that leave the PC for a place outside the user's own
+        accounts: a web address, a search query, a value typed into a web page.
         """
         tier_value = Tier(tier)
         if not description.strip():
@@ -124,6 +130,8 @@ class ToolServer:
                 raise TypeError(f"{fn.__name__}: the first parameter must be `ctx: ToolContext`")
             if tool_name in self._tools:
                 raise ValueError(f"duplicate tool {self.name}.{tool_name}")
+            if unknown := set(sends) - set(params[1:]):
+                raise ValueError(f"{tool_name}: sends names no argument {sorted(unknown)}")
             self._tools[tool_name] = ToolDefinition(
                 server=self.name,
                 name=tool_name,
@@ -131,6 +139,7 @@ class ToolServer:
                 tier=tier_value,
                 untrusted_output=untrusted_output,
                 timeout_s=timeout_s,
+                sends=tuple(sends),
                 fn=fn,
                 arguments=_arguments_model(fn, f"{self.name}_{tool_name}_args"),
             )

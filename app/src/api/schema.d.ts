@@ -1489,7 +1489,7 @@ export interface components {
         UserSettings: {
             /**
              * Name
-             * @default Santheesh
+             * @default friend
              */
             name: string;
             /** City */

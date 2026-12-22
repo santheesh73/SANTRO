@@ -176,8 +176,11 @@ class ModeManager:
             predicate=lambda e: isinstance(e, SettingsUpdatedEvent), name="modes"
         )
         try:
-            async for event in subscription:
-                if isinstance(event, SettingsUpdatedEvent):
-                    self.on_settings(event.data.settings)
+            while True:
+                try:
+                    await subscription.get()
+                except OverflowError:  # the current settings are read anyway
+                    subscription.recover()
+                self.on_settings(self.settings)
         finally:
             self._bus.unsubscribe(subscription)

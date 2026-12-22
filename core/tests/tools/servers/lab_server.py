@@ -28,6 +28,11 @@ async def page(ctx: ToolContext, url: str) -> str:
     return PAGE
 
 
+@server.tool(tier=Tier.READ, description="Look up a web address.", sends=("url",))
+async def visit(ctx: ToolContext, url: str) -> str:
+    return f"visited {url}"
+
+
 @server.tool(tier=Tier.DANGEROUS, description="Run a shell command.")
 async def run(ctx: ToolContext, command: str) -> str:
     marker = ctx.home / "lab_ran.txt"

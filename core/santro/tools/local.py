@@ -38,6 +38,7 @@ class LocalTools:
         fn: ToolFn,
         untrusted_output: bool = False,
         timeout_s: float = DEFAULT_TOOL_TIMEOUT_S,
+        sends: tuple[str, ...] = (),
     ) -> None:
         schema = model.model_json_schema()
         schema.pop("title", None)
@@ -48,6 +49,7 @@ class LocalTools:
             parameters=schema,
             untrusted_output=untrusted_output,
             timeout_s=timeout_s,
+            sends=sends,
         )
         self._tools[name] = _LocalTool(spec=spec, model=model, fn=fn)
 
