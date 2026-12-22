@@ -233,7 +233,7 @@ class ToolGateway:
         await ctx.finish_action(call.action_id, "failed", error=error)
         return ToolOutcome(
             ok=False,
-            content=f"Error ({error.code}): {error.message}",
+            content=clip(f"Error ({error.code}): {error.message}"),
             status="failed",
             error=error,
         )

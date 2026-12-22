@@ -19,6 +19,7 @@ from santro.api.schemas import Route, Settings
 from santro.brain.context import load_prompt
 from santro.brain.fastpath import FastPath, Intent
 from santro.brain.llm import LLMClient
+from santro.brain.toolselect import shape_hints
 
 log = structlog.get_logger(__name__)
 
@@ -30,7 +31,8 @@ _ACTION_WORDS = re.compile(
     r"create|delete|remove|move|rename|send|email|mail|inbox|reply|draft|calendar|meeting|event|"
     r"schedule|remind|todo|note|notes|file|files|folder|document|pdf|github|repo|issue|pull|pr|"
     r"ci|build|deploy|commit|branch|test|tests|weather|news|price|stock|download|install|"
-    r"summari[sz]e|translate|compare|plan|my|yesterday|today|tomorrow|last week|latest|current)\b"
+    r"summari[sz]e|translate|compare|plan|my|yesterday|today|tomorrow|last week|latest|current|"
+    r"running|format|mark|done|readme)\b"
 )
 _CHITCHAT = re.compile(
     r"^(how are you|how's it going|what's up|who are you|what are you|what can you do|"
@@ -52,7 +54,7 @@ def rules_classify(text: str) -> Literal["chitchat", "agent"]:
     lowered = text.lower().strip()
     if _CHITCHAT.match(lowered):
         return "chitchat"
-    if _ACTION_WORDS.search(lowered):
+    if _ACTION_WORDS.search(lowered) or shape_hints(lowered):
         return "agent"
     return "chitchat" if len(lowered.split()) <= 12 else "agent"
 

@@ -13,7 +13,13 @@ from fastapi.responses import JSONResponse, StreamingResponse
 
 from santro.api.errors import SantroError
 from santro.api.schemas import Settings
-from santro.brain.llm import Completion, LLMClient, TextDelta
+from santro.brain.llm import (
+    CONTEXT_WINDOW,
+    SMALL_CONTEXT_WINDOW,
+    Completion,
+    LLMClient,
+    TextDelta,
+)
 from santro.config.profiles import PROFILE_MODELS
 from tests.contract.harness import LiveServer, serve
 
@@ -117,7 +123,20 @@ async def test_stream_text_with_think_disabled(
     assert received[0]["model"] == "qwen3:4b"
     assert received[0]["think"] is False, "qwen3 thinking must be off for latency"
     assert received[0]["stream"] is True
+    assert received[0]["options"]["num_ctx"] == CONTEXT_WINDOW, "or Ollama picks, and cuts, for us"
     assert no_other_hosts == []
+
+
+async def test_the_window_is_fixed_per_model() -> None:
+    settings = Settings.model_validate(
+        {"profile": "balanced", "models": PROFILE_MODELS["balanced"].model_dump()}
+    )
+    llm = LLMClient(settings=lambda: settings, provider="ollama")
+    assert llm.target("main").num_ctx == CONTEXT_WINDOW
+    assert llm.target("router").num_ctx == SMALL_CONTEXT_WINDOW
+    same = settings.models.model_copy(update={"router": settings.models.main})
+    llm = LLMClient(settings=lambda: settings.model_copy(update={"models": same}))
+    assert llm.target("router").num_ctx == CONTEXT_WINDOW, "a different value would reload it"
 
 
 async def test_tool_calls_are_parsed(

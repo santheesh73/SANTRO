@@ -28,11 +28,12 @@ from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command, interrupt
 
 from santro.api.errors import SantroError
+from santro.brain.context import PROMPT_LIMIT, fit_messages, tools_tokens
 from santro.brain.llm import ChatMessage, Completion, LLMClient, ModelRole, TextDelta
 from santro.sessions.runs import RunContext
 from santro.tools.gateway import PreparedCall, ToolGateway
 from santro.tools.trust import TaintTracker
-from santro.tools.types import ToolArgsError, clip, parse_arguments, tool_name
+from santro.tools.types import ToolArgsError, ToolSpec, parse_arguments, tool_name
 
 log = structlog.get_logger(__name__)
 
@@ -71,14 +72,18 @@ def build_agent_graph(
     tools: ToolGateway,
     role: ModelRole,
     checkpointer: BaseCheckpointSaver[Any] | None,
+    offered: Sequence[ToolSpec] | None = None,
 ) -> CompiledStateGraph[AgentState, None, AgentState, AgentState]:
-    """Compile the agent graph bound to one run (nodes close over ``ctx``)."""
+    """Compile the agent graph bound to one run (nodes close over ``ctx``).
+
+    ``offered`` are the tools whose definitions the model sees (default: every enabled one).
+    """
 
     def tool_definitions(state: AgentState) -> list[dict[str, Any]] | None:
         if state.get("tools_disabled") or state.get("tool_steps", 0) >= MAX_TOOL_STEPS:
             return None
-        defs = [spec.to_openai() for spec in tools.enabled_specs()]
-        return defs or None
+        specs = tools.enabled_specs() if offered is None else offered
+        return [spec.to_openai() for spec in specs] or None
 
     async def agent(state: AgentState) -> dict[str, Any]:
         defs = tool_definitions(state)
@@ -93,8 +98,11 @@ def build_agent_graph(
         ctx.step("plan", "Thinking…" if not state.get("tool_steps") else "Working on it…")
         streamed = False
         final: Completion | None = None
+        messages = [*state["messages"], *extra]
+        if role != "cloud":  # tool results pile up; a local model drops whatever doesn't fit
+            messages = fit_messages(messages, PROMPT_LIMIT - tools_tokens(defs))
         async for event in llm.stream(
-            [*state["messages"], *extra],
+            messages,
             role=role,
             tools=defs,
             run_id=ctx.run_id,
@@ -185,7 +193,7 @@ def build_agent_graph(
                 taint.add(prepared.name, outcome.raw)
             failed = failed or (not outcome.ok and outcome.status == "failed")
             messages.append(
-                {"role": "tool", "tool_call_id": call["call_id"], "content": clip(outcome.content)}
+                {"role": "tool", "tool_call_id": call["call_id"], "content": outcome.content}
             )
         return {
             "messages": messages,
@@ -237,9 +245,12 @@ async def run_agent(
     messages: Sequence[ChatMessage],
     role: ModelRole = "main",
     checkpointer: BaseCheckpointSaver[Any] | None = None,
+    offered: Sequence[ToolSpec] | None = None,
 ) -> AgentState:
     """Drive the graph to completion, resolving approval interrupts in between."""
-    graph = build_agent_graph(ctx=ctx, llm=llm, tools=tools, role=role, checkpointer=checkpointer)
+    graph = build_agent_graph(
+        ctx=ctx, llm=llm, tools=tools, role=role, checkpointer=checkpointer, offered=offered
+    )
     config: RunnableConfig = {
         "configurable": {"thread_id": ctx.run_id},
         "recursion_limit": RECURSION_LIMIT,

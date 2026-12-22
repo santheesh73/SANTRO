@@ -13,11 +13,18 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 
 from santro.api.errors import SantroError
 from santro.api.schemas import Route
-from santro.brain.context import build_messages
+from santro.brain.context import (
+    PROMPT_LIMIT,
+    TOOL_BUDGET,
+    build_messages,
+    fit_messages,
+    tools_tokens,
+)
 from santro.brain.fastpath import FastPath, Intent
 from santro.brain.graph import run_agent
 from santro.brain.llm import LLMClient, ModelRole, TextDelta
 from santro.brain.router import Decision, Router
+from santro.brain.toolselect import select_tools
 from santro.memory.facts import FactStore
 from santro.memory.manager import MemoryManager
 from santro.modes import ModeManager
@@ -26,6 +33,7 @@ from santro.sessions.manager import SessionManager
 from santro.sessions.runs import RunContext
 from santro.tools.catalog import ToolCatalog
 from santro.tools.gateway import ToolGateway
+from santro.tools.types import ToolSpec
 from santro.voice_bridge.client import VoiceBridge
 from santro.voice_bridge.voices import VoiceSwitcher
 
@@ -86,7 +94,7 @@ class SantroBrain:
             await self._fast(ctx, decision.intent)
             return
         mode = decision.mode if decision.mode != "fast" else "chitchat"
-        built = await self._context(ctx, mode)
+        built, offered = await self._context(ctx, mode)
         if mode == "chitchat":
             await self._chitchat(ctx, built)
             return
@@ -99,6 +107,7 @@ class SantroBrain:
                 messages=built,
                 role=role,
                 checkpointer=self.checkpointer,
+                offered=None if role == "cloud" else offered,
             )
         except SantroError as exc:
             if role != "cloud" or exc.code not in ("unavailable", "timeout"):
@@ -111,6 +120,7 @@ class SantroBrain:
                 messages=built,
                 role="main",
                 checkpointer=self.checkpointer,
+                offered=offered,
             )
         if ctx.reply_text.strip():
             await ctx.finish_reply()
@@ -119,7 +129,10 @@ class SantroBrain:
 
     # ------------------------------------------------------------------ modes
 
-    async def _context(self, ctx: RunContext, mode: str) -> list[dict[str, Any]]:
+    async def _context(
+        self, ctx: RunContext, mode: str
+    ) -> tuple[list[dict[str, Any]], list[ToolSpec]]:
+        """The first call's messages, and the tools a local model is offered with them."""
         summary: str | None = None
         memories: list[str] = []
         if self.memory is not None:
@@ -139,6 +152,15 @@ class SantroBrain:
             "recall",
             f"Recalled {len(profile)} profile facts and {len(memories)} memories.",
         )
+        offered: list[ToolSpec] = []
+        if mode != "chitchat":
+            offered = select_tools(
+                ctx.content,
+                self.tools.enabled_specs(),
+                budget_tokens=TOOL_BUDGET,
+                recent=[m.content for m in history[-4:]],
+            )
+        tool_tokens = 0 if mode == "cloud" else tools_tokens([s.to_openai() for s in offered])
         built = build_messages(
             settings=ctx.settings,
             mode="agent" if mode == "agent" else "cloud" if mode == "cloud" else "chitchat",
@@ -149,8 +171,19 @@ class SantroBrain:
             voice=ctx.channel == "voice",
             summary=summary,
             style=self._style(ctx),
+            tool_tokens=tool_tokens,
         )
-        return built.messages
+        messages = built.messages
+        if mode != "cloud":
+            messages = fit_messages(messages, PROMPT_LIMIT - tool_tokens)
+            if messages[-1]["content"] != ctx.content:
+                log.warning("brain.message_shortened", chars=len(ctx.content))
+                ctx.step(
+                    "recall",
+                    "Your message is longer than the local model can read at once, "
+                    "so I'm using its start and its end.",
+                )
+        return messages, offered
 
     def _style(self, ctx: RunContext) -> str | None:
         """The run's mode overlay, from the settings snapshot taken at ``run.started``."""

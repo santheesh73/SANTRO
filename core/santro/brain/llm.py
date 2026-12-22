@@ -94,6 +94,12 @@ GEMINI_KEY_NAME = GEMINI_API_KEY
 DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
 DEFAULT_TIMEOUT_S: dict[ModelRole, float] = {"main": 120.0, "router": 1.5, "cloud": 120.0}
 PROBE_TTL_S = 10.0
+CONTEXT_WINDOW = 8192
+"""``num_ctx`` for the main model. Without it Ollama picks a window from the free VRAM (4,096 on
+most PCs) and silently cuts longer prompts from the front, system prompt first. One value per
+model, always: Ollama reloads a model whose window changes between calls."""
+SMALL_CONTEXT_WINDOW = 4096
+"""``num_ctx`` for a separate router model: short prompts, less VRAM."""
 
 ChatMessage = dict[str, Any]
 """OpenAI-style chat message (``role``, ``content``, ``tool_calls``, ``tool_call_id``)."""
@@ -140,6 +146,8 @@ class ModelTarget:
     """LiteLLM model string (``ollama_chat/qwen3:8b``)."""
     api_base: str | None = None
     api_key: str | None = None
+    num_ctx: int | None = None
+    """Context window to ask Ollama for."""
 
 
 @dataclass
@@ -203,7 +211,10 @@ class LLMClient:
         if role == "router" and model == ROUTER_RULES_ONLY:
             raise SantroError("unavailable", "This profile has no router model")
         return ModelTarget(
-            model=model, litellm_model=f"ollama_chat/{model}", api_base=self.ollama_url
+            model=model,
+            litellm_model=f"ollama_chat/{model}",
+            api_base=self.ollama_url,
+            num_ctx=CONTEXT_WINDOW if model == settings.models.main else SMALL_CONTEXT_WINDOW,
         )
 
     # ------------------------------------------------------------------ calls
@@ -326,6 +337,8 @@ class LLMClient:
         if target.api_base:
             kwargs["api_base"] = target.api_base
             kwargs["reasoning_effort"] = "none"  # qwen3: no <think> phase (latency)
+        if target.num_ctx:
+            kwargs["num_ctx"] = target.num_ctx
         if target.api_key:
             kwargs["api_key"] = target.api_key
         if tools:

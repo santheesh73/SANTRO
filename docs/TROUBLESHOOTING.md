@@ -34,6 +34,9 @@ Santro is not running. Start it with `uv run santro start` (no terminal needed) 
   "what's the time") keep working without it.
 - **"model not found".** Pull the models `santro doctor` lists, for example
   `ollama pull qwen3:8b`.
+- **It forgets what you just said, or ignores its tools.** Update Santro: before December 2026 long
+  prompts were cut off by Ollama's default context size. Santro now asks for an 8,192-token window
+  itself; `ollama ps` should show `8192` under CONTEXT after a message.
 - **Slow first reply.** Ollama loads the model into memory on first use, which can take 10–30 s
   from a cold disk. Later replies are faster.
 - **Replies take a long time and the log says `llm.model_thinks`.** The model reasons before
