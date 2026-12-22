@@ -176,7 +176,7 @@ async def test_santros_own_voice_does_not_interrupt_it(make: Callable[..., Harne
     h = make(finals=["answer about the weather"] * 50, player_speed=4.0, wake_name="hey_santro")
     await start_reply(h, LONG)
     await h.feed(read_wav(fixture("other_speech"))[: FRAME_SAMPLES * 30])
-    await h.until(lambda: bool(h.of("spoken")))
+    await h.until(lambda: bool(h.of("spoken")) and len(h.player.ducks) >= 2)
     assert h.of("wake"), "the wake word did fire"
     assert h.of("barge_in") == [] and h.of("final") == []
     assert h.of("spoken")[0].interrupted is False and not h.player.stopped_at

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import threading
+import time
 from collections.abc import Callable
 from typing import Any, Protocol
 
@@ -137,6 +138,7 @@ class FakePlayer:
         self._stop.clear()
         self._playing = True
         block = rate * BLOCK_MS // 1000
+        due = time.perf_counter()
         try:
             for start in range(0, len(audio), block):
                 if self._stop.is_set():
@@ -144,7 +146,10 @@ class FakePlayer:
                     return False
                 if on_level is not None:
                     on_level(rms_level(audio[start : start + block]))
-                await asyncio.sleep(BLOCK_MS / 1000 / self.speed)
+                due += BLOCK_MS / 1000 / self.speed
+                # Windows' event loop can end a sleep shorter than its 16 ms clock tick at once.
+                while (left := due - time.perf_counter()) > 0:  # noqa: ASYNC110 - no event to await
+                    await asyncio.sleep(left)
                 self.played_ms += BLOCK_MS
             return True
         finally:
