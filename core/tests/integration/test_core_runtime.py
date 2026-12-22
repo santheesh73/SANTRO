@@ -18,6 +18,7 @@ import websockets
 from santro.api.errors import SantroError
 from santro.api.schemas import CONTRACT_VERSION
 from santro.app import CoreOptions, create_app
+from santro.sessions import runs as runs_module
 from santro.sessions.runs import RunContext, UnavailableBrain
 from santro.tools.approvals import can_approve
 from tests.contract.harness import ContractClient, assert_run_ordering, serve
@@ -179,8 +180,10 @@ async def test_failure_codes_propagate(core: Callable[..., Any]) -> None:
 
 
 async def test_the_log_says_why_a_run_failed_but_not_what_was_said(
-    core: Callable[..., Any],
+    core: Callable[..., Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # A logger that another test already used is cached, and capture_logs can't see it.
+    monkeypatch.setattr(runs_module, "log", structlog.get_logger("test"))
     error = SantroError("unavailable", "no 'my secret plan'", details={"reason": "model_missing"})
     async with core(brain=FailingBrain(error)) as api:
         session = await api.new_session()
