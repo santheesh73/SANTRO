@@ -108,6 +108,9 @@ class RunContext:
     untrusted_seen: bool = False
     """Set by the Tool Gateway once a tool returned outside content (a web page, an email…):
     the reply may then repeat text Santro must not learn from (see the memory writer)."""
+    acted: bool = False
+    """Set by the Tool Gateway once a tool that changes something was called: from then on the
+    run must not start over."""
     _reply_id: str | None = None
     _reply: list[str] = field(default_factory=list)
     _done: Message | None = None

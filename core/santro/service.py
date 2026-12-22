@@ -21,7 +21,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+import httpx
+
 HOST = "127.0.0.1"
+STARTUP_S = 30.0
+"""How long a core may take until it answers."""
 LABEL = "dev.santro.core"
 Platform = Literal["windows", "macos", "linux"]
 
@@ -109,23 +113,50 @@ def installed(item: Entry) -> bool:
     return item.path.exists()
 
 
-def is_running(port: int, host: str = HOST, timeout: float = 0.5) -> bool:
-    """Whether something is listening on the core port (the doctor tells whether it is Santro)."""
+def is_running(port: int, host: str = HOST, timeout: float = 2.0) -> bool:
+    """Whether Santro answers on this port (another program there doesn't count)."""
     try:
-        with socket.create_connection((host, port), timeout=timeout):
-            return True
-    except OSError:
+        health = httpx.get(
+            f"http://{host}:{port}/api/v1/health", timeout=timeout, trust_env=False
+        ).json()
+    except (httpx.HTTPError, ValueError):
         return False
+    return isinstance(health, dict) and "contract_version" in health
 
 
-def start_detached(command: list[str], port: int, wait_s: float = 30.0) -> bool:
-    """Start the core in the background and wait until it listens; ``True`` when it does."""
-    if is_running(port):
+def claim_port(port: int, host: str = HOST) -> socket.socket:
+    """The core's listening socket; ``OSError`` when the port is taken.
+
+    A second core must find that out before it opens anything: starting up already expires the
+    pending approvals, backs up the database and takes the microphone.
+    """
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        if sys.platform != "win32":  # there it would let two programs share the port
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind((host, port))
+        sock.listen(128)  # requests that come during startup wait for the core
+    except OSError:
+        sock.close()
+        raise
+    return sock
+
+
+def port_taken(port: int) -> bool:
+    try:
+        claim_port(port).close()
+    except OSError:
         return True
+    return False
+
+
+def start_detached(command: list[str], port: int, wait_s: float = STARTUP_S) -> bool:
+    """Start the core in the background and wait until it answers. ``False`` when it doesn't in
+    time, or stops first."""
     flags = 0
     if sys.platform.startswith("win"):
         flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NO_WINDOW  # type: ignore[attr-defined,unused-ignore]
-    subprocess.Popen(  # noqa: S603 - our own interpreter and a fixed argument list
+    process = subprocess.Popen(  # noqa: S603 - our own interpreter and a fixed argument list
         command,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
@@ -138,5 +169,7 @@ def start_detached(command: list[str], port: int, wait_s: float = 30.0) -> bool:
     while time.monotonic() < deadline:
         if is_running(port):
             return True
+        if process.poll() is not None:
+            return False
         time.sleep(0.5)
     return False

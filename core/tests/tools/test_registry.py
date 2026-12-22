@@ -6,6 +6,7 @@ import asyncio
 import sys
 from collections.abc import AsyncIterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -92,6 +93,35 @@ async def test_crash_mid_call_restarts_the_server(lab: tuple[ToolRegistry, ToolC
     await wait_until(lambda: registry.restarts["lab"] >= 1 and registry.state["lab"] == "ready")
     assert "lab.echo" in {t.name for t in catalog.list()}
     assert (await registry.invoke("lab.echo", {"text": "back"})).content == "back"
+
+
+async def test_a_crash_loop_is_slowed_down(
+    lab: tuple[ToolRegistry, ToolCatalog], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    registry, _catalog = lab
+    waits: list[float] = []
+
+    class Log:
+        def info(self, *_args: object, **_fields: object) -> None: ...
+
+        def warning(self, event: str, **fields: Any) -> None:
+            if event == "tools.server_restarting":
+                waits.append(fields["in_s"])
+
+    monkeypatch.setattr(registry_module, "log", Log())
+
+    async def crash(times: int) -> None:
+        with pytest.raises(SantroError):
+            await registry.invoke("lab.crash", {})
+        await wait_until(
+            lambda: registry.restarts["lab"] == times and registry.state["lab"] == "ready"
+        )
+
+    await crash(1)
+    await crash(2)
+    monkeypatch.setattr(registry_module, "STABLE_UPTIME_S", 0.0)  # from here on it ran long enough
+    await crash(3)
+    assert waits == [0.1, 0.2, 0.1]
 
 
 async def test_silent_death_is_caught_by_health_checks(

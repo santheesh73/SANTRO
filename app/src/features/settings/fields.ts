@@ -84,7 +84,7 @@ const LABELS: Record<string, string> = {
   "models.tts_voice": "Voice",
   "voice.enabled": "Voice on",
   "voice.wakeword": "Wake word",
-  "voice.barge_in": "Interrupt Santro by speaking",
+  "voice.barge_in": "Interrupt Santro with the wake word",
   "voice.ptt_only": "Push-to-talk only (no wake word)",
   "voice.input_device": "Microphone",
   "voice.output_device": "Speaker",

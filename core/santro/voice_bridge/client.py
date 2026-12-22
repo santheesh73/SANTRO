@@ -27,7 +27,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
@@ -174,9 +174,12 @@ class _Link:
         return None
 
     async def request(self, raw: bytes, wait_s: float) -> bytes | None:
-        """The reply, or ``None`` after ``wait_s``."""
+        """The reply, or ``None`` after ``wait_s`` or when the link is closed meanwhile."""
         loop = asyncio.get_running_loop()
-        return await loop.run_in_executor(self._pool, self._request_sync, raw, wait_s)
+        try:
+            return await loop.run_in_executor(self._pool, self._request_sync, raw, wait_s)
+        except (self._zmq.ZMQError, RuntimeError):  # the socket or the thread pool is gone
+            return None
 
     def close(self) -> None:
         """Blocking (≤ ~2 s): call it via ``asyncio.to_thread``."""
@@ -253,13 +256,22 @@ class VoiceBridge:
         self._restarts = 0
         self._starting: asyncio.Lock = asyncio.Lock()
         self._bus_task: asyncio.Task[None] | None = None
+        self._tell: Callable[[str], Awaitable[object]] | None = None
+        self._supervisor: asyncio.Task[Any] | None = None
 
     # ----------------------------------------------------------------- wiring
 
     def attach(
-        self, *, runs: RunManager, sessions: SessionManager, approvals: ApprovalService
+        self,
+        *,
+        runs: RunManager,
+        sessions: SessionManager,
+        approvals: ApprovalService,
+        tell: Callable[[str], Awaitable[object]] | None = None,
     ) -> None:
+        """``tell`` shows the user a message on screen: with voice down, Santro can't say it."""
         self._runs, self._sessions, self._approvals = runs, sessions, approvals
+        self._tell = tell
 
     async def startup(self, *, autostart: bool) -> None:
         """Begin following the bus; start the process if settings say voice is enabled."""
@@ -274,10 +286,13 @@ class VoiceBridge:
             self._spawn(self._autostart())
 
     async def _autostart(self) -> None:
+        self._supervisor = asyncio.current_task()
         try:
             await self.start()
         except SantroError as exc:
             log.warning("voice.autostart_failed", reason=exc.message)
+            if self._status.available:  # it crashed; a missing model is shown in the app
+                await self._restart(exc.message)
 
     async def shutdown(self) -> None:
         self._wanted = False
@@ -311,10 +326,11 @@ class VoiceBridge:
             self._bus.publish(VoiceStateEvent(data=VoiceStateData(state=self._status.state)))
         return self._status
 
-    def _spawn(self, coro: Any) -> None:
-        task = asyncio.ensure_future(coro)
+    def _spawn(self, coro: Any) -> asyncio.Task[Any]:
+        task: asyncio.Task[Any] = asyncio.ensure_future(coro)
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
+        return task
 
     # ----------------------------------------------------------------- process
 
@@ -334,13 +350,27 @@ class VoiceBridge:
         self._require_available()
         async with self._starting:
             self._wanted = True
-            if self._process is None or self._process.returncode is not None:
-                await self._check_models()
-                await self._launch()
-            reply = await self._command_reply("start")
-            return self._set(
-                running=True, available=True, reason=None, state=reply.get("state") or "idle"
-            )
+            if self._process is not None and self._process.returncode is None:
+                return await self._listen()
+            await self._check_models()
+            await self._terminate()  # what a process that just died left open
+            try:
+                process, exited = await self._spawn_process()
+                status = await self._listen()
+            except BaseException:
+                # Never leave a half-started process or open ZeroMQ sockets behind.
+                await self._terminate()
+                raise
+            # Only a process that came up is supervised, so there is one restart loop at most.
+            self._supervisor = self._spawn(self._supervise(process, exited))
+            log.info("voice.started", pid=process.pid)
+            return status
+
+    async def _listen(self) -> VoiceStatus:
+        reply = await self._command_reply("start")
+        return self._set(
+            running=True, available=True, reason=None, state=reply.get("state") or "idle"
+        )
 
     async def _check_models(self) -> None:
         """Refuse fast (no process spawned) when the real engines' models aren't downloaded."""
@@ -360,15 +390,8 @@ class VoiceBridge:
             self._set(available=False, reason=reason)
             raise SantroError("unavailable", reason)
 
-    async def _launch(self) -> None:
-        try:
-            await self._spawn_process()
-        except BaseException:
-            # Never leave a half-started process or open ZeroMQ sockets behind.
-            await self._terminate()
-            raise
-
-    async def _spawn_process(self) -> None:
+    async def _spawn_process(self) -> tuple[_Child, asyncio.Future[int]]:
+        """A process with its models loaded, and the future that ends when it exits."""
         from voice.ipc import TOKEN_ENV, Handshake
 
         assert self._paths is not None and self._settings is not None
@@ -418,15 +441,32 @@ class VoiceBridge:
 
         self._link = await asyncio.to_thread(_Link, handshake.pub, handshake.rep, deliver)
         self._spawn(self._read_events(inbox))
-        self._spawn(self._supervise(process))
-        reply = await self._send(self._configure_command(), wait_s=COMMAND_TIMEOUT_S)
+        exited = asyncio.ensure_future(process.wait())
+        reply = await self._configure_new(exited)
         if not reply.get("ok"):
             reason = str(reply.get("error") or "The voice process couldn't load its models")
             self._wanted = False
-            await self._terminate()
             self._set(available=False, reason=reason)
             raise SantroError("unavailable", reason)
-        log.info("voice.started", pid=process.pid)
+        return process, exited
+
+    async def _configure_new(self, exited: asyncio.Future[int]) -> dict[str, Any]:
+        """The new process's reply to its settings; an error at once if it dies loading models."""
+        configured = asyncio.ensure_future(
+            self._send(self._configure_command(), wait_s=COMMAND_TIMEOUT_S)
+        )
+        either: list[asyncio.Future[Any]] = [exited, configured]
+        try:
+            await asyncio.wait(either, return_when=asyncio.FIRST_COMPLETED)
+            if configured.done():
+                return configured.result()
+            raise SantroError(
+                "unavailable",
+                f"The voice process stopped while starting (code {exited.result()}); "
+                "see logs/voice.jsonl",
+            )
+        finally:
+            configured.cancel()
 
     def _configure_command(self) -> Any:
         from santro.voice_bridge.config import voice_config
@@ -438,9 +478,9 @@ class VoiceBridge:
             token=self._token, config=voice_config(self._settings(), self._paths, mode=mode)
         )
 
-    async def _supervise(self, process: _Child) -> None:
+    async def _supervise(self, process: _Child, exited: asyncio.Future[int]) -> None:
         launched = time.monotonic()
-        code = await process.wait()
+        code = await exited
         if process is not self._process:
             return
         process.close_pipes()
@@ -452,13 +492,38 @@ class VoiceBridge:
         if time.monotonic() - launched >= STABLE_UPTIME_S:
             self._restarts = 0  # it ran fine for a while: this is a fresh failure
         log.warning("voice.process_exited", code=code, restarts=self._restarts)
-        if self._restarts >= len(RESTART_BACKOFF_S):
-            self._set(reason=f"The voice process keeps exiting (code {code}); see logs/voice.jsonl")
-            return
-        await asyncio.sleep(RESTART_BACKOFF_S[self._restarts])
-        self._restarts += 1
-        with contextlib.suppress(SantroError):
-            await self._start()
+        await self._restart(f"The voice process keeps exiting (code {code}); see logs/voice.jsonl")
+
+    async def _restart(self, reason: str) -> None:
+        """Try to bring voice back while the budget lasts, then say why it is off."""
+        while self._restarts < len(RESTART_BACKOFF_S):
+            await asyncio.sleep(RESTART_BACKOFF_S[self._restarts])
+            self._restarts += 1
+            if self._settled():
+                return
+            try:
+                await self._start()
+                return
+            except SantroError as exc:
+                reason = exc.message
+                log.warning("voice.restart_failed", restarts=self._restarts, reason=reason)
+            if not self._status.available:  # e.g. a model is missing: trying again won't help
+                break
+            if self._settled():
+                return
+        self._set(reason=reason)
+        await self._problem(f"{reason.rstrip('.')}. Voice is off until you start it again.")
+
+    def _settled(self) -> bool:
+        """Not this supervisor's turn: voice was stopped, or another process came up since."""
+        return not self._wanted or self._supervisor is not asyncio.current_task()
+
+    async def _problem(self, message: str) -> None:
+        if self._tell is not None:
+            try:
+                await self._tell(message)
+            except Exception as exc:
+                log.warning("voice.tell_failed", error=repr(exc)[:200])
 
     async def _terminate(self) -> None:
         process, self._process = self._process, None
@@ -696,6 +761,7 @@ class VoiceBridge:
             self._bus.publish(
                 ErrorEvent(data=ErrorData(code="unavailable", message=event.message, run_id=None))
             )
+            await self._problem(event.message)
 
     async def _on_utterance(self, utterance_id: str, text: str) -> None:
         if self._runs is None or self._sessions is None:
@@ -790,7 +856,13 @@ class VoiceBridge:
             predicate=lambda e: getattr(e, "type", "") in wanted, name="voice-bridge"
         )
         try:
-            async for event in subscription:
+            while True:
+                try:
+                    event = await subscription.get()
+                except OverflowError:  # far behind: drop the backlog, not the voice
+                    subscription.recover()
+                    await self._catch_up()
+                    continue
                 try:
                     await self._on_bus_event(event)
                 except SantroError as exc:
@@ -799,6 +871,16 @@ class VoiceBridge:
                     log.warning("voice.bus_event_failed", error=repr(exc)[:300])
         finally:
             self._bus.unsubscribe(subscription)
+
+    async def _catch_up(self) -> None:
+        """Events were lost: end the replies being spoken and use the current settings and mode."""
+        try:
+            for run_id in list(self._speech):
+                await self._end_speech(run_id)
+            if self._settings is not None and self._status.running:  # never turns the mic on
+                await self._on_settings(self._settings())
+        except Exception as exc:
+            log.warning("voice.catch_up_failed", error=repr(exc)[:300])
 
     async def _on_bus_event(self, event: Any) -> None:
         if isinstance(event, AssistantTokenEvent):

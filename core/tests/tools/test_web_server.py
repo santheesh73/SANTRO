@@ -3,8 +3,11 @@ local network (offline: DNS and DuckDuckGo are faked, HTTP is mocked with respx)
 
 from __future__ import annotations
 
+import asyncio
+import socket
 from collections.abc import AsyncIterator
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
@@ -164,3 +167,29 @@ def test_search_maps_ddgs_rows(monkeypatch: pytest.MonkeyPatch) -> None:
     assert web_server._search_sync("q", 5) == [
         SearchResult(title="A", url="https://a.example", snippet="snippet")
     ]
+
+
+async def test_a_name_that_moves_to_the_local_network_gets_no_request(
+    web: TestingClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The check sees a public address, the connection a private one (DNS rebinding)."""
+    received: list[bytes] = []
+
+    async def router(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        received.append(await reader.read(1000))
+        writer.close()
+
+    real = socket.getaddrinfo
+
+    def rebound(host: Any, *args: Any, **kwargs: Any) -> Any:
+        local = host in ("example.com", b"example.com")
+        return real("127.0.0.1" if local else host, *args, **kwargs)
+
+    monkeypatch.setattr(socket, "getaddrinfo", rebound)
+    async with await asyncio.start_server(router, "127.0.0.1", 0) as listener:
+        port = listener.sockets[0].getsockname()[1]
+        with pytest.raises(ToolError) as excinfo:
+            await web.call("fetch", url=f"http://example.com:{port}/")
+        await asyncio.sleep(0.05)
+    assert excinfo.value.code == "permission" and "own network" in excinfo.value.message
+    assert b"".join(received) == b""

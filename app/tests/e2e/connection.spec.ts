@@ -1,6 +1,16 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { expect, test } from "@playwright/test";
 import { contractVersion } from "../../src/api/version";
-import { healthUrl, mockOnly, onReal, postMock, signIn, startMock, stopMock } from "./support";
+import {
+  healthUrl,
+  mockOnly,
+  onReal,
+  postMock,
+  sendChat,
+  signIn,
+  startMock,
+  stopMock,
+} from "./support";
 
 test.beforeAll(() => startMock());
 test.afterAll(stopMock);
@@ -89,4 +99,44 @@ test("streams replies and run steps, and cancels a slow run", async ({ page }) =
   await page.getByLabel("Message Santro").fill("fail this run");
   await page.getByRole("button", { name: "Send" }).click();
   await expect(page.getByLabel("Live run")).toContainText("failed");
+});
+
+test("chat works again when the core restarts in the middle of a reply", async ({ page }) => {
+  mockOnly(test, "quick restart and slow script");
+  await signIn(page);
+  await page.getByRole("link", { name: "Chat", exact: true }).click();
+  await sendChat(page, "slow please");
+  await expect(page.getByRole("button", { name: "Cancel run" })).toBeVisible();
+  try {
+    await stopMock();
+    await expect(page.getByText("Core offline", { exact: true }).first()).toBeVisible();
+  } finally {
+    await startMock();
+  }
+  await expect(page.getByText("Core online", { exact: true })).toBeVisible({ timeout: 12_000 });
+  await expect(page.getByRole("button", { name: "Cancel run" })).toHaveCount(0);
+  await expect(page.locator(".message").first()).toBeVisible(); // a conversation is loaded again
+  await sendChat(page, "are you back?");
+  await expect(page.getByLabel("Messages")).toContainText("are you back?");
+  await expect(page.locator(".message-assistant").last()).toContainText(/\w/, { timeout: 10_000 });
+});
+
+test("a message sent while the conversation loads stays on screen", async ({ page }) => {
+  mockOnly(test, "seeded conversations");
+  await signIn(page);
+  // The history was read before the message was stored, and arrives after it.
+  await page.route(/\/sessions\/[^/]+\/messages\?/, async (route) => {
+    const response = await route.fetch();
+    await delay(1500);
+    await route.fulfill({ response });
+  });
+  const loaded = page.waitForResponse(/\/sessions\/[^/]+\/messages\?/);
+  await page.getByRole("link", { name: "Chat", exact: true }).click();
+  await expect(page.locator('.session-item[data-selected="true"]')).toBeVisible();
+  await sendChat(page, "hello from the gap");
+  const mine = page.locator(".message-user").filter({ hasText: "hello from the gap" });
+  await expect(mine).toBeVisible();
+  await (await loaded).finished();
+  await expect(page.locator(".message-user")).not.toHaveCount(1); // the history is there too
+  await expect(mine).toBeVisible();
 });

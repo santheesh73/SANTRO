@@ -131,3 +131,21 @@ def test_helpers() -> None:
         "2026-01-01T00:00:00Z",
         "t0",
     )
+
+
+async def test_a_failed_write_keeps_the_old_note(
+    notes: TestingClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    note = await notes.call("create", title="Plan", body="first")
+    path = tmp_path / "notes" / f"{note.id}.md"
+    before = path.read_text("utf-8")
+
+    def disk_full(_fd: int) -> None:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr("santro.tools.servers.notes_server.os.fsync", disk_full)
+    with pytest.raises((OSError, ToolError)):
+        await notes.call("append", id=note.id, text="second")
+    assert path.read_text("utf-8") == before
+    monkeypatch.undo()
+    assert [n.id for n in await notes.call("list")] == [note.id]  # no leftovers shown

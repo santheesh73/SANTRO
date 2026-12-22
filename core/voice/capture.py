@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any, Protocol
@@ -12,6 +13,11 @@ import numpy as np
 from voice.audio import FRAME_MS, FRAME_SAMPLES, SAMPLE_RATE, Int16, frames, read_wav
 
 QUEUE_FRAMES = 200  # ~6 s; older frames are dropped if the pipeline falls behind
+SILENT_STREAM_S = 3.0  # a frame is due every 32 ms, in a silent room too
+
+
+class MicrophoneLostError(Exception):
+    """The microphone stopped sending sound: unplugged, or gone after the PC slept."""
 
 
 class AudioSource(Protocol):
@@ -34,6 +40,8 @@ class MicCapture:
         self._queue.put_nowait(frame)
 
     async def frames(self) -> AsyncIterator[Int16]:
+        """Frames from the microphone. Raises :class:`MicrophoneLostError` when they stop coming:
+        an unplugged device ends a stream without an error."""
         import sounddevice as sd
 
         loop = asyncio.get_running_loop()
@@ -53,15 +61,22 @@ class MicCapture:
         self._stream.start()
         try:
             while True:
-                yield await self._queue.get()
+                try:
+                    async with asyncio.timeout(SILENT_STREAM_S):
+                        frame = await self._queue.get()
+                except TimeoutError:
+                    raise MicrophoneLostError("no sound is coming from it any more") from None
+                yield frame
         finally:
             self.close()
 
     def close(self) -> None:
-        if self._stream is not None:
-            self._stream.stop()
-            self._stream.close()
-            self._stream = None
+        stream, self._stream = self._stream, None
+        if stream is not None:
+            with contextlib.suppress(Exception):  # PortAudio may refuse once the device is gone
+                stream.stop()
+            with contextlib.suppress(Exception):
+                stream.close()
 
 
 class WavCapture:
@@ -84,6 +99,15 @@ class WavCapture:
 
     def close(self) -> None:
         self.closed = True
+
+
+def refresh_devices() -> None:
+    """Make PortAudio look again. It lists the devices once, so a microphone that was plugged back
+    in stays invisible until then. Closes every open stream: only call it while nothing plays."""
+    import sounddevice as sd
+
+    sd._terminate()
+    sd._initialize()
 
 
 def list_devices() -> dict[str, list[dict[str, object]]]:

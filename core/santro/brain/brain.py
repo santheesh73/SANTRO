@@ -114,6 +114,13 @@ class SantroBrain:
         except SantroError as exc:
             if role != "cloud" or exc.code not in ("unavailable", "timeout"):
                 raise
+            if ctx.acted:  # starting over could send the same email twice
+                raise SantroError(
+                    exc.code,
+                    f"The cloud model stopped partway ({exc.message}). What Santro did before "
+                    "that is under Activity.",
+                    details=exc.details,
+                ) from exc
             ctx.step("reflect", f"Cloud model unavailable ({exc.message}); using the local model.")
             await run_agent(
                 ctx=ctx,

@@ -13,19 +13,24 @@ import httpx
 import pytest
 from fastapi import FastAPI, Request
 
+from santro.api.schemas import Settings
 from santro.app import CoreOptions, create_app
 from santro.brain.fake_llm import FakeLLM, FakeTurn
 from santro.bus import EventBus
+from santro.bus.events import MemoryUpdatedData, MemoryUpdatedEvent
 from santro.config.paths import SantroPaths
+from santro.config.profiles import PROFILE_MODELS
 from santro.memory.embeddings import HashingEmbedder, OllamaEmbedder
 from santro.memory.episodic import EpisodicMemory
 from santro.memory.facts import FactStore
 from santro.memory.ingest import Ingestor
+from santro.memory.manager import MemoryManager
 from santro.memory.semantic import SemanticIndex
 from santro.memory.working import VERBATIM_TURNS, WorkingMemory
 from santro.sessions.manager import SessionManager
 from santro.storage import Database, open_database
 from santro.storage.kv import KeyValueStore
+from santro.tools.actions import ActionLog
 from tests.contract.harness import ContractClient, EventStream, serve
 from tests.files import minimal_pdf
 
@@ -371,34 +376,76 @@ async def test_working_memory_rolling_summary(db: Database) -> None:
     assert "turn 0" in transcript and "reply 9" not in transcript
 
 
-async def test_new_embedding_model_reindexes_facts(db: Database, paths: SantroPaths) -> None:
-    from santro.memory.manager import MemoryManager
-    from santro.tools.actions import ActionLog
+def memory_manager(
+    db: Database, bus: EventBus, facts: FactStore, paths: SantroPaths, dims: int = 256
+) -> MemoryManager:
+    settings = Settings(profile="lite", models=PROFILE_MODELS["lite"])
+    return MemoryManager(
+        db=db,
+        bus=bus,
+        facts=facts,
+        sessions=SessionManager(db, bus),
+        actions=ActionLog(db, bus),
+        llm=None,
+        embedder=HashingEmbedder(dims=dims),
+        lancedb_path=paths.lancedb,
+        settings=lambda: settings,
+    )
 
+
+async def test_new_embedding_model_reindexes_facts(db: Database, paths: SantroPaths) -> None:
     bus = EventBus()
     facts = FactStore(db, bus)
     await facts.create(kind="semantic", content="Santheesh drinks filter coffee every morning")
-    sessions = SessionManager(db, bus)
-    from santro.api.schemas import Settings
-    from santro.config.profiles import PROFILE_MODELS
-
-    settings = Settings(profile="lite", models=PROFILE_MODELS["lite"])
     for dims in (256, 384):  # two "models" → two tables, each filled from SQLite
-        manager = MemoryManager(
-            db=db,
-            bus=bus,
-            facts=facts,
-            sessions=sessions,
-            actions=ActionLog(db, bus),
-            llm=None,
-            embedder=HashingEmbedder(dims=dims),
-            lancedb_path=paths.lancedb,
-            settings=lambda: settings,
-        )
+        manager = memory_manager(db, bus, facts, paths, dims)
         assert await manager.reindex_facts_if_needed() == 1
         assert await manager.reindex_facts_if_needed() == 0
         hits = await manager.search("filter coffee every morning")
         assert hits and "filter coffee" in hits[0].text
+
+
+async def test_missed_events_do_not_leave_the_index_behind(
+    db: Database, paths: SantroPaths
+) -> None:
+    bus = EventBus()
+    facts = FactStore(db, bus)
+    old = await facts.create(kind="semantic", content="Santheesh has a grey cat")
+    manager = memory_manager(db, bus, facts, paths)
+    assert await manager.reindex_facts_if_needed() == 1
+
+    unheard = FactStore(db, EventBus())  # changes whose events the listener never gets
+    await unheard.delete(old.id)
+    await unheard.create(kind="semantic", content="Santheesh plays chess on Sundays")
+
+    await manager.start(ingest=False)
+    try:
+        [listener] = bus._subscribers
+        listener._maxsize = 1
+        event = MemoryUpdatedEvent(data=MemoryUpdatedData(op="updated", fact=old))
+        bus.publish(event)
+        bus.publish(event)
+        assert listener.overflowed
+
+        async def indexed() -> set[str]:
+            [vector] = await manager.index.embedder.embed(["Santheesh"])
+            return {hit.text for hit in await manager.index.search_vector(vector, min_score=-1)}
+
+        expected = {"Santheesh plays chess on Sundays"}
+        for _ in range(200):
+            if not listener.overflowed and await indexed() == expected:
+                break
+            await asyncio.sleep(0.05)
+        assert await indexed() == expected
+
+        new = await facts.create(kind="semantic", content="Santheesh likes filter coffee")
+        for _ in range(200):  # and it still listens
+            if new.content in await indexed():
+                break
+            await asyncio.sleep(0.05)
+        assert new.content in await indexed()
+    finally:
+        await manager.stop()
 
 
 # ----------------------------------------------------------------------------- ingest

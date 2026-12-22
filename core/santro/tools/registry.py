@@ -15,6 +15,7 @@ import json
 import os
 import pkgutil
 import sys
+import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -39,6 +40,8 @@ PING_TIMEOUT_S = 5.0
 TRANSPORT_MARGIN_S = 5.0
 BACKOFF_START_S = 1.0
 BACKOFF_MAX_S = 60.0
+STABLE_UPTIME_S = 60.0
+"""A server that ran this long before it died is restarted at once; one that keeps dying isn't."""
 
 TOOL_ERROR_TO_API: dict[str, ErrorCode] = {
     "not_found": "not_found",
@@ -293,7 +296,7 @@ class ToolRegistry:
             await self._register(spec.name, connection.tools)
             self.state[spec.name] = "ready"
             self._first_attempt_done(spec.name)
-            backoff = BACKOFF_START_S
+            ready_at = time.monotonic()
             log.info("tools.server_ready", server=spec.name, tools=len(connection.tools))
             await self._watch(connection)
             self._unregister(spec.name)
@@ -302,6 +305,8 @@ class ToolRegistry:
                 break
             self.state[spec.name] = "down"
             self.restarts[spec.name] += 1
+            if time.monotonic() - ready_at >= STABLE_UPTIME_S:
+                backoff = BACKOFF_START_S
             log.warning("tools.server_restarting", server=spec.name, in_s=backoff)
             await asyncio.sleep(backoff)
             backoff = min(backoff * 2, BACKOFF_MAX_S)

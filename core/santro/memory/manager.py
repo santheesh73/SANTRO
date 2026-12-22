@@ -18,7 +18,7 @@ from typing import Any
 import structlog
 
 from santro.api.errors import SantroError
-from santro.api.schemas import Settings
+from santro.api.schemas import Fact, Settings
 from santro.brain.llm import LLMClient
 from santro.bus import EventBus
 from santro.bus.events import EventBase, MemoryUpdatedEvent, RunStatus, SettingsUpdatedEvent
@@ -115,12 +115,27 @@ class MemoryManager:
         assert isinstance(subscription, Subscription)
         try:
             while True:
-                event = await subscription.get()
+                try:
+                    event = await subscription.get()
+                except OverflowError:
+                    subscription.recover()
+                    await self._catch_up()
+                    continue
                 await self._on_event(event)
-        except OverflowError:
-            log.warning("memory.listener_overflow")
         finally:
             subscription.close()
+
+    async def _catch_up(self) -> None:
+        """Events were lost: bring the fact index back in step. Runs in the listener, so what
+        changes meanwhile is applied after it."""
+        try:
+            facts = await self._index_facts()
+            await self.index.keep_only("fact", [fact.id for fact in facts])
+            await self.ingestor.restart_watch()
+        except SantroError as exc:
+            log.info("memory.sync_unavailable", reason=exc.code)
+        except Exception:
+            log.exception("memory.sync_failed")
 
     async def _on_event(self, event: EventBase) -> None:
         try:
@@ -144,21 +159,23 @@ class MemoryManager:
         try:
             if await self.index.count("fact") > 0:
                 return 0
-            facts = []
-            offset = 0
-            while True:
-                page = await self._facts.list(limit=200, offset=offset, kind="semantic")
-                facts += page.items
-                if page.next_cursor is None:
-                    break
-                offset += 200
-            if facts:
-                await self.index.upsert([fact_item(f) for f in facts])
-                log.info("memory.reindexed", facts=len(facts), model=self.index.embedder.model)
-            return len(facts)
+            return len(await self._index_facts())
         except SantroError as exc:
             log.info("memory.reindex_unavailable", reason=exc.code)
             return 0
+
+    async def _index_facts(self) -> list[Fact]:
+        """Put every fact in SQLite into the vector index."""
+        facts: list[Fact] = []
+        while True:
+            page = await self._facts.list(limit=200, offset=len(facts), kind="semantic")
+            facts += page.items
+            if page.next_cursor is None:
+                break
+        if facts:
+            await self.index.upsert([fact_item(f) for f in facts])
+            log.info("memory.reindexed", facts=len(facts), model=self.index.embedder.model)
+        return facts
 
     # ------------------------------------------------------------------ brain API
 

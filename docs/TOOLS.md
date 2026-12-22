@@ -170,7 +170,7 @@ settings. The browser needs Chromium once: `uv run playwright install chromium` 
 | `media.volume_get` / `volume_set` / `volume_change` / `mute` | read / safe / safe / safe | | System output volume, 0–100. |
 | `media.now_playing` | read | | Linux and macOS only. |
 | `web.search` | read | ✓ | DuckDuckGo via `ddgs`, no key. |
-| `web.fetch` | read | ✓ | Readable text via `trafilatura`. Refuses the local network (localhost, private and link-local addresses, `.local`), checks every redirect, 3 MB cap. |
+| `web.fetch` | read | ✓ | Readable text via `trafilatura`. Refuses the local network (localhost, private and link-local addresses, `.local`), checks every redirect and the address it really connects to, 3 MB cap. |
 | `apps.launch` / `focus` / `open_url` / `lock_screen` / `show_desktop` | safe | | Names go through `apps_aliases.toml`. `open_url` takes http(s) and mailto only. |
 | `apps.list_running` | read | | |
 | `apps.close` | write | | Asks the app to quit (never force-kills), so it can lose unsaved work. |

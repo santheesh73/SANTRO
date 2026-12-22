@@ -159,6 +159,13 @@ class SemanticIndex:
     async def delete_source_ref(self, source_ref: str) -> None:
         await self._delete_where(f"source_ref = {_quote(source_ref)}")
 
+    async def keep_only(self, kind: Kind, ids: Sequence[str]) -> None:
+        """Delete every item of ``kind`` that isn't in ``ids``."""
+        clause = f"kind = {_quote(kind)}"
+        if ids:
+            clause += f" AND id NOT IN ({', '.join(_quote(i) for i in ids)})"
+        await self._delete_where(clause)
+
     async def _delete_where(self, clause: str) -> None:
         model = self.embedder.model
 

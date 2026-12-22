@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import re
 import secrets
 import shutil
@@ -69,6 +70,17 @@ def notes_dir(ctx: ToolContext) -> Path:
     folder = ctx.home / "notes"
     folder.mkdir(parents=True, exist_ok=True)
     return folder
+
+
+def _save(path: Path, text: str) -> None:
+    """Write next to the file, then swap: a power cut leaves the old text or the new, not half."""
+    path = path.resolve()  # a linked file stays a link
+    tmp = path.with_name(f".{path.name}.tmp")
+    with tmp.open("w", encoding="utf-8") as handle:
+        handle.write(text)
+        handle.flush()
+        os.fsync(handle.fileno())
+    tmp.replace(path)
 
 
 def slugify(title: str) -> str:
@@ -178,7 +190,7 @@ async def create(
             note_id = f"{base}-{n}"
         now = _now()
         note = NoteContent(id=note_id, title=title.strip(), body=body, created=now, updated=now)
-        (folder / f"{note_id}.md").write_text(render_note(note), encoding="utf-8")
+        _save(folder / f"{note_id}.md", render_note(note))
         return _summary(note)
 
     async with _lock:
@@ -196,7 +208,7 @@ async def append(
         note = _load(path)
         body = f"{note.body}\n\n{text.strip()}" if note.body.strip() else text.strip()
         updated = note.model_copy(update={"body": body, "updated": _now()})
-        path.write_text(render_note(updated), encoding="utf-8")
+        _save(path, render_note(updated))
         return _summary(updated)
 
     async with _lock:
@@ -260,7 +272,7 @@ def read_todos(path: Path) -> list[Todo]:
         lines[index] = match["indent"] + render_todo(todo)
         todos.append(todo)
     if changed:
-        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        _save(path, "\n".join(lines) + "\n")
     return todos
 
 
@@ -286,7 +298,7 @@ async def todo_add(
             due=due.isoformat() if due else None,
         )
         existing = path.read_text(encoding="utf-8") if path.exists() else "# Todos\n\n"
-        path.write_text(existing.rstrip("\n") + "\n" + render_todo(todo) + "\n", encoding="utf-8")
+        _save(path, existing.rstrip("\n") + "\n" + render_todo(todo) + "\n")
         return todo
 
     async with _lock:
@@ -304,7 +316,7 @@ async def todo_complete(ctx: ToolContext, id: str) -> Todo:
             if match and match["id"] == id:
                 todo = Todo(id=id, text=match["text"].strip(), done=True, due=match["due"])
                 lines[index] = match["indent"] + render_todo(todo)
-                path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+                _save(path, "\n".join(lines) + "\n")
                 return todo
         raise ToolError("not_found", f"No todo with id {id!r}")
 

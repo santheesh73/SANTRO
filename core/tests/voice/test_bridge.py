@@ -3,11 +3,13 @@ talk over ZeroMQ on 127.0.0.1. Fake engines replay WAV fixtures and scripted tra
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
 import os
 import subprocess
 import sys
+import time
 from collections.abc import AsyncIterator, Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -29,6 +31,8 @@ from santro.bus import EventBus
 from santro.bus.events import (
     ApprovalRequestedEvent,
     ApprovalResolvedEvent,
+    AssistantTokenData,
+    AssistantTokenEvent,
     RunFinishedEvent,
 )
 from santro.config.paths import get_paths
@@ -40,7 +44,7 @@ from santro.voice_bridge.config import voice_config
 from tests.contract.harness import ContractClient, EventStream, serve
 from tests.voice.conftest import fixture
 from voice.audio import write_wav
-from voice.ipc import TOKEN_ENV, SpokenEvent
+from voice.ipc import TOKEN_ENV, ErrorEvent, SpokenEvent
 
 
 def voice_command(*transcripts: str, wavs: tuple[str | Path, ...] = ("command",)) -> list[str]:
@@ -233,8 +237,6 @@ def test_unavailable_without_the_extra(monkeypatch: pytest.MonkeyPatch, tmp_path
 async def test_models_are_checked_before_spawning(
     open_core: Callable[..., Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import time
-
     import voice.models
 
     async with open_core(FakeLLM(), None) as api:  # the real command, no models in SANTRO_HOME
@@ -254,7 +256,7 @@ async def test_models_are_checked_before_spawning(
             launched.append(True)
             raise SantroError("unavailable", "engines failed to load")
 
-        monkeypatch.setattr(bridge, "_launch", fake_launch)
+        monkeypatch.setattr(bridge, "_spawn_process", fake_launch)
         again = await api.post("/voice/start")
         assert again.status_code == 503 and launched == [True]
 
@@ -263,19 +265,9 @@ async def test_a_crash_looping_voice_process_is_given_up_on(
     open_core: Callable[..., Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Each restart that comes back up must not refill the restart budget (P10 fix)."""
-    import asyncio
-    import time
-
     import santro.voice_bridge.client as client
 
     monkeypatch.setattr(client, "RESTART_BACKOFF_S", (0.05, 0.05))
-
-    async def until(condition: Callable[[], object], timeout: float = 60) -> None:
-        deadline = time.monotonic() + timeout
-        while not condition():
-            assert time.monotonic() < deadline, "timed out"
-            await asyncio.sleep(0.05)
-
     async with open_core(FakeLLM(), voice_command(wavs=())) as api:
         assert (await api.post("/voice/start")).status_code == 200
         bridge = api.server.app.state.services.voice
@@ -545,3 +537,170 @@ async def test_a_failed_run_says_why() -> None:
     error = unreachable_error("http://127.0.0.1:11434").to_api()
     await talk.finish_run(1, status="failed", error=error)
     assert talk.said() == "My AI model isn't running. Start Ollama, then ask me again."
+
+
+# ----------------------------------------------------------------------------- staying up
+
+
+async def test_a_flood_of_events_does_not_end_speech(tmp_path: Path) -> None:
+    talk = SpokenApprovals()
+    current = SettingsStore(get_paths(tmp_path)).load()
+    applied: list[Settings] = []
+
+    async def apply(settings: Settings) -> None:
+        applied.append(settings)
+
+    talk.bridge._settings = lambda: current
+    talk.bridge._on_settings = apply  # type: ignore[method-assign]
+    follower = asyncio.create_task(talk.bridge._follow_bus())
+    try:
+        await asyncio.sleep(0)
+        [subscription] = talk.bridge._bus._subscribers
+        subscription._maxsize = 1
+        await talk.hear("tell me a story")
+        done = RunFinishedEvent(
+            data=RunFinishedData(run_id="run_9", status="succeeded", error=None, duration_ms=1)
+        )
+        for _ in range(3):
+            talk.bridge._bus.publish(done)
+        assert subscription.overflowed
+        for _ in range(100):
+            if not subscription.overflowed:
+                break
+            await asyncio.sleep(0.01)
+        assert applied == [current], "a settings change may have been among the lost events"
+        talk.commands.clear()
+        await talk.hear("tell me a joke")
+        talk.bridge._bus.publish(
+            AssistantTokenEvent(
+                data=AssistantTokenData(run_id="run_2", message_id="m", delta="Knock knock. ")
+            )
+        )
+        for _ in range(100):
+            if talk.commands:
+                break
+            await asyncio.sleep(0.01)
+        assert talk.said() == "Knock knock."
+    finally:
+        follower.cancel()
+
+
+CRASHES = """
+import os, sys
+from pathlib import Path
+from voice.__main__ import main
+from voice.server import VoiceServer
+
+log, crashing = Path(sys.argv[1]), sys.argv[2].split(",")
+with log.open("a") as out:
+    out.write(f"{os.getpid()}\\n")
+if str(len(log.read_text().split())) in crashing:
+    async def crash(*_args):
+        os._exit(9)
+    VoiceServer._configure = crash
+sys.argv = ["voice", *sys.argv[3:]]
+raise SystemExit(main())
+"""
+
+
+def crashing_voice(log: Path, *crashing: int) -> list[str]:
+    """A fake voice process whose nth launches (from 1) die while loading their models."""
+    which = ",".join(map(str, crashing)) or "none"
+    return [sys.executable, "-c", CRASHES, str(log), which, *voice_command(wavs=())[3:]]
+
+
+async def until(condition: Callable[[], object], timeout: float = 60) -> None:
+    deadline = time.monotonic() + timeout
+    while not condition():
+        assert time.monotonic() < deadline, "timed out"
+        await asyncio.sleep(0.02)
+
+
+@pytest.fixture
+def fast_restarts(monkeypatch: pytest.MonkeyPatch) -> None:
+    import santro.voice_bridge.client as client
+
+    monkeypatch.setattr(client, "RESTART_BACKOFF_S", (0.05, 0.05, 0.05))
+
+
+def hear_problems(bridge: Any) -> list[str]:
+    told: list[str] = []
+
+    async def tell(problem: str) -> None:
+        told.append(problem)
+
+    bridge._tell = tell
+    return told
+
+
+@pytest.mark.usefixtures("fast_restarts")
+async def test_a_restart_that_crashes_while_loading_is_tried_again(
+    open_core: Callable[..., Any], tmp_path: Path
+) -> None:
+    launches = tmp_path / "launches"
+    async with open_core(FakeLLM(), crashing_voice(launches, 2, 3)) as api:
+        assert (await api.post("/voice/start")).status_code == 200
+        bridge = api.server.app.state.services.voice
+        told = hear_problems(bridge)
+        first = bridge._process.pid
+        bridge._process.kill()
+        await until(
+            lambda: bridge.status.running and bridge._process and bridge._process.pid != first
+        )
+        await asyncio.sleep(1)  # time for a second restart loop to show itself
+        pids = [int(pid) for pid in launches.read_text().split()]
+        assert len(pids) == 4 and pids[-1] == bridge._process.pid
+        assert bridge.status.running and bridge.status.reason is None
+        assert told == []
+
+
+@pytest.mark.usefixtures("fast_restarts")
+async def test_a_voice_process_that_does_not_come_back_is_reported(
+    open_core: Callable[..., Any], tmp_path: Path
+) -> None:
+    launches = tmp_path / "launches"
+    async with open_core(FakeLLM(), crashing_voice(launches, 2, 3, 4)) as api:
+        assert (await api.post("/voice/start")).status_code == 200
+        bridge = api.server.app.state.services.voice
+        told = hear_problems(bridge)
+        bridge._process.kill()
+        await until(lambda: told)
+        await asyncio.sleep(0.5)
+        assert len(launches.read_text().split()) == 4, "it keeps trying within its budget"
+        assert bridge._process is None and not bridge.status.running
+        assert "stopped while starting (code 9)" in (bridge.status.reason or "")
+        [message] = told
+        assert "Voice is off until you start it again" in message
+
+        assert (await api.post("/voice/start")).status_code == 200  # by hand it works again
+        told.clear()
+        bridge._process.kill()
+        await until(lambda: not bridge.status.running)
+        assert (await api.post("/voice/stop")).status_code == 200
+        count = len(launches.read_text().split())
+        await asyncio.sleep(0.5)  # stopped while it waited to restart: nothing to try or say
+        assert len(launches.read_text().split()) == count and told == []
+
+
+@pytest.mark.usefixtures("fast_restarts")
+async def test_voice_that_crashes_at_startup_is_tried_again(
+    open_core: Callable[..., Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("SANTRO_VOICE_AUTOSTART", "1")
+    launches = tmp_path / "launches"
+    async with open_core(FakeLLM(), crashing_voice(launches, 1)) as api:
+        bridge = api.server.app.state.services.voice
+        await until(lambda: bridge.status.running)
+        assert (await api.get("/notifications")).json()["items"] == []
+        assert len(launches.read_text().split()) == 2
+
+
+async def test_a_voice_problem_is_shown_in_the_app(open_core: Callable[..., Any]) -> None:
+    async with open_core(FakeLLM(), voice_command()) as api:
+        bridge = api.server.app.state.services.voice
+        for _ in range(2):  # the same problem twice in a row is one notification
+            await bridge._on_voice_event(ErrorEvent(message="The microphone stopped working"))
+        items = (await api.get("/notifications")).json()["items"]
+    assert [(n["kind"], n["title"], n["body"]) for n in items] == [
+        ("system", "Voice", "The microphone stopped working")
+    ]

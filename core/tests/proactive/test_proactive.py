@@ -405,6 +405,24 @@ async def test_settings_change_reschedules(tmp_path: Path, monkeypatch: pytest.M
             await wait_for(moved)
             assert scheduler.next_run("watcher:calendar") is not None
 
+            # More changes than its queue holds: it ends up on the last one all the same.
+            [listener] = [s for s in services.bus._subscribers if s.name == "proactive"]
+            listener._maxsize = 1
+            updated = services.settings_store.apply_patch(
+                SettingsPatch.model_validate({"watchers": {"calendar": {"enabled": False}}})
+            )
+            for _ in range(3):
+                services.bus.publish(
+                    SettingsUpdatedEvent(data=SettingsUpdatedData(settings=updated))
+                )
+            assert listener.overflowed
+
+            async def off() -> bool:
+                return scheduler.next_run("watcher:calendar") is None
+
+            await wait_for(off)
+            assert not listener.overflowed
+
 
 def test_builtin_watchers_are_discovered() -> None:
     watchers = discover_watchers()

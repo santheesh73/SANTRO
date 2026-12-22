@@ -13,6 +13,7 @@ import asyncio
 import ipaddress
 import re
 import socket
+from typing import Any
 from urllib.parse import urljoin, urlparse
 
 import httpx
@@ -135,11 +136,24 @@ def extract(html: str, url: str) -> tuple[str | None, str]:
     return title, text.strip()
 
 
+async def _check_peer(event: str, info: dict[str, Any]) -> None:
+    """httpcore trace hook: the address actually connected to, before the request is sent. A
+    name can resolve to a public address when it is checked and to a private one a moment later."""
+    if event == "connection.connect_tcp.complete":
+        stream = info["return_value"]
+        address = str(stream.get_extra_info("server_addr")[0]).partition("%")[0]
+        if _blocked_ip(address):
+            await stream.aclose()
+            raise ToolError("permission", "That address is on your own network")
+
+
 async def _get(http: httpx.AsyncClient, url: str) -> httpx.Response:
     """GET following redirects by hand, checking every hop is public."""
     current = await check_public_url(url)
     for _ in range(MAX_REDIRECTS + 1):
-        request = http.build_request("GET", current, headers={"User-Agent": USER_AGENT})
+        request = http.build_request(
+            "GET", current, headers={"User-Agent": USER_AGENT}, extensions={"trace": _check_peer}
+        )
         response = await http.send(request, stream=True, follow_redirects=False)
         if response.is_redirect and "location" in response.headers:
             await response.aclose()

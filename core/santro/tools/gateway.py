@@ -211,6 +211,7 @@ class ToolGateway:
             return ToolOutcome(
                 ok=False, content=f"Error: {error.message}", status="failed", error=error
             )
+        ctx.acted = ctx.acted or spec.tier != "read"
         try:
             async with asyncio.timeout(spec.timeout_s + 10):
                 result = await self.invoke(call.name, call.args)
