@@ -1,4 +1,4 @@
-# SANTRO CONTRACT — v1.9.0
+# SANTRO CONTRACT — v1.10.0
 
 > Canonical interface between **Santro Core** (owned by Claude Code) and every client and plug-in (the Tauri app, Telegram bot, CLI, tool servers, watchers, brief sections, eval cases, setup scripts).
 > **Owner:** Claude Code (sole agent; builds both the core track and the app track). **Change process:** see §13.
@@ -9,7 +9,7 @@
 
 | Item | Value |
 |---|---|
-| Contract version | `1.9.0` (semver) |
+| Contract version | `1.10.0` (semver) |
 | Core base URL | `http://127.0.0.1:7777/api/v1` |
 | WebSocket URL | `ws://127.0.0.1:7777/api/v1/events?token=<token>` |
 | Bind address | `127.0.0.1` only. Never `0.0.0.0`. |
@@ -428,7 +428,7 @@ Its schema is `components.schemas.Benchmark` in `openapi.yaml` (no endpoint retu
 |---|---|---|---|---|---|
 | turbo | `qwen3:14b` | `qwen3:1.7b` | `bge-m3` | `small` (cuda, float16) | `kokoro` |
 | balanced | `qwen3:8b` | `qwen3:1.7b` | `bge-m3` | `small` (int8) | `kokoro` |
-| lite | `qwen3:4b` | rules only | `nomic-embed-text` | `base` (int8, cpu) | `piper` |
+| lite | `qwen3:4b-instruct` | rules only | `nomic-embed-text` | `base` (int8, cpu) | `piper` |
 
 ---
 

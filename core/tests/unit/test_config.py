@@ -114,7 +114,7 @@ def test_recommend_profile(gpu: object, ram: int, expected: str) -> None:
 def test_profile_table_matches_contract() -> None:
     assert PROFILE_MODELS["turbo"].main == "qwen3:14b"
     assert PROFILE_MODELS["balanced"].main == "qwen3:8b"
-    assert PROFILE_MODELS["lite"].main == "qwen3:4b"
+    assert PROFILE_MODELS["lite"].main == "qwen3:4b-instruct"
     assert PROFILE_MODELS["lite"].router == ROUTER_RULES_ONLY
     assert PROFILE_MODELS["lite"].embed == "nomic-embed-text"
     assert {PROFILE_MODELS[p].tts for p in ("turbo", "balanced")} == {"kokoro"}

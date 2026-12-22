@@ -4,6 +4,14 @@ All changes to the Santro contract (`CONTRACT.md`, `openapi.yaml`, `events.schem
 Versioning is semver: **patch** = docs only, **minor** = additive, **major** = breaking.
 Every entry names the accepted `REQ-…` (if any) and the files touched.
 
+## 1.10.0 — 2026-12-22
+
+- Changed defaults (§10 and `Settings.user.name`): the `lite` profile's main model is
+  `qwen3:4b-instruct`, because Ollama's `qwen3:4b` now names a model that always reasons first; a
+  new install calls its owner "friend" (or the PC's account name, from `santro init`). Settings
+  you already have are unchanged. Files: `CONTRACT.md`, `santro.api.schemas` (version, default),
+  `openapi.yaml`, `events.schema.json`, the app's generated types and settings schema.
+
 ## 1.9.0 — 2026-12-22
 
 - Additive (§3, §6): tool servers name the arguments that leave the PC with

@@ -460,6 +460,7 @@ def _settings_toml(source_home: Path, *, profile: Profile | None, fake: bool) ->
         data.setdefault("cloud", {})["enabled"] = True
     for section in ("ingest",):
         data.pop(section, None)
+    data.setdefault("user", {})["name"] = "Santheesh"  # the cases expect this name
     return tomli_w.dumps(data)
 
 

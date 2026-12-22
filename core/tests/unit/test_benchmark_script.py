@@ -52,7 +52,7 @@ def test_profile_models_match_the_core(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("toml", "bench", "expected"),
     [
-        ("", None, ("lite", ["qwen3:4b", "nomic-embed-text"])),
+        ("", None, ("lite", ["qwen3:4b-instruct", "nomic-embed-text"])),
         ("", "balanced", ("balanced", ["qwen3:8b", "qwen3:1.7b", "bge-m3"])),
         ('profile = "turbo"\n', "lite", ("turbo", ["qwen3:14b", "qwen3:1.7b", "bge-m3"])),
         (
@@ -77,5 +77,5 @@ def test_models_flag_prints_one_per_line(
 ) -> None:
     monkeypatch.setenv("SANTRO_HOME", str(tmp_path))
     assert load_script("benchmark").main(["--models"]) == 0
-    assert capsys.readouterr().out.splitlines() == ["qwen3:4b", "nomic-embed-text"]
+    assert capsys.readouterr().out.splitlines() == ["qwen3:4b-instruct", "nomic-embed-text"]
     assert not (tmp_path / "benchmark.json").exists()

@@ -47,8 +47,8 @@ def unreachable(api_base: str | None) -> str:
         return "I can't reach the cloud model right now."
     return (
         f"My AI model isn't running (Ollama at {api_base}). Start Ollama and pull your model "
-        "(e.g. `ollama pull qwen3:4b`). Quick commands like “what time is it” or “add milk to "
-        "my todos” still work."
+        "(e.g. `ollama pull qwen3:4b-instruct`). Quick commands like “what time is it” or “add "
+        "milk to my todos” still work."
     )
 
 

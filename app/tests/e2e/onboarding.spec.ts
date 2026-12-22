@@ -43,7 +43,7 @@ async function resetUser(request: Parameters<typeof getJson>[0]) {
     headers: { Authorization: `Bearer ${mockToken}` },
     data: {
       profile: "balanced",
-      user: { name: "Santheesh", city: null, timezone: "Asia/Kolkata" },
+      user: { name: "friend", city: null, timezone: "Asia/Kolkata" },
     },
   });
   expect(response.ok()).toBe(true);
@@ -69,7 +69,7 @@ test("walks through the PC, details, voice and summary steps", async ({ page, re
 
   // 2. About you: prefilled from settings, validated, saved.
   const name = setup.getByLabel("What should Santro call you?");
-  await expect(name).toHaveValue("Santheesh");
+  await expect(name).toHaveValue("friend");
   await name.fill("Santheesh K");
   await setup.getByLabel(/City/).fill("Chennai");
   const zone = setup.getByLabel("Time zone");

@@ -6,7 +6,7 @@ export const settingsSchema = {
         "name": {
           "type": "string",
           "title": "Name",
-          "default": "Santheesh"
+          "default": "friend"
         },
         "city": {
           "anyOf": [

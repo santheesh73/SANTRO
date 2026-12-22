@@ -155,7 +155,7 @@ def ollama_probe(skip: bool) -> tuple[bool, float | None, str | None]:
 PROFILE_MODELS: dict[str, dict[str, str]] = {
     "turbo": {"main": "qwen3:14b", "router": "qwen3:1.7b", "embed": "bge-m3"},
     "balanced": {"main": "qwen3:8b", "router": "qwen3:1.7b", "embed": "bge-m3"},
-    "lite": {"main": "qwen3:4b", "router": "rules", "embed": "nomic-embed-text"},
+    "lite": {"main": "qwen3:4b-instruct", "router": "rules", "embed": "nomic-embed-text"},
 }
 
 
