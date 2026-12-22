@@ -26,6 +26,8 @@ class ToolSpec:
     parameters: dict[str, Any]
     untrusted_output: bool = False
     timeout_s: float = DEFAULT_TOOL_TIMEOUT_S
+    sends: tuple[str, ...] = ()
+    """Arguments that leave the PC (a web address, a search query, text typed into a page)."""
 
     @property
     def server(self) -> str:

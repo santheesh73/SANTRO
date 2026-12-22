@@ -56,6 +56,8 @@ async def test_tools_are_published_with_their_tiers(
     assert tools["lab.run"].tier == "dangerous"
     assert tools["lab.note"].tier == "write"
     assert tools["lab.page"].untrusted_output is True
+    assert registry.spec("lab.visit").sends == ("url",)  # type: ignore[union-attr]
+    assert registry.spec("lab.page").sends == ()  # type: ignore[union-attr]
     assert tools["lab.echo"].input_schema["required"] == ["text"]
     assert registry.spec("lab.slow") is not None and registry.spec("lab.slow").timeout_s == 0.5  # type: ignore[union-attr]
 

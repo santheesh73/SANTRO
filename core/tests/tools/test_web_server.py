@@ -50,9 +50,9 @@ async def web(tmp_path: Path) -> AsyncIterator[TestingClient]:
 
 
 def test_tiers() -> None:
-    assert {d.name: (d.tier, d.untrusted_output) for d in server.definitions()} == {
-        "search": (Tier.READ, True),
-        "fetch": (Tier.READ, True),
+    assert {d.name: (d.tier, d.untrusted_output, d.sends) for d in server.definitions()} == {
+        "search": (Tier.READ, True, ("query",)),
+        "fetch": (Tier.READ, True, ("url",)),
     }
 
 

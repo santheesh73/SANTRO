@@ -105,6 +105,7 @@ def _search_sync(query: str, n: int) -> list[SearchResult]:
     tier=Tier.READ,
     untrusted_output=True,
     timeout_s=25,
+    sends=("query",),
     description="Search the web (DuckDuckGo) and return titles, links and snippets.",
 )
 async def search(
@@ -152,6 +153,7 @@ async def _get(http: httpx.AsyncClient, url: str) -> httpx.Response:
     tier=Tier.READ,
     untrusted_output=True,
     timeout_s=30,
+    sends=("url",),
     description="Fetch a public web page and return its readable text (no scripts, no ads).",
 )
 async def fetch(

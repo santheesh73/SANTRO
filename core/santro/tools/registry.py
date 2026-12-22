@@ -85,6 +85,7 @@ def tool_spec(server: str, tool: Any) -> ToolSpec:
         parameters=schema,
         untrusted_output=bool(meta.get("untrusted_output", False)),
         timeout_s=float(meta.get("timeout_s", DEFAULT_TIMEOUT_S)),
+        sends=tuple(str(name) for name in meta.get("sends", ())),
     )
 
 

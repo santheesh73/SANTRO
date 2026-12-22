@@ -4,6 +4,14 @@ All changes to the Santro contract (`CONTRACT.md`, `openapi.yaml`, `events.schem
 Versioning is semver: **patch** = docs only, **minor** = additive, **major** = breaking.
 Every entry names the accepted `REQ-…` (if any) and the files touched.
 
+## 1.9.0 — 2026-12-22
+
+- Additive (§3, §6): tool servers name the arguments that leave the PC with
+  `@server.tool(..., sends=("url",))`. Once a run has read untrusted content, a call that would
+  send something the user didn't say counts as untrusted origin, so it needs approval in the app.
+  REST and events are unchanged. Files: `CONTRACT.md`, `santro.tools.sdk`, `santro.api.schemas`
+  (version), `openapi.yaml`, `events.schema.json` (version), the app's generated version.
+
 ## 1.8.0 — 2026-12-06
 
 - Additive (§8): eval cases can start in a voice mode (`mode`) and expect the mode active after

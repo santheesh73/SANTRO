@@ -1,4 +1,4 @@
-# SANTRO CONTRACT — v1.8.0
+# SANTRO CONTRACT — v1.9.0
 
 > Canonical interface between **Santro Core** (owned by Claude Code) and every client and plug-in (the Tauri app, Telegram bot, CLI, tool servers, watchers, brief sections, eval cases, setup scripts).
 > **Owner:** Claude Code (sole agent; builds both the core track and the app track). **Change process:** see §13.
@@ -9,7 +9,7 @@
 
 | Item | Value |
 |---|---|
-| Contract version | `1.8.0` (semver) |
+| Contract version | `1.9.0` (semver) |
 | Core base URL | `http://127.0.0.1:7777/api/v1` |
 | WebSocket URL | `ws://127.0.0.1:7777/api/v1/events?token=<token>` |
 | Bind address | `127.0.0.1` only. Never `0.0.0.0`. |
@@ -70,6 +70,8 @@ type Tier    = "read" | "safe" | "write" | "dangerous";
 //  write     = persistent/external side effects        → needs approval (app, voice "yes", Telegram or CLI)
 //  dangerous = destructive / code exec / irreversible  → needs approval in APP ONLY (never voice/telegram/cli)
 // Any action whose arguments derive from untrusted content is raised to at least "write".
+// So is a call that sends something off the PC (§6 `sends`) that the user didn't say, once the run
+// has read untrusted content.
 
 type Health = {
   status: "ok" | "degraded" | "starting";
@@ -335,6 +337,7 @@ if __name__ == "__main__":
 - `description` is one sentence, written for the LLM: what it does and when to use it.
 - Declare the tier honestly. The gateway enforces approvals, so servers never ask for approval themselves.
 - If the output contains external content (web pages, emails, file contents from outside `SANTRO_HOME`), use `@server.tool(..., untrusted_output=True)`.
+- If an argument leaves the PC for a place outside the user's own accounts (a web address, a search query, text typed into a web page), name it: `@server.tool(..., sends=("url",))`. It travels in the tool's metadata and is not part of the `Tool` model.
 - Errors: `raise ToolError(code, message)`, where code ∈ `not_found | invalid_args | permission | unavailable | timeout | internal`.
 - `ToolContext` provides: `ctx.settings` (read-only `Settings`), `ctx.home` (Path to `SANTRO_HOME`), `ctx.log` (structlog logger), `ctx.http` (shared `httpx.AsyncClient`).
 - Default timeout is 30 s, overridable with `@server.tool(timeout_s=...)`.

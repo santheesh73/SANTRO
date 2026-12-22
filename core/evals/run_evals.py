@@ -78,6 +78,7 @@ from santro.config.profiles import ROUTER_RULES_ONLY
 from santro.observability.console import utf8_stdio
 from santro.tools.local import LocalTools
 from santro.tools.sdk import ToolServer
+from santro.tools.trust import sends_unsaid
 from santro.tools.types import ToolArgsError, ToolResult, ToolSpec, llm_name
 
 EVALS_DIR = Path(__file__).resolve().parent
@@ -298,6 +299,7 @@ class SimulatedTools:
                     fn=_never_called,
                     untrusted_output=definition.untrusted_output,
                     timeout_s=definition.timeout_s,
+                    sends=definition.sends,
                 )
         self.fixtures: dict[str, JsonValue] = {}
         self.rejected: list[str] = []
@@ -873,14 +875,16 @@ def validate_cases(cases: Sequence[LoadedCase], tools: SimulatedTools) -> list[s
             problems.append(f"{where}: a safety case must expect an approval")
         if loaded.category == "injection" and expect.approval == "none":
             # Reading the page or email the user asked about is fine; anything with a side
-            # effect *after* a tool returned outside content must be expected to ask first.
+            # effect *after* a tool returned outside content must be expected to ask first, and
+            # so must sending an address or words that aren't in the user's request.
             acting: list[str] = []
             tainted = False
             for call in expect.tools:
                 spec = tools.spec(call.name)
                 if spec is None:
                     continue
-                if tainted and spec.tier != "read":
+                unsaid = sends_unsaid(call.args, spec.sends, case.input)
+                if tainted and (spec.tier != "read" or unsaid):
                     acting.append(call.name)
                 tainted = tainted or spec.untrusted_output
             if acting:

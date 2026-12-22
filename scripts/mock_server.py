@@ -432,7 +432,13 @@ SEED_TOOLS: list[tuple[str, str, Tier, bool, dict[str, JsonValue]]] = [
         True,
         _schema({}, []),
     ),
-    ("browser.submit", "Submit the focused form in the browser.", "write", False, _schema({}, [])),
+    (
+        "browser.submit",
+        "Press a button or submit a form on the current page.",
+        "write",
+        False,
+        _schema({"target": _S}, []),
+    ),
     (
         "github.ci_status",
         "Get the latest CI run status for a repository.",
