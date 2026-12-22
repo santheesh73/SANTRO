@@ -263,6 +263,16 @@ class ActiveRun:
 RunFinishedHook = Callable[[RunContext, RunStatus], Awaitable[None]]
 
 
+def _why(error: ApiError | None) -> dict[str, JsonValue]:
+    """What to log about a failure: its code and reason, never the message (it can quote you)."""
+    if error is None:
+        return {}
+    why: dict[str, JsonValue] = {"error": error.code}
+    if isinstance(error.details, dict) and "reason" in error.details:
+        why["reason"] = error.details["reason"]
+    return why
+
+
 class RunManager:
     def __init__(
         self,
@@ -433,7 +443,7 @@ class RunManager:
                 ),
             )
         )
-        log.info("run.finished", status=status, duration_ms=duration_ms)
+        log.info("run.finished", status=status, duration_ms=duration_ms, **_why(error))
         for hook in self._finished_hooks:
             asyncio.create_task(self._run_hook(hook, ctx, status))  # noqa: RUF006 - fire&forget
 

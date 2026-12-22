@@ -22,7 +22,6 @@ import contextlib
 import importlib.util
 import json
 import os
-import re
 import secrets
 import subprocess
 import sys
@@ -59,6 +58,12 @@ from santro.bus.events import (
 )
 from santro.config.paths import SantroPaths
 from santro.voice_bridge.sentences import SentenceSplitter
+from santro.voice_bridge.spoken import (
+    approval_answer,
+    approval_question,
+    failure_line,
+    is_unclear_answer,
+)
 
 if TYPE_CHECKING:
     from santro.modes import ModeManager
@@ -77,22 +82,8 @@ STABLE_UPTIME_S = 120.0
 """A voice process that ran this long before exiting gets a fresh restart budget."""
 VOICE_SESSION = "Voice"
 
-_YES = re.compile(
-    r"^(yes|yeah|yep|yup|sure|ok|okay|do it|go ahead|approve[d]?|confirm(ed)?|please do)\b"
-)
-_NO = re.compile(r"^(no|nope|nah|don'?t|do not|cancel|deny|stop|never mind|reject)\b")
-
-
-def approval_answer(text: str) -> bool | None:
-    """``True`` for yes, ``False`` for no, ``None`` if the utterance is something else."""
-    words = re.sub(r"[^\w' ]+", " ", text.lower()).strip()
-    if len(words.split()) > 6:
-        return None
-    if _NO.match(words):
-        return False
-    if _YES.match(words):
-        return True
-    return None
+MAX_REASKS = 2
+"""How often an unclear answer to an approval question is asked again."""
 
 
 class _Child:
@@ -214,9 +205,7 @@ class _Speech:
 
     reply_id: str
     splitter: SentenceSplitter = field(default_factory=SentenceSplitter)
-    spoke: bool = False
     muted: bool = False  # after barge-in: the run continues in the app, silently
-    clear: bool = False  # no voice-mode effects (errors)
 
 
 class VoiceBridge:
@@ -253,6 +242,12 @@ class VoiceBridge:
         self._tasks: set[asyncio.Task[Any]] = set()
         self._speech: dict[str, _Speech] = {}
         self._pending: dict[str, Approval] = {}  # voice-allowed approvals awaiting an answer
+        self._questions: dict[str, str] = {}  # reply id of a spoken question → approval id
+        self._asked: str | None = None
+        """The approval whose question was spoken last: the only one a "yes" can answer."""
+        self._heard = False
+        """That question was played to its end, not cut off."""
+        self._reasks = 0
         self._voice_runs: set[str] = set()
         self._wanted = False  # the user/settings want voice running (drives restarts)
         self._restarts = 0
@@ -480,6 +475,7 @@ class VoiceBridge:
         await self._close_link()
 
     async def _close_link(self) -> None:
+        self._questions, self._asked = {}, None  # their answers can't arrive any more
         inbox, self._inbox = self._inbox, None
         if inbox is not None:
             with contextlib.suppress(asyncio.QueueFull):
@@ -575,11 +571,13 @@ class VoiceBridge:
         reply_id: str | None = None,
         clear: bool = False,
         voice: Any = None,
+        listen: bool = False,
     ) -> bool:
         """Speak ``text`` (briefs, notifications). ``False`` if voice isn't running.
 
         ``clear`` skips the mode's effects (approvals, errors); ``voice`` (a ``ModeVoice``)
-        speaks in another mode without switching (previews).
+        speaks in another mode without switching (previews); ``listen`` opens the microphone for
+        an answer when the text has been spoken.
         """
         if not self._status.running:
             return False
@@ -594,6 +592,7 @@ class VoiceBridge:
                 final=index == len(sentences) - 1,
                 clear=clear,
                 voice=voice,
+                listen=listen and index == len(sentences) - 1,
             )
         return bool(sentences)
 
@@ -677,6 +676,10 @@ class VoiceBridge:
             if event.reply_id in self._speech:
                 self._speech[event.reply_id].muted = True
             log.info("voice.barge_in", reaction_ms=event.reaction_ms)
+        elif kind == "spoken":
+            approval_id = self._questions.pop(event.reply_id, None)
+            if approval_id in self._pending:
+                self._asked, self._heard = approval_id, not event.interrupted
         elif kind == "latency":
             log.info(
                 "voice.latency",
@@ -698,25 +701,71 @@ class VoiceBridge:
         if self._runs is None or self._sessions is None:
             return
         session = await self._sessions.find_or_create(VOICE_SESSION, "voice")
-        answer = approval_answer(text) if self._pending else None
-        if answer is not None and self._approvals is not None:
-            approval = next(reversed(self._pending.values()))
-            message = await self._sessions.add_message(
-                session.id, role="user", content=text, run_id=None, meta=_voice_meta()
-            )
-            self._publish_final(utterance_id, text, message.id)
-            try:
-                await self._approvals.decide(approval.id, approve=answer, channel="voice")
-            except SantroError as exc:
-                await self.say(f"I couldn't record that: {exc.message}")
-                return
-            self._pending.pop(approval.id, None)
-            await self.say("Okay, going ahead." if answer else "Okay, I won't.")
+        approval = self._pending.get(self._asked) if self._asked else None
+        if approval is not None and await self._on_answer(session.id, utterance_id, text, approval):
             return
         message, run_id = await self._runs.submit(session.id, text, channel="voice")
         self._voice_runs.add(run_id)
         self._speech[run_id] = _Speech(run_id)
         self._publish_final(utterance_id, text, message.id)
+
+    async def _on_answer(
+        self, session_id: str, utterance_id: str, text: str, approval: Approval
+    ) -> bool:
+        """Handle ``text`` as the answer to ``approval``'s question. ``False``: it is a request."""
+        assert self._approvals is not None and self._sessions is not None
+        answer = approval_answer(text)
+        self._asked = None  # asked again below, or after the request this turns out to be
+        if answer is None and not is_unclear_answer(text):
+            return False
+        message = await self._sessions.add_message(
+            session_id, role="user", content=text, run_id=None, meta=_voice_meta()
+        )
+        self._publish_final(utterance_id, text, message.id)
+        if answer and not self._heard:
+            await self._ask(approval, "You haven't heard all of it.")
+            return True
+        if answer is None:
+            self._reasks += 1
+            if self._reasks > MAX_REASKS:
+                self._pending.pop(approval.id, None)
+                await self.say("I'll leave that one for you in the app.")
+                await self._ask_next()
+            else:
+                await self._ask(approval, "Sorry, I didn't get that.")
+            return True
+        self._pending.pop(approval.id, None)
+        try:
+            await self._approvals.decide(approval.id, approve=answer, channel="voice")
+        except SantroError as exc:
+            await self.say(f"I couldn't record that: {exc.message}")
+        else:
+            speech = self._speech.get(approval.run_id)
+            if speech is not None:
+                speech.muted = False  # they answered, so they want to hear how it went
+            await self.say("Okay, going ahead." if answer else "Okay, I won't.")
+        await self._ask_next()
+        return True
+
+    async def _ask(self, approval: Approval, before: str = "") -> None:
+        reply_id = f"ask_{secrets.token_hex(6)}"
+        self._questions = {reply_id: approval.id}
+        question = f"{before} {approval_question(approval)}".strip()
+        if not await self.say(question, reply_id=reply_id, clear=True, listen=True):
+            self._questions = {}
+
+    async def _ask_next(self) -> None:
+        """Ask about the oldest approval still waiting, one at a time."""
+        if self._pending and self._asked is None and not self._questions:
+            self._reasks = 0
+            await self._ask(next(iter(self._pending.values())))
+
+    def _forget(self, approval_id: str) -> None:
+        """This approval is settled (answered elsewhere, expired, or its run ended)."""
+        self._pending.pop(approval_id, None)
+        self._questions = {r: a for r, a in self._questions.items() if a != approval_id}
+        if self._asked == approval_id:
+            self._asked = None
 
     def _publish_final(self, utterance_id: str, text: str, message_id: str) -> None:
         self._bus.publish(
@@ -756,24 +805,29 @@ class VoiceBridge:
             speech = self._speech.get(event.data.run_id)
             if speech is not None and not speech.muted:
                 for sentence in speech.splitter.feed(event.data.delta):
-                    speech.spoke = True
                     await self._command_reply("speak", text=sentence, reply_id=speech.reply_id)
         elif isinstance(event, AssistantDoneEvent):
             await self._end_speech(event.data.run_id)
         elif isinstance(event, RunFinishedEvent):
             run_id = event.data.run_id
             speech = self._speech.get(run_id)
-            if speech is not None and not speech.spoke and event.data.status == "failed":
-                speech.clear = True
-                speech.splitter.feed("Sorry, that didn't work.")
+            muted = speech is not None and speech.muted
             await self._end_speech(run_id)
-            self._voice_runs.discard(run_id)
+            if event.data.status == "failed" and run_id in self._voice_runs and not muted:
+                await self.say(failure_line(event.data.error), clear=True)
             for approval_id in [a.id for a in self._pending.values() if a.run_id == run_id]:
-                self._pending.pop(approval_id, None)
+                self._forget(approval_id)
+            if run_id in self._voice_runs:
+                self._voice_runs.discard(run_id)
+                if event.data.status != "cancelled":  # stopped on purpose: don't start asking
+                    await self._ask_next()
         elif isinstance(event, ApprovalRequestedEvent):
             await self._on_approval(event.data.approval)
         elif isinstance(event, ApprovalResolvedEvent):
-            self._pending.pop(event.data.approval.id, None)
+            if event.data.approval.id in self._pending:
+                self._forget(event.data.approval.id)
+                if event.data.approval.status != "expired":
+                    await self._ask_next()
         elif isinstance(event, SettingsUpdatedEvent):
             await self._on_settings(event.data.settings)
         elif isinstance(event, ModeChangedEvent):
@@ -793,7 +847,6 @@ class VoiceBridge:
                 text=sentence,
                 reply_id=speech.reply_id,
                 final=index == len(rest) - 1,
-                clear=speech.clear,
             )
         if not rest:
             await self._command_reply("end_reply", reply_id=speech.reply_id)
@@ -802,20 +855,17 @@ class VoiceBridge:
         if approval.run_id not in self._voice_runs or not self._status.running:
             return
         speech = self._speech.get(approval.run_id)
-        if not approval.voice_allowed:
-            prompt = "That needs your approval in the Santro app."
-        else:
-            self._pending[approval.id] = approval
-            what = approval.preview or approval.tool
-            prompt = f"Before I go ahead: {what}. Should I? Say yes or no."
         if speech is not None and not speech.muted:
             for sentence in speech.splitter.flush():
-                speech.spoke = True
                 await self._command_reply("speak", text=sentence, reply_id=speech.reply_id)
-            speech.spoke = True
-            await self._command_reply("speak", text=prompt, reply_id=speech.reply_id, clear=True)
-        else:
-            await self.say(prompt, clear=True)
+            # The run now waits for an answer: end what it said so far, or the question would
+            # stay queued behind it.
+            await self._command_reply("end_reply", reply_id=speech.reply_id)
+        if not approval.voice_allowed:
+            await self.say("That needs your approval in the Santro app.", clear=True)
+            return
+        self._pending[approval.id] = approval
+        await self._ask_next()
 
     async def _on_settings(self, settings: Settings) -> None:
         if self._blocked is not None:

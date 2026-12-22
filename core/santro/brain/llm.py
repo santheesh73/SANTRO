@@ -52,6 +52,11 @@ def unreachable(api_base: str | None) -> str:
     )
 
 
+def unreachable_error(api_base: str | None) -> SantroError:
+    reason = "model_server_down" if api_base else "cloud"
+    return SantroError("unavailable", unreachable(api_base), details={"reason": reason})
+
+
 def ensure_loopback_bypasses_proxy() -> None:
     """Make every HTTP client (LiteLLM's httpx included) talk to Ollama directly.
 
@@ -237,7 +242,7 @@ class LLMClient:
         target = self._fake_target(role) if self.provider == "fake" else self.target(role)
         if target.api_base and not (await self.probe()).reachable:
             # Fail fast: a refused connection can take seconds per attempt (Windows).
-            raise SantroError("unavailable", unreachable(target.api_base))
+            raise unreachable_error(target.api_base)
         async with self._span(role, target, run_id, session_id) as span:
             try:
                 async with asyncio.timeout(timeout):
@@ -594,12 +599,19 @@ def _map_litellm_error(exc: Exception, target: ModelTarget) -> SantroError:
         return SantroError(
             "unavailable",
             f"The model {target.model} is not installed. Run: ollama pull {target.model}",
+            details={"reason": "model_missing"},
         )
     if "connection" in name.lower() or "connect" in lowered or "refused" in lowered:
-        return SantroError("unavailable", unreachable(target.api_base))
+        return unreachable_error(target.api_base)
     if "authentication" in name.lower() or "api key" in lowered:
-        return SantroError("unavailable", "The cloud API key was rejected")
+        return SantroError(
+            "unavailable", "The cloud API key was rejected", details={"reason": "cloud"}
+        )
     if "ratelimit" in name.lower():
-        return SantroError("unavailable", "The cloud model is rate-limited; try again shortly")
+        return SantroError(
+            "unavailable",
+            "The cloud model is rate-limited; try again shortly",
+            details={"reason": "cloud"},
+        )
     log.warning("llm.error", error_type=name, error=text[:300])
     return SantroError("internal", f"The model call failed ({name})")

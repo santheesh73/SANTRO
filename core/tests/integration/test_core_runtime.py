@@ -178,6 +178,22 @@ async def test_failure_codes_propagate(core: Callable[..., Any]) -> None:
         }
 
 
+async def test_the_log_says_why_a_run_failed_but_not_what_was_said(
+    core: Callable[..., Any],
+) -> None:
+    error = SantroError("unavailable", "no 'my secret plan'", details={"reason": "model_missing"})
+    async with core(brain=FailingBrain(error)) as api:
+        session = await api.new_session()
+        with structlog.testing.capture_logs() as logs:
+            async with api.events() as stream:
+                accepted = await api.send(session["id"], "x")
+                await stream.run_finished(accepted["run_id"])
+                await asyncio.sleep(0.05)
+    (entry,) = [e for e in logs if e["event"] == "run.finished"]
+    assert (entry["status"], entry["error"]) == ("failed", "unavailable")
+    assert entry["reason"] == "model_missing" and "secret" not in repr(logs)
+
+
 async def test_crash_is_internal_without_details(core: Callable[..., Any]) -> None:
     async with core(brain=FailingBrain(RuntimeError("secret stack info"))) as api:
         session = await api.new_session()

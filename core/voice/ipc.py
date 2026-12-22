@@ -98,9 +98,6 @@ class VoiceConfig(_Model):
     wakeword_dir: str = ""
     # Tuning (echo safety, endpointing); defaults documented in docs/VOICE.md.
     vad_threshold: float = Field(0.5, ge=0.05, le=0.95)
-    barge_in_threshold: float = Field(0.85, ge=0.05, le=0.99)
-    barge_in_min_ms: int = Field(96, ge=32, le=1000)
-    barge_in_grace_ms: int = Field(300, ge=0, le=2000)
     end_silence_ms: int = Field(700, ge=200, le=3000)
     listen_timeout_s: float = Field(6.0, ge=1, le=30)
     max_utterance_s: float = Field(30.0, ge=2, le=120)
@@ -136,7 +133,8 @@ class Speak(_Cmd):
     """Queue one sentence of a reply. ``final`` marks the reply's last sentence.
 
     ``voice`` speaks this sentence in another mode (previews); ``clear`` skips the effects so
-    approvals and errors stay easy to understand in every mode.
+    approvals and errors stay easy to understand in every mode. ``listen`` marks the end of a
+    question: the answer is listened for right after it, without the wake word.
     """
 
     cmd: Literal["speak"] = "speak"
@@ -145,6 +143,7 @@ class Speak(_Cmd):
     final: bool = False
     voice: ModeVoice | None = None
     clear: bool = False
+    listen: bool = False
 
 
 class SetMode(_Cmd):

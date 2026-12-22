@@ -54,7 +54,8 @@ class FakeOptions:
 
 
 class FakeWake:
-    """Fires once, ``after`` frames after each reset (stands in for the wake word)."""
+    """Fires once after each reset, on the ``after``-th frame that isn't silent (stands in for
+    the wake word)."""
 
     name = "fake"
     threshold = 0.5
@@ -64,6 +65,8 @@ class FakeWake:
         self._count = 0
 
     def __call__(self, samples: Int16) -> float:
+        if not samples.any():
+            return 0.0
         self._count += 1
         return 1.0 if self._count == self.after else 0.0
 
@@ -266,6 +269,7 @@ class VoiceServer:
                 command.final,
                 voice=command.voice,
                 clear=command.clear,
+                listen=command.listen,
             )
         elif isinstance(command, SetMode):
             await self._set_mode(

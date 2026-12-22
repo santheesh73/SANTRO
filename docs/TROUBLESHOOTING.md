@@ -58,6 +58,7 @@ Santro is not running. Start it with `uv run santro start` (no terminal needed) 
 | `PortAudio library not found` (Linux) | `sudo apt install libportaudio2`. |
 | Santro doesn't react to your voice, or `voice.empty_utterance` in `voice.jsonl` | `uv run --extra voice python -m voice mic` records 3 s and says what Santro hears: **pure silence** (Windows: Settings → Privacy & security → Microphone → "Let desktop apps access your microphone", or a muted mic), **too quiet** (raise the input volume, move closer), or speech. Try another input with `--device "<id from voice devices>"`, then set it as `[voice] input_device`. |
 | No microphone, or the wrong one | `uv run python -m voice devices`, then pick one in Settings → Voice (`[voice] input_device`). On Windows/macOS, allow microphone access for the terminal or the app. |
+| Santro says "My AI model isn't running" | Start Ollama (tray icon, or `ollama serve`) and ask again. `run.finished` in `santro.log` names the error code and reason of every failed request. |
 | The wake word never triggers | Until you train "hey santro" (`models/wakeword/README.md`), say **"hey jarvis"**. Raise `[voice] sensitivity` (0–1), or use push-to-talk (`ptt_only = true`). |
 | It wakes up by itself | Lower `sensitivity`, or retrain with your own negatives (`--negatives-dir`). |
 | "The voice process keeps exiting" | It crashed 3 times quickly and Santro gave up. Read the end of `logs/voice.jsonl`, fix the cause, then start voice again from the app. |

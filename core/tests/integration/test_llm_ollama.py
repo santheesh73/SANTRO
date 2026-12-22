@@ -171,6 +171,7 @@ async def test_missing_model_and_unreachable_server(
             [{"role": "user", "content": "hi"}]
         )
     assert excinfo.value.code == "unavailable" and "ollama pull missing:1b" in excinfo.value.message
+    assert excinfo.value.details == {"reason": "model_missing"}
     with pytest.raises(SantroError) as excinfo:
         await client("http://127.0.0.1:9").complete([{"role": "user", "content": "hi"}])
     assert excinfo.value.code == "unavailable"

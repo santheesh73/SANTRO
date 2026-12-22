@@ -1,7 +1,8 @@
 """Speaker output with a fast, thread-safe stop (for barge-in: well under 150 ms).
 
 Audio is written in 20 ms blocks from the PortAudio callback; ``stop()`` makes the next block
-silent and ends the stream, so the stop latency is one block plus the device buffer.
+silent and ends the stream, so the stop latency is one block plus the device buffer. ``duck()``
+lowers the volume the same way while a possible interruption is being checked.
 """
 
 from __future__ import annotations
@@ -16,6 +17,8 @@ import numpy as np
 from voice.audio import Float32, resample, rms_level
 
 BLOCK_MS = 20
+DUCKED_GAIN = 0.4
+"""Low enough to notice, loud enough to follow: most wakes over a reply are false alarms."""
 
 LevelSink = Callable[[float], None]
 
@@ -26,6 +29,9 @@ class Player(Protocol):
 
     def stop(self) -> None: ...
 
+    def duck(self, on: bool) -> None:
+        """Play quietly (``True``) or at full volume again."""
+
     @property
     def playing(self) -> bool: ...
 
@@ -35,6 +41,7 @@ class SoundDevicePlayer:
         self.device = device
         self._stop = threading.Event()
         self._playing = False
+        self._gain = 1.0
 
     @property
     def playing(self) -> bool:
@@ -42,6 +49,9 @@ class SoundDevicePlayer:
 
     def stop(self) -> None:
         self._stop.set()
+
+    def duck(self, on: bool) -> None:
+        self._gain = DUCKED_GAIN if on else 1.0
 
     async def play(self, audio: Float32, rate: int, on_level: LevelSink | None = None) -> bool:
         import sounddevice as sd
@@ -58,14 +68,18 @@ class SoundDevicePlayer:
         block = stream_rate * BLOCK_MS // 1000
         position = 0
         completed = True
+        gain = self._gain
 
         def callback(out: Any, frames: int, _time: Any, _status: Any) -> None:
-            nonlocal position, completed
+            nonlocal position, completed, gain
             if self._stop.is_set():
                 completed = False
                 out.fill(0)
                 raise sd.CallbackStop
             chunk = audio[position : position + frames]
+            if gain != 1.0 or self._gain != 1.0:  # fade over one block: a jump would click
+                chunk = chunk * np.linspace(gain, self._gain, len(chunk), dtype=np.float32)
+                gain = self._gain
             out[: len(chunk), 0] = chunk
             out[len(chunk) :, 0] = 0
             position += frames
@@ -107,6 +121,7 @@ class FakePlayer:
         self._playing = False
         self.played_ms = 0
         self.stopped_at: list[int] = []
+        self.ducks: list[bool] = []
 
     @property
     def playing(self) -> bool:
@@ -114,6 +129,9 @@ class FakePlayer:
 
     def stop(self) -> None:
         self._stop.set()
+
+    def duck(self, on: bool) -> None:
+        self.ducks.append(on)
 
     async def play(self, audio: Float32, rate: int, on_level: LevelSink | None = None) -> bool:
         self._stop.clear()

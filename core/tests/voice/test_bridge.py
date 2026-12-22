@@ -9,32 +9,44 @@ import os
 import subprocess
 import sys
 from collections.abc import AsyncIterator, Callable
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
+import numpy as np
 import pytest
 from pydantic import BaseModel, ConfigDict
 
 from santro.api.errors import SantroError
-from santro.api.schemas import Settings
+from santro.api.schemas import Approval, Settings
+from santro.api.schemas.events import ApprovalEventData, RunFinishedData
 from santro.app import CoreOptions, create_app
 from santro.brain.fake_llm import FakeLLM, FakeTurn
+from santro.brain.llm import unreachable_error
+from santro.bus import EventBus
+from santro.bus.events import (
+    ApprovalRequestedEvent,
+    ApprovalResolvedEvent,
+    RunFinishedEvent,
+)
 from santro.config.paths import get_paths
 from santro.config.settings import SettingsStore
 from santro.tools.local import LocalTools
 from santro.tools.types import ToolResult
-from santro.voice_bridge.client import VoiceBridge, approval_answer, voice_extra_missing
+from santro.voice_bridge.client import VoiceBridge, voice_extra_missing
 from santro.voice_bridge.config import voice_config
 from tests.contract.harness import ContractClient, EventStream, serve
 from tests.voice.conftest import fixture
-from voice.ipc import TOKEN_ENV
+from voice.audio import write_wav
+from voice.ipc import TOKEN_ENV, SpokenEvent
 
 
-def voice_command(*transcripts: str, wavs: tuple[str, ...] = ("command",)) -> list[str]:
+def voice_command(*transcripts: str, wavs: tuple[str | Path, ...] = ("command",)) -> list[str]:
     argv = [sys.executable, "-m", "voice", "--fake", "--speed", "2"]
-    for name in wavs:
-        argv += ["--input-wav", str(fixture(name))]
+    for wav in wavs:
+        argv += ["--input-wav", str(fixture(wav) if isinstance(wav, str) else wav)]
     for text in transcripts:
         argv += ["--fake-transcript", text]
     return argv
@@ -122,14 +134,16 @@ async def test_utterance_becomes_a_spoken_voice_run(open_core: Callable[..., Any
         assert conflict.status_code == 409
 
 
-async def test_write_approval_by_voice(open_core: Callable[..., Any]) -> None:
+async def test_write_approval_by_voice(open_core: Callable[..., Any], tmp_path: Path) -> None:
+    pause = tmp_path / "pause.wav"  # 4 s at double speed: long enough to hear the question
+    write_wav(pause, np.zeros(16_000 * 8, dtype=np.int16))
     written: list[str] = []
     fake = FakeLLM()
     fake.push(
         FakeTurn(tool_calls=[("notes__save", {"text": "buy milk"})]),
         FakeTurn(text="Saved."),
     )
-    command = voice_command("note to buy milk", "yes please", wavs=("command", "command"))
+    command = voice_command("note to buy milk", "yes please", wavs=("command", pause, "command"))
     async with open_core(fake, command, tools=note_tools(written)) as api, api.events() as stream:
         await api.post("/voice/start")
         approval = data(await stream.wait_type("approval.requested", timeout=40))["approval"]
@@ -182,23 +196,6 @@ async def test_server_rejects_a_wrong_token() -> None:
 # ----------------------------------------------------------------------------- units
 
 
-@pytest.mark.parametrize(
-    ("text", "answer"),
-    [
-        ("Yes.", True),
-        ("yeah go ahead", True),
-        ("Okay, do it", True),
-        ("no", False),
-        ("Nope, cancel that", False),
-        ("don't", False),
-        ("what's the weather", None),
-        ("yes I would like you to book a table for four at seven", None),
-    ],
-)
-def test_approval_answer(text: str, answer: bool | None) -> None:
-    assert approval_answer(text) is answer
-
-
 def test_voice_config_follows_profile(tmp_path: Path) -> None:
     paths = get_paths(tmp_path)
     store = SettingsStore(paths, environ={})
@@ -221,8 +218,6 @@ def test_voice_config_follows_profile(tmp_path: Path) -> None:
 
 def test_unavailable_without_the_extra(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     import importlib.util
-
-    from santro.bus import EventBus
 
     real = importlib.util.find_spec
     monkeypatch.setattr(
@@ -368,3 +363,185 @@ async def test_full_flow_what_failed_in_my_last_ci_run(open_core: Callable[..., 
         actions = (await api.get("/actions", params={"run_id": run["run_id"]})).json()["items"]
         assert {a["tool"] for a in actions} == {"github.ci_status", "github.ci_logs"}
     assert called == ["ci_status", "ci_logs"]
+
+
+# ----------------------------------------------------------------------------- approvals by voice
+
+
+class SpokenApprovals:
+    """A bridge without a voice process: records what is said, and plays the user's side."""
+
+    def __init__(self) -> None:
+        self.bridge = VoiceBridge(EventBus(), reason="no voice process in this test")
+        self.bridge._status = self.bridge.status.model_copy(update={"running": True})
+        self.bridge._command_reply = self._command  # type: ignore[method-assign]
+        self.bridge.attach(runs=self, sessions=self, approvals=self)  # type: ignore[arg-type]
+        self.commands: list[tuple[str, dict[str, Any]]] = []
+        self.decided: list[tuple[str, bool]] = []
+        self.requests: list[str] = []
+
+    async def _command(self, name: str, **fields: Any) -> dict[str, Any]:
+        self.commands.append((name, fields))
+        return {"ok": True}
+
+    # what the bridge uses of the run, session and approval services
+    async def submit(self, _session: str, text: str, channel: str) -> tuple[Any, str]:
+        self.requests.append(text)
+        return SimpleNamespace(id=f"msg_{len(self.requests)}"), f"run_{len(self.requests)}"
+
+    async def find_or_create(self, *_args: str) -> Any:
+        return SimpleNamespace(id="ses_1")
+
+    async def add_message(self, *_args: str, **_fields: Any) -> Any:
+        return SimpleNamespace(id="msg_answer")
+
+    async def decide(self, approval_id: str, *, approve: bool, channel: str) -> None:
+        assert channel == "voice"
+        self.decided.append((approval_id, approve))
+
+    def said(self) -> str:
+        """Everything spoken since the last call."""
+        texts = [f["text"] for name, f in self.commands if name == "speak"]
+        self.commands.clear()
+        return " ".join(texts)
+
+    async def ask(self, number: int, text: str) -> None:
+        self.bridge._voice_runs.add(f"run_{number}")
+        await self.bridge._on_bus_event(
+            ApprovalRequestedEvent(data=ApprovalEventData(approval=self.approval(number, text)))
+        )
+
+    @staticmethod
+    def approval(number: int, text: str, status: str = "pending") -> Approval:
+        now = datetime.now(UTC)
+        return Approval.model_validate(
+            {
+                "id": f"apr_{number}",
+                "run_id": f"run_{number}",
+                "session_id": "ses_1",
+                "action_id": f"act_{number}",
+                "tool": "notes.save",
+                "args": {"text": text},
+                "tier": "write",
+                "untrusted_origin": False,
+                "reason": "r",
+                "preview": None,
+                "voice_allowed": True,
+                "status": status,
+                "created_at": now,
+                "expires_at": now + timedelta(minutes=5),
+                "resolved_by": None,
+            }
+        )
+
+    async def finish_question(self, *, interrupted: bool = False) -> None:
+        """The voice process has played the question (or it was cut off)."""
+        listen = [f for name, f in self.commands if name == "speak" and f.get("listen")]
+        assert len(listen) == 1 and listen[0]["final"], "one question, listening at its end"
+        await self.bridge._on_voice_event(
+            SpokenEvent(reply_id=listen[0]["reply_id"], interrupted=interrupted)
+        )
+
+    async def hear(self, text: str) -> None:
+        await self.bridge._on_utterance("utt_1", text)
+
+    async def finish_run(self, number: int, **fields: Any) -> None:
+        run = {"status": "succeeded", "error": None, "duration_ms": 1, **fields}
+        await self.bridge._on_bus_event(
+            RunFinishedEvent(data=RunFinishedData(run_id=f"run_{number}", **run))
+        )
+
+
+async def test_one_approval_is_asked_at_a_time() -> None:
+    talk = SpokenApprovals()
+    await talk.ask(1, "buy milk")
+    await talk.ask(2, "call the bank")
+    await talk.finish_question()
+    said = talk.said()
+    assert "buy milk" in said and "bank" not in said
+    await talk.hear("yes")
+    assert talk.decided == [("apr_1", True)], "a yes answers only the question that was asked"
+    await talk.finish_question()
+    assert "call the bank" in talk.said()
+    await talk.hear("no")
+    assert talk.decided == [("apr_1", True), ("apr_2", False)] and talk.requests == []
+
+
+async def test_a_yes_before_the_question_was_heard_approves_nothing() -> None:
+    talk = SpokenApprovals()
+    await talk.ask(1, "buy milk")
+    await talk.hear("yes")
+    assert talk.decided == []
+
+
+async def test_a_yes_to_a_question_that_was_cut_off_hears_it_again() -> None:
+    talk = SpokenApprovals()
+    await talk.ask(1, "buy milk")
+    await talk.finish_question(interrupted=True)
+    talk.commands.clear()
+    await talk.hear("yes")
+    assert talk.decided == []
+    await talk.finish_question()
+    assert "buy milk" in talk.said()
+    await talk.hear("yes")
+    assert talk.decided == [("apr_1", True)]
+
+
+async def test_a_no_to_a_question_that_was_cut_off_counts() -> None:
+    talk = SpokenApprovals()
+    await talk.ask(1, "buy milk")
+    await talk.finish_question(interrupted=True)
+    await talk.hear("stop")
+    assert talk.decided == [("apr_1", False)]
+
+
+async def test_unclear_answers_are_asked_again_then_left_to_the_app() -> None:
+    talk = SpokenApprovals()
+    await talk.ask(1, "buy milk")
+    for _ in range(2):
+        await talk.finish_question()
+        talk.commands.clear()
+        await talk.hear("yes or no")
+    await talk.finish_question()
+    assert "didn't get that" in talk.said()
+    await talk.hear("hmm")
+    assert "in the app" in talk.said()
+    await talk.hear("yes")
+    assert talk.decided == []
+
+
+async def test_a_request_instead_of_an_answer_comes_first() -> None:
+    talk = SpokenApprovals()
+    await talk.ask(7, "buy milk")
+    await talk.finish_question()
+    talk.commands.clear()
+    await talk.hear("what is the weather in chennai")
+    assert talk.requests == ["what is the weather in chennai"] and talk.said() == ""
+    await talk.hear("yes")
+    assert talk.decided == [], "that yes answers whatever the new reply asked"
+    await talk.finish_run(1)
+    await talk.finish_question()
+    assert "buy milk" in talk.said()
+    await talk.hear("yes")
+    assert talk.decided == [("apr_7", True)]
+
+
+async def test_an_approval_settled_in_the_app_is_not_answered_by_voice() -> None:
+    talk = SpokenApprovals()
+    await talk.ask(1, "buy milk")
+    await talk.finish_question()
+    await talk.bridge._on_bus_event(
+        ApprovalResolvedEvent(
+            data=ApprovalEventData(approval=talk.approval(1, "buy milk", "denied"))
+        )
+    )
+    await talk.hear("yes")
+    assert talk.decided == []
+
+
+async def test_a_failed_run_says_why() -> None:
+    talk = SpokenApprovals()
+    await talk.hear("what is the weather in chennai")
+    error = unreachable_error("http://127.0.0.1:11434").to_api()
+    await talk.finish_run(1, status="failed", error=error)
+    assert talk.said() == "My AI model isn't running. Start Ollama, then ask me again."
