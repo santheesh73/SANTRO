@@ -164,8 +164,10 @@ async def test_barge_in_can_be_disabled(make: Callable[..., Harness]) -> None:
 
 
 async def start_reply(h: Harness, text: str, **options: Any) -> None:
+    before = h.states().count("speaking")
     h.pipe.speak(text, "run_1", final=True, **options)
-    await h.until(lambda: h.pipe.state == "speaking")
+    # From the events: a short reply can begin and end between two looks at the state.
+    await h.until(lambda: h.pipe.state == "speaking" or h.states().count("speaking") > before)
 
 
 LONG = "This is a long answer about the weather that keeps going for quite a while."
