@@ -69,6 +69,8 @@ pnpm gen:types && pnpm typecheck && pnpm lint && pnpm format:check && pnpm test 
   settings fields, approvals, memory, onboarding and more.
 - `pnpm e2e` runs Playwright (`tests/e2e`) against the **mock** on port 17777. It starts and stops
   the mock itself.
+- `pnpm shots` takes a screenshot of every screen and state in both themes into `SHOTS_DIR`
+  (default `test-results/shots`). It checks nothing and isn't part of `pnpm e2e`.
 - `E2E_TARGET=real pnpm e2e` runs the same suite against the **real core** with a scripted model
   (`scripts/e2e_smoke.py --fake --serve`). Tests that need the mock's debug endpoints or seeded
   data skip themselves and say why.

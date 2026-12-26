@@ -13,7 +13,8 @@
     "lint": "eslint . --max-warnings 0",
     "format:check": "prettier --check .",
     "test": "vitest run",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "shots": "playwright test --config playwright.shots.config.ts"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.2.6",
