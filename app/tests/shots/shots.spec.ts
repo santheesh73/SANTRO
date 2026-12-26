@@ -252,14 +252,21 @@ for (const theme of ["dark", "light"] as const) {
 
     test("chat", async ({ page }) => {
       const shot = shooter(page, theme);
+      const send = await eventChannel(page);
       await signIn(page);
       await open(page, "Chat");
       await expect(page.getByLabel("Message Santro")).toBeEnabled();
-      await page.getByRole("button", { name: "New conversation" }).click();
+      await page.getByRole("button", { name: "New conversation", exact: true }).click();
       await shot("chat-empty");
       await sendChat(page, "slow: summarise my last CI run");
       await expect(page.getByRole("button", { name: "Cancel run" })).toBeVisible();
-      await page.waitForTimeout(1500);
+      const run = page.getByRole("complementary", { name: "Live run" }).getByText(/^run_/);
+      send("assistant.token", {
+        run_id: await run.innerText(),
+        message_id: "msg_shot",
+        delta: "The last run on main failed in one job. The tests passed on Linux, but on Windows",
+      });
+      await expect(page.getByText(/but on Windows$/)).toBeVisible();
       await shot("chat-streaming");
       await page.getByRole("button", { name: "Cancel run" }).click();
       await expect(page.getByText("cancelled", { exact: true })).toBeVisible();

@@ -20,8 +20,8 @@ Use them to compare parts with each other. §2.4 has the commands for the real n
 4. **The wake word in standby needs a decision** (§6, risk 1). The trained "hey santro" model is
    only usable because Whisper checks every hit, and standby is defined as running without Whisper.
 5. **The UI is generic in a consistent way.** One box recipe appears in 32 CSS rules, 24 font sizes
-   are in use, and the hero ignores the light theme. Contrast and the accessibility basics are sound
-   and worth keeping (§4).
+   are in use, and the hero ignores the light theme. The accessibility basics are sound, with one
+   serious exception: "Approve" is hard to read in the light theme (§4.2, A).
 
 ## 1. Build status
 
@@ -101,8 +101,13 @@ The voice process, step by step (unique memory):
   container, but the wake word should only run when there is sound (§7, change 4).
 - **Not included:** the hidden app window. WebView2 is a set of processes of its own and can only be
   measured on Windows. It should be reported as a separate line.
-- **Not measured:** Whisper's memory. Its model host is blocked in this container. Its load time on
-  the owner's PC is known from the logs: **0.55–1.4 s** for `base`.
+- **Room to go lower:** the core uses 127 MB after its imports and 234 MB after its startup, so more
+  of that startup can move into ignition.
+- **Not measured, Ollama's model load.** There is no Ollama here. It is probably the longest real
+  boot stage and decides whether the 2.5–6 s storyboard or the "charging" loop is the normal case.
+- **Not measured, Whisper's memory.** Its model host is blocked in this container. Its load time on
+  the owner's PC is known from the logs: **0.55–1.4 s** for `base`. Transcribing a phrase took
+  mostly **1–3 s** there.
 
 ### 2.4 Measuring on the owner's PC
 
@@ -116,6 +121,16 @@ Memory of every Santro process:
 
 ```powershell
 Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Select-Object ProcessId, @{n='MB';e={[int]($_.WorkingSetSize/1MB)}}, CommandLine | Format-Table -Wrap
+```
+
+How long the model takes to load (unload it, then ask for one word with Santro's own window size):
+
+```powershell
+ollama stop qwen3:4b-instruct
+```
+
+```powershell
+$r = Invoke-RestMethod http://127.0.0.1:11434/api/generate -Method Post -ContentType 'application/json' -Body '{"model":"qwen3:4b-instruct","prompt":"hi","stream":false,"options":{"num_ctx":8192,"num_predict":1}}'; "Model load: {0:N1} s" -f ($r.load_duration/1e9)
 ```
 
 ### 2.5 App: how it starts
@@ -182,11 +197,12 @@ column names the file that renders the markup.
 | 10 | **Pills for plain words.** `succeeded`, `Semantic`, `Low`, `write`, `Agent`, `Idle` are all outlined chips. In Activity the green pills outshout the one failure. | [activity](before/dark/activity.webp), [memory](before/dark/memory.webp) | `ActivityPage.tsx`, `MemoryPage.tsx`, `NotificationsPage.tsx` |
 | 11 | **Competing accents.** Cyan is the app accent and also Normal's mode colour. In Monster the orb and chip are red while buttons and links stay cyan. The mode chips always show four colours at once, and Monster's red is the colour of danger. | [home-mode-monster](before/dark/home-mode-monster.webp), [home-mode-light](before/dark/home-mode-light.webp) | `features/modes/`, `core/santro/modes/presets/*.toml` |
 | 12 | **Six unrelated tray colours** for six states, including a violet used nowhere else. | tray (native) | `src-tauri/src/desktop.rs` |
-| 13 | **Template type.** Inter plus Space Grotesk, 24 font sizes, 8 weights. "Set up Santro" is smaller than body text and falls back to a system font, because the stylesheet asks for "Space Grotesk" while the loaded font is "Space Grotesk Variable". | [onboarding-2-you](before/light/onboarding-2-you.webp) | `Onboarding.tsx`, `styles.css` |
+| 13 | **Template type.** Inter plus Space Grotesk, 24 font sizes, 8 weights. "Set up Santro" is the size of the labels below it and falls back to a system font, because the stylesheet asks for "Space Grotesk" while the loaded font is "Space Grotesk Variable". | [onboarding-2-you](before/light/onboarding-2-you.webp) | `Onboarding.tsx`, `styles.css` |
 | 14 | **Tracked capitals above a heading** ("FIRST RUN") and as labels in the run panel. | [onboarding-3-voice](before/dark/onboarding-3-voice.webp), [chat-reply](before/dark/chat-reply.webp) | `Onboarding.tsx:463`, `ChatPage.tsx` |
 | 15 | **Motion that says nothing.** The orb pulses every 5 s and its dots drift for ever, also when nothing is happening. | [home-idle](before/dark/home-idle.webp) and every other Home state | `styles.css` (`orb-pulse`), `Orb.tsx` |
 | 16 | **Filler copy.** "Local workspace" with a broadcast icon on every page; "What can I help with?"; "Configure Santro Core and its tools."; a page title that repeats the selected nav item. | every page | `App.tsx:360`, page headers |
 | 17 | **The same fact twice or more.** Offline is shown by the top-bar pill, the orb title, the "Disabled" badge and a callout, and Home's mode by the chips and a tile. | [offline](before/dark/offline.webp) | `App.tsx` |
+| 18 | **Centred layout by default.** The hero, its title and its caption are centred, and so are Chat's empty state and "Skip setup", which has a row of its own. | [home-idle](before/dark/home-idle.webp), [chat-empty](before/dark/chat-empty.webp) | `App.tsx`, `ChatPage.tsx`, `Onboarding.tsx` |
 
 Not found, to be fair: gradient text, emoji, ✨, fake charts, placeholder numbers, marketing slogans,
 parallax, glassmorphism on ordinary panels.
@@ -197,17 +213,21 @@ These aren't matters of taste. The redesign should fix each one.
 
 | # | Defect | Screenshot |
 |---|---|---|
-| A | The small orb in onboarding is broken: the ball and its rings aren't concentric. | [onboarding-3-voice](before/dark/onboarding-3-voice.webp) |
-| B | Onboarding's text fields have no visible border or background until focused; "UTC" looks like a label. | [onboarding-2-you](before/light/onboarding-2-you.webp) |
-| C | In Chat, Rename and Delete float above the conversation list, attached to nothing. | [chat-reply](before/dark/chat-reply.webp) |
-| D | The conversation header and list say "0 messages" with three messages on screen: the open conversation isn't refreshed after a run. | [chat-reply](before/dark/chat-reply.webp) |
-| E | The run panel says "Live" with a lit dot after the run has finished, and its dot touches the word. | [chat-reply](before/dark/chat-reply.webp) |
-| F | A hovered settings tab looks the same as the selected one apart from a 2 px line. | [settings-tools](before/light/settings-tools.webp) |
-| G | "Stop all" and "Approve" are set in larger text than the buttons beside them, because they inherit the body size. | [approvals-waiting](before/dark/approvals-waiting.webp) |
-| H | In the Cloud notice, "off by default" splits into columns in the middle of the sentence. | [settings-cloud](before/light/settings-cloud.webp) |
-| I | "Run setup again" touches the page description, and the connection card is narrower than the content below it. | [settings-you](before/dark/settings-you.webp) |
-| J | Today's rows show only a time and older rows a date and time, so the column doesn't line up. | [activity](before/dark/activity.webp) |
-| K | The caption always says "Hey Santro", even while Santro still listens for "hey jarvis". | [home-idle](before/dark/home-idle.webp) |
+| A | **"Approve" is hard to read in the light theme:** dark brown on brown, contrast 2.45:1 where 4.5:1 is the minimum. White on the red "Delete" button is 3.9:1 in both themes. Both colours are hard-coded, not tokens. | [light approvals-waiting](before/light/approvals-waiting.webp), [memory-delete](before/light/memory-delete.webp) |
+| B | **A notification hides the result of the kill switch.** Both messages use the same corner, and the notification lies on top. The capture script has to wait for one to go before it can show the other. | [notification-toast](before/dark/notification-toast.webp), [kill-result](before/dark/kill-result.webp) |
+| C | When a run fails, the conversation shows nothing: "please fail" simply gets no answer. The reason is only in the side panel, in 10 px text. | [chat-failed](before/dark/chat-failed.webp) |
+| D | Editing a memory puts the text field on top of the card's label and date. | [memory-edit](before/dark/memory-edit.webp) |
+| E | The small orb in onboarding is broken: the ball and its rings aren't concentric. | [onboarding-3-voice](before/dark/onboarding-3-voice.webp) |
+| F | Onboarding's text fields have no visible border or background until focused; "UTC" looks like a label. | [onboarding-2-you](before/light/onboarding-2-you.webp) |
+| G | In Chat, Rename and Delete float above the conversation list, attached to nothing. | [chat-reply](before/dark/chat-reply.webp) |
+| H | The conversation header and list say "0 messages" with three messages on screen: the open conversation isn't refreshed after a run. | [chat-reply](before/dark/chat-reply.webp) |
+| I | The run panel says "Live" with a lit dot after the run has finished, and its dot touches the word. | [chat-reply](before/dark/chat-reply.webp) |
+| J | A hovered settings tab looks the same as the selected one apart from a 2 px line. | [settings-tools](before/light/settings-tools.webp) |
+| K | "Stop all" and "Approve" are set in larger text than the buttons beside them, because they inherit the body size. | [approvals-waiting](before/dark/approvals-waiting.webp) |
+| L | In the Cloud notice, "off by default" splits into columns in the middle of the sentence. | [settings-cloud](before/light/settings-cloud.webp) |
+| M | "Run setup again" touches the page description, and the connection card is narrower than the content below it. | [settings-you](before/dark/settings-you.webp) |
+| N | Today's rows show only a time and older rows a date and time, so the column doesn't line up. | [activity](before/dark/activity.webp) |
+| O | The caption always says "Hey Santro", even while Santro still listens for "hey jarvis". | [home-idle](before/dark/home-idle.webp) |
 
 ### 4.3 Tokens and how consistently they are used
 
@@ -226,8 +246,9 @@ These aren't matters of taste. The redesign should fix each one.
 
 ### 4.4 What is sound and should stay
 
-- **Contrast.** Every text token passes AA on all three surfaces in both themes (lowest: dark
-  `danger` 6.3:1, light `accent` 5.4:1). Hairlines are 1.24:1, which is fine for decoration but not
+- **Contrast of the tokens.** Every text token passes AA on all three surfaces in both themes (lowest: dark
+  `danger` 6.3:1, light `accent` 5.4:1). The failures in §4.2 come from colours written outside the
+  tokens, which the contrast test and the lint rule will catch. Hairlines are 1.24:1, which is fine for decoration but not
   as the only edge of a control.
 - **Behaviour.** Radix dialogs with focus traps, live regions, a skip link,
   `MotionConfig reducedMotion="user"`, and an orb that idles at 20 fps and 3.5 % of a core (D136).
@@ -257,17 +278,24 @@ These aren't matters of taste. The redesign should fix each one.
    per hour in the training tests, and only the Whisper check makes it usable. Standby is specified
    without Whisper. The options:
    - **A. Load Whisper on demand (recommended).** When the model fires, load Whisper, check the
-     phrase, and only then ignite. Unload it after two idle minutes. It keeps standby small and adds
-     about a second to "Hey Santro" from standby. A double clap needs no check and stays instant.
-   - **B. Keep Whisper loaded in standby.** Faster, but it probably breaks the 400 MB target.
-   - **C. Clap only in standby.** Simplest and lightest, but "Hey Santro" stops working there.
+     phrase, and only then ignite. Unload it after two idle minutes. In a quiet room standby stays
+     small. With talk or a TV in the room the model fires often, so Whisper stays loaded and keeps
+     checking, and A costs the same as B. "Hey Santro" from standby takes about 2–4 s until
+     something appears (load plus transcription, from the logs on the owner's PC).
+   - **B. Keep Whisper loaded in standby.** Saves the 0.55–1.4 s load every time. Whether it fits in
+     400 MB is unknown until it is measured on the PC.
+   - **C. Clap only in standby.** Lightest and most predictable, but "Hey Santro" stops working there.
+
+   A double clap doesn't depend on any of this. It answers after the 0.4 s of quiet that the pattern
+   needs.
 2. **Claps through real hardware.** Laptop microphone arrays often apply noise suppression that
    softens exactly this kind of sound. The numbers from synthetic claps prove little until the
    calibration has run on the owner's PC.
 3. **Santro hearing itself.** On open speakers, a hard consonant or the boot sound could look like a
    clap. The detector needs a short deaf time around Santro's own sounds, as the wake word has.
-4. **Work that arrives in standby.** Telegram messages, `santro ask`, a chat message or a scheduled
-   brief all need the model, and the spec doesn't say what happens (§7, change 2).
+4. **Work that arrives in standby.** Telegram messages, `santro ask` and chat messages need the model
+   or a tool server, and scheduled briefs need tool servers. The spec doesn't say what happens (§7,
+   change 2).
 5. **Sound without a click.** WebView2 may refuse to play audio until the user has interacted with
    the page. This must be tested on Windows. The fallback is to play the boot sounds from the voice
    process, which has no such rule.
@@ -282,8 +310,8 @@ These aren't matters of taste. The redesign should fix each one.
 
 | # | Spec | Proposed change | Reason |
 |---|---|---|---|
-| 1 | Boot events only | Add the current boot (all stages so far) to `Health`, next to `power` | The WebSocket doesn't replay, so an app opened by the ignition would miss the first lines |
-| 2 | Undefined | Any work that needs the model ignites Santro quietly: no window, no sound, no greeting. Fast answers such as the time work without igniting. Scheduled briefs load the model, then unload it | A Telegram message must not open a full-screen window at home |
+| 1 | Boot events only | Add the current boot (all stages so far) to the WebSocket's `hello` | The WebSocket doesn't replay, so an app opened by the ignition would miss the first lines. `hello` needs the token; `/health` doesn't, so fact counts and model names must not go there |
+| 2 | Undefined | Work that needs the model or a tool ignites Santro quietly: no window, no sound, no greeting. Answers that need neither (time, date, mode switch) work in standby. A scheduled brief starts only the tool servers it reads from (calendar, email, GitHub and so on) and stops them afterwards; it doesn't use the model | A Telegram message must not open a full-screen window at home. Many quick commands ("pause the music") need a tool server, and standby has none |
 | 3 | `keep_alive: 0` in standby | Also set `keep_alive` to the idle-sleep time while online | Otherwise Ollama unloads the model long before Santro sleeps, and "online" isn't true |
 | 4 | Wake word always on in standby | Run it only when there is sound, feeding it the last 2 s first | 5.9 % of a core drops to about 0.5 % in a quiet room; the target is 3 % |
 | 5 | "Autostart setting" | One switch, `boot.autostart_standby`, that installs the core's login entry; the app gets a `--hidden` start | Two switches that must agree will not agree |
@@ -292,5 +320,6 @@ These aren't matters of taste. The redesign should fix each one.
 | 8 | Kill switch: hold 600 ms | Only for the on-screen button. The hotkey, the tray and "stop" by voice stay instant | An emergency stop with a delay is worse than an accidental stop |
 | 9 | Mode signal colours; red only for kill and errors | Monster's signal moves from red to ember orange, chosen in `DESIGN.md` | With red, Monster's focus ring and primary button look like danger |
 | 10 | Remove "Core version / Contract" tiles | Move them to Settings and to the bottom status line's tooltip | Useful for support, not for every day |
+| 11 | 400 ms of quiet after the second clap; claps up to 700 ms apart | With triple clap on, wait `max_gap_ms` (700 ms) before accepting a double | A third clap after 400–700 ms would arrive when the double has already fired |
 
 Nothing here blocks Stage 2. Risk 1 has to be settled before Stage 4.
